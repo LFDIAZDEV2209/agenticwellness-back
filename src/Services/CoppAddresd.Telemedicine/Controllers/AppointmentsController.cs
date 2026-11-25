@@ -25,7 +25,9 @@ public class AppointmentsController(
 {
     [HttpPost]
     [RequirePermission(AppointmentPermissionCodes.AppointmentsSchedule)]
+    [RequireAppointmentIntake]
     [ProducesResponseType(typeof(AppointmentDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status410Gone)]
     public async Task<ActionResult<AppointmentDto>> Schedule(
         [FromBody] ScheduleAppointmentDto request,
         CancellationToken ct

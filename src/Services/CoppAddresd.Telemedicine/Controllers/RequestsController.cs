@@ -20,7 +20,9 @@ namespace CoppAddresd.Telemedicine.Controllers;
 public class RequestsController(IMediator mediator) : ControllerBase
 {
     [HttpPost]
+    [RequireAppointmentIntake]
     [ProducesResponseType(typeof(TelemedicineRequestDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status410Gone)]
     public async Task<ActionResult<TelemedicineRequestDto>> Create(
         [FromBody] CreateTelemedicineRequestDto request,
         CancellationToken ct

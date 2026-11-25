@@ -76,6 +76,39 @@ Añadir otro proveedor = nueva clase que implemente `IVideoProvider` + un `else 
 
 ## Fase 3 — Agendamiento (API)
 
+### Pausa reversible de nuevas citas (KAN-118)
+
+`Telemedicine:AppointmentIntakeEnabled` (por defecto `true`) controla el
+ingreso de solicitudes nuevas mediante `POST /api/v1/telemedicine/requests`
+y el agendamiento directo mediante `POST /api/v1/appointments`, incluido
+su alias `/api/v1/telemedicine/appointments` en el Gateway. Con `false`,
+una petición autorizada devuelve `410` con
+`code: appointment_intake_disabled` y `Cache-Control: no-store` antes de
+validar el cuerpo o ejecutar un comando. La autenticación y los permisos no
+cambian.
+
+Configurar por entorno mediante un archivo de configuración recargable del
+servicio o la variable `Telemedicine__AppointmentIntakeEnabled`. En el primer
+caso, cambiar a `true` restaura la entrada sin reiniciar el servicio. Si la
+configuración es una variable del contenedor, actualizar la tarea/despliegue
+de Telemedicina. No hace falta recompilar los clientes.
+
+Esta pausa no retira el módulo completo. Se conservan las solicitudes y
+citas existentes, su confirmación, cancelación, reprogramación, salas,
+recordatorios y trabajos de conciliación. No cambia la navegación ni altera
+datos. Cerrar el resto del módulo requiere coordinar las citas pendientes,
+los recordatorios, la visibilidad en el ERP y la política de retención.
+
+Prueba reproducible con Swagger UI, Gateway y Telemedicina reales en
+loopback, en Chromium y WebKit. Usa JWT sintéticos y una autoridad de sesión
+ERP de prueba. No crea citas ni requiere PostgreSQL.
+
+```sh
+dotnet build src/Services/CoppAddresd.Telemedicine
+dotnet build src/Services/CoppAddresd.Gateway
+COP_E2E_APP_DIR=/ruta/a/antares-paciente node tests/appointment-intake.e2e.mjs
+```
+
 Controladores bajo `/api/v1/*` (JWT del Auth Service, autorización por claim `permission`).
 
 > **Transición de rutas (zero-downtime)**: los endpoints de CITA usan el path nuevo `/api/v1/appointments/*`. El path viejo `/api/v1/telemedicine/appointments/*` sigue funcionando como **alias** en el gateway (transform `PathPattern` → `/api/v1/appointments/*`) y se retirará cuando el frontend migre. Los demás (`requests`, `alerts`, `admin`, `me`, `webhooks`) siguen bajo `/api/v1/telemedicine/*`.
