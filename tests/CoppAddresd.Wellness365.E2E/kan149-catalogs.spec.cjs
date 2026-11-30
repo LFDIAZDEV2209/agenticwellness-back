@@ -22,8 +22,8 @@ async function checked(reply, status = 200) {
 
 test('los catálogos y el aviso pasan de borrador a Antares con firmas independientes', async ({ browser, request }) => {
   await checked(await request.post('/fixture/reset', { data: { postgres: true, instant } }), 204);
-  const [publisher, nutrition, exercise, legal, app, reader] = await Promise.all(
-    ['erp-clinical-admin', 'erp-content-reviewer', 'erp-exercise-reviewer', 'erp-legal-reviewer', 'app', 'erp']
+  const [publisher, nutrition, exercise, legal, app, reader, ineligible] = await Promise.all(
+    ['erp-clinical-admin', 'erp-content-reviewer', 'erp-exercise-reviewer', 'erp-legal-reviewer', 'app', 'erp', 'erp-content-reviewer-ineligible']
       .map(name => request.get('/fixture/session/' + name).then(checked)));
   const loadDay = () => request.get(planPath, auth(app)).then(checked);
   const before = await loadDay();
@@ -48,6 +48,18 @@ test('los catálogos y el aviso pasan de borrador a Antares con firmas independi
       description: exerciseLabel, slotOf: referenceExercise,
     },
   } });
+  await checked(await request.get(draftPath, auth(app)), 403);
+  await checked(await request.get(draftPath, auth(reader)), 403);
+  for (const [user, canApproveFood, canApproveMovement] of [
+    [nutrition, true, false], [exercise, false, true], [legal, false, false],
+    [publisher, false, false], [ineligible, false, false],
+  ]) {
+    const rows = await request.get(draftPath, auth(user)).then(checked);
+    expect(rows.find(row => row.id === food.id)?.mayApprove).toBe(canApproveFood);
+    expect(rows.find(row => row.id === movement.id)?.mayApprove).toBe(canApproveMovement);
+    const detail = await request.get(draftPath + '/' + movement.id, auth(user)).then(checked);
+    expect(detail.mayApprove).toBe(canApproveMovement);
+  }
   const actions = (draft, action, session, data) => request.post(draftPath + '/' + draft.id + '/' + action, {
     ...auth(session), ...(data ? { data } : {}),
   });
@@ -90,8 +102,12 @@ test('los catálogos y el aviso pasan de borrador a Antares con firmas independi
     const notice = await checked(draftReply);
     const legalExpiry = '2026-01-16T00:00:00Z';
     await expect(review.getByRole('button', { name: 'Publicar revisión' })).toBeDisabled();
+    const readNoticeDraft = user => request.get(draftPath + '/' + notice.id, auth(user)).then(checked);
+    expect((await readNoticeDraft(nutrition)).mayApprove).toBe(false);
+    expect((await readNoticeDraft(legal)).mayApprove).toBe(true);
     await checked(await actions(notice, 'approve', nutrition, { hash: notice.hash, validUntil: legalExpiry }), 403);
     await checked(await actions(notice, 'approve', legal, { hash: notice.hash, validUntil: legalExpiry }));
+    expect((await readNoticeDraft(legal)).mayApprove).toBe(false);
     await erp.reload();
     for (const reason of ['Alimento KAN-149', 'Ejercicio KAN-149', 'Aviso KAN-149']) {
       await review.getByText(reason, { exact: true }).click();

@@ -9,15 +9,15 @@ namespace CoppAddresd.Api.Controllers;
 [Authorize(Policy = Motor365Api.ReadContentDrafts)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/v1/erp/motor365/parameters/drafts")]
-public sealed class Motor365ParameterDraftsController(Motor365ContentPublication publication) : ControllerBase
+public sealed class Motor365ParameterDraftsController(Motor365ContentPublication publication, IAuthorizationService authorization) : ControllerBase
 {
     [HttpGet]
     public Task<ActionResult<IReadOnlyList<MotorDraftView>>> List(DateTimeOffset? before, CancellationToken ct) =>
-        Run(() => publication.ListAsync(before, ct));
+        Run(async () => await publication.ListAsync(before, await HasSigningRoleAsync(), ct));
 
     [HttpGet("{id:guid}")]
     public Task<ActionResult<MotorDraftView>> Get(Guid id, CancellationToken ct) =>
-        Run(() => publication.ReadAsync(id, ct));
+        Run(async () => await publication.ReadAsync(id, await HasSigningRoleAsync(), ct));
 
     [HttpPost, Authorize(Policy = Motor365Api.ReadParameterHistory), RequestSizeLimit(8192)]
     public Task<ActionResult<MotorDraftView>> Stage(MotorParamsInput input, CancellationToken ct) =>
@@ -47,6 +47,9 @@ public sealed class Motor365ParameterDraftsController(Motor365ContentPublication
     [HttpPost("{id:guid}/revoke"), RequestSizeLimit(4096)]
     public Task<ActionResult<MotorDraftView>> Revoke(Guid id, MotorRevokeDraft input, CancellationToken ct) =>
         Run(() => publication.RevokeAsync(id, input, User.IsInRole("clinical_admin"), ct));
+
+    private async Task<bool> HasSigningRoleAsync() =>
+        (await authorization.AuthorizeAsync(User, Motor365Api.ApproveContentDrafts)).Succeeded;
 
     private async Task<ActionResult<T>> Run<T>(Func<Task<T>> action)
     {

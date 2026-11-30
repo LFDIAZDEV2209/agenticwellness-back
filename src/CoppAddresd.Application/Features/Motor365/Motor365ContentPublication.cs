@@ -43,7 +43,10 @@ public sealed record MotorDraftApproval(Guid ReviewerId, string LicenseNumber, D
 public sealed record MotorDraftRevocation(Guid RevokedBy, DateTimeOffset RevokedAt, string Reason);
 public sealed record MotorDraftView(Guid Id, string Area, string EngineVersion, int BaseVersion, string Hash, JsonElement Parameters,
     Guid CreatedBy, DateTimeOffset CreatedAt, string Reason, string Status, MotorDraftApproval? Approval, int? PublishedVersion,
-    DateTimeOffset? PublishedAt, Guid? PublishedBy, MotorDraftRevocation? Revocation, string ContentKind);
+    DateTimeOffset? PublishedAt, Guid? PublishedBy, MotorDraftRevocation? Revocation, string ContentKind)
+{
+    public bool MayApprove { get; init; }
+}
 public sealed record MotorStageContent(JsonElement Payload, string Reason, int ExpectedVersion);
 public sealed record MotorContentVersion(int Version, JsonElement Content);
 public sealed record MotorLegalNotices(string State, int? Version, IReadOnlyDictionary<string, WellnessText>? Notices);
@@ -121,21 +124,41 @@ public sealed class Motor365ContentPublication(IMotor365ContentStore content, IM
             return await ViewAsync(row, token);
         }, ct);
 
-    public async Task<IReadOnlyList<MotorDraftView>> ListAsync(DateTimeOffset? before, CancellationToken ct)
+    public async Task<IReadOnlyList<MotorDraftView>> ListAsync(DateTimeOffset? before, bool hasSigningRole, CancellationToken ct)
     {
         RequireEnabled();
-        _ = User;
-        var views = new List<MotorDraftView>();
-        foreach (var row in await content.ListAsync(before, ct))
-            views.Add(await ViewAsync(row, ct));
-        return views;
+        var user = User;
+        var rows = await content.ListAsync(before, ct);
+        return await ReviewViewsAsync(rows, user, hasSigningRole, ct);
     }
 
-    public async Task<MotorDraftView> ReadAsync(Guid id, CancellationToken ct)
+    public async Task<MotorDraftView> ReadAsync(Guid id, bool hasSigningRole, CancellationToken ct)
     {
         RequireEnabled();
-        _ = User;
-        return await ViewAsync(await FindAsync(id, ct), ct);
+        var user = User;
+        var row = await FindAsync(id, ct);
+        return (await ReviewViewsAsync([row], user, hasSigningRole, ct))[0];
+    }
+
+    private async Task<IReadOnlyList<MotorDraftView>> ReviewViewsAsync(IReadOnlyList<Motor365ParameterDraft> rows,
+        Guid user, bool hasSigningRole, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var eligibility = new Dictionary<string, bool>();
+        var views = new List<MotorDraftView>(rows.Count);
+        foreach (var row in rows)
+        {
+            var view = await ViewAsync(row, ct);
+            // Capacidad para la interfaz, no un permiso persistido ni una garantía para la firma.
+            if (hasSigningRole && view.Status == "pending" && !row.ReviewerId.HasValue && row.CreatedBy != user)
+            {
+                if (!eligibility.TryGetValue(row.Area, out var allowed))
+                    eligibility[row.Area] = allowed = (await EligibleLicensesAsync(user, row.Area, now, ct)).Any();
+                view = view with { MayApprove = allowed };
+            }
+            views.Add(view);
+        }
+        return views;
     }
 
     public Task<MotorDraftView> ApproveAsync(Guid id, MotorApproveDraft input, CancellationToken ct) =>
