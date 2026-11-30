@@ -41,6 +41,7 @@ public static class PermissionCodes
 
     // Código existente en Auth; asignar una instancia modifica el acceso al agente.
     public const string AgentsUpdate = "Agents.Update";
+    public const string AgentsAudit = "Agents.Audit";
 
     // Progreso del Programa (T-04): códigos sembrados en el Auth Service.
     public const string ProgramView = "Program.View";
@@ -131,6 +132,7 @@ public static class PermissionCodes
         PatientsUpdate,
         PatientsDelete,
         AgentsUpdate,
+        AgentsAudit,
         ProgramView,
         ProgramEdit,
         ProgramEnroll,

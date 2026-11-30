@@ -11,6 +11,9 @@ public class AiServiceSettings
     /// <summary>Clave compartida entre backend y AI Service para endpoints internos.</summary>
     public string InternalApiKey { get; set; } = string.Empty;
 
+    /// <summary>Secreto exclusivo del backend para seudonimizar sujetos de auditoría.</summary>
+    public string ExecutionAuditHmacKey { get; set; } = string.Empty;
+
     public string ChatEndpoint => $"{ApiPrefix}/chat";
     public string StreamEndpoint => $"{ApiPrefix}/chat/stream";
 

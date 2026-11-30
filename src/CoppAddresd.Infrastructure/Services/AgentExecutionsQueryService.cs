@@ -13,10 +13,10 @@ namespace CoppAddresd.Infrastructure.Services;
 /// nunca llama al AI Service directamente: este proxy es la única puerta de
 /// entrada para el monitoreo admin (las 12 preguntas del plan de agentes).
 /// </summary>
-public sealed class AgentExecutionsQueryService(
+public sealed partial class AgentExecutionsQueryService(
     HttpClient httpClient,
     IOptions<AiServiceSettings> settings,
-    ILogger<AgentExecutionsQueryService> logger) : IAgentExecutionsQueryService
+    ILogger<AgentExecutionsQueryService> logger) : IAgentExecutionsQueryService, IAgentExecutionsAuditQueryService
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
     {

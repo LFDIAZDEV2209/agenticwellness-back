@@ -243,7 +243,8 @@ public static class ApplicationServiceExtensions
                     client.Timeout = TimeSpan.FromSeconds(aiSettings.TimeoutSeconds);
                 }
             )
-            .AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
+            .AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+            .AddTypedClient<IAgentExecutionsAuditQueryService, AgentExecutionsQueryService>();
 
         // Introspección de permisos scoped hacia el Auth Service.
         services.AddScoped<

@@ -6,6 +6,9 @@ La fachada de capacidades Vita, el proxy de voz y los campos aditivos del
 historial se documentan en [Vita](../agents/vita.md). AI conserva la persistencia
 única del hilo; BACK preserva IDs/canal/estado/revisión y las acciones/fuentes.
 
+El contrato de lista y detalle para el ERP se documenta en
+[Auditoría de ejecuciones de agentes](../agents/execution-audit.md).
+
 ## CORS del chat nativo en AWS
 
 El chat incremental usa `window.CapacitorWebFetch`, el fetch original del WebView,
