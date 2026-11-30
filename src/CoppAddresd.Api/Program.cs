@@ -113,6 +113,7 @@ builder.Services.ConfigureCors(builder.Configuration);
 builder.Services.ConfigureJwtAuthentication(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMotor365Api();
+builder.Services.AddPilotAnalyticsApi(builder.Configuration, builder.Environment);
 
 // Solo el enlace público de ubicación tiene este límite; el protocolo SOS
 // autenticado conserva sus cuotas y su ruta de activación existentes.

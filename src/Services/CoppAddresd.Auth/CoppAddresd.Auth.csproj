@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../../Shared/PilotAnalyticsPseudonym.cs" Link="Security/PilotAnalyticsPseudonym.cs" />
     <EmbeddedResource Include="Email/Assets/copp-adresd.png" />
     <EmbeddedResource Include="Email/transactional-v1.json" />
   </ItemGroup>
