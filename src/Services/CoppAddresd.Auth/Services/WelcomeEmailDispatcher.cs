@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using CoppAddresd.Auth.Configuration;
+using CoppAddresd.Auth.Constants;
 using CoppAddresd.Auth.Data;
 using CoppAddresd.Auth.Entities;
 using CoppAddresd.Auth.Interfaces;
@@ -77,13 +78,17 @@ public sealed class WelcomeEmailDispatcher(
             }
             var apps = await db
                 .UserApplications.AsNoTracking()
-                .Where(x => x.UserId == user.Id && !x.IsSuspended && x.Application.IsActive)
+                .Where(x => x.UserId == user.Id && !x.IsSuspended && x.Application.IsActive
+                    && (x.Application.Code == "app" || x.Application.Code == "erp"))
                 .Select(x => x.Application.Code)
                 .ToListAsync(ct);
-            if (!apps.Contains("app") && !apps.Contains("erp"))
+            var appAccess = apps.Contains("app");
+            var erpAccess = apps.Contains("erp");
+            if (!appAccess && !erpAccess)
             {
                 delivery.Status = "Skipped";
                 delivery.LastErrorCode = "NoActiveAccess";
+                delivery.LeaseUntil = null;
                 await db.SaveChangesAsync(ct);
                 return;
             }
@@ -103,7 +108,7 @@ public sealed class WelcomeEmailDispatcher(
             );
 
             var capabilities = new List<WelcomeCapability>();
-            if (apps.Contains("erp"))
+            if (erpAccess)
             {
                 // El evaluador real aplica Grant/Deny. No usar la unión laxa de /me ni inferir permisos por nombre del rol.
                 var contexts = await db
@@ -116,14 +121,17 @@ public sealed class WelcomeEmailDispatcher(
                     .ToListAsync(ct);
                 var scopes = contexts
                     .Select(x => new ScopeEntry(x.ScopeType, x.ScopeId))
-                    .Append(ScopeEntry.Global);
+                    .Append(ScopeEntry.Global)
+                    .Distinct()
+                    .ToArray();
+                var organizations = await GetClinicOrganizationsAsync(scopes, ct);
                 var allowed = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var scope in scopes.Distinct())
+                foreach (var scope in scopes)
                 {
                     allowed.UnionWith(
                         await permissions.GetEffectivePermissionsAsync(
                             user.Id,
-                            scope == ScopeEntry.Global ? [scope] : [scope, ScopeEntry.Global],
+                            BuildScopeChain(scope, organizations),
                             ct
                         )
                     );
@@ -154,7 +162,7 @@ public sealed class WelcomeEmailDispatcher(
 
             string? invitationUrl = null;
             DateTime? expiresAt = null;
-            if (delivery.InvitationId is Guid invitationId)
+            if (erpAccess && delivery.InvitationId is Guid invitationId)
             {
                 var invitation = await db.Invitations.SingleOrDefaultAsync(
                     x => x.Id == invitationId && x.UserId == user.Id,
@@ -193,8 +201,8 @@ public sealed class WelcomeEmailDispatcher(
                     user.Email,
                     user.FirstName,
                     lang,
-                    apps.Contains("app"),
-                    apps.Contains("erp"),
+                    appAccess,
+                    erpAccess,
                     roles.Distinct().Order().ToArray(),
                     capabilities,
                     invitationUrl,
@@ -228,6 +236,35 @@ public sealed class WelcomeEmailDispatcher(
             );
         }
     }
+
+    private async Task<Dictionary<Guid, Guid>> GetClinicOrganizationsAsync(
+        IReadOnlyList<ScopeEntry> scopes, CancellationToken ct)
+    {
+        var clinicIds = scopes.Where(x => x.ScopeType == ScopeTypes.Clinic)
+            .Select(x => x.ScopeId).OfType<Guid>().ToArray();
+        if (clinicIds.Length == 0 || !db.Database.IsNpgsql())
+            return [];
+
+        var rows = await db.Database.SqlQuery<ClinicOrganization>($"""
+            SELECT id AS "ClinicId", organization_id AS "OrganizationId"
+            FROM erp.clinics
+            WHERE id = ANY({clinicIds})
+            """).ToListAsync(ct);
+        return rows.ToDictionary(x => x.ClinicId, x => x.OrganizationId);
+    }
+
+    private static IReadOnlyList<ScopeEntry> BuildScopeChain(
+        ScopeEntry scope, IReadOnlyDictionary<Guid, Guid> organizations)
+    {
+        if (scope == ScopeEntry.Global)
+            return [scope];
+        if (scope.ScopeType == ScopeTypes.Clinic && scope.ScopeId is Guid clinicId
+            && organizations.TryGetValue(clinicId, out var organizationId))
+            return [scope, new(ScopeTypes.Organization, organizationId), ScopeEntry.Global];
+        return [scope, ScopeEntry.Global];
+    }
+
+    private sealed record ClinicOrganization(Guid ClinicId, Guid OrganizationId);
 
     private async Task SendAsync(
         WelcomeEmailDelivery delivery,

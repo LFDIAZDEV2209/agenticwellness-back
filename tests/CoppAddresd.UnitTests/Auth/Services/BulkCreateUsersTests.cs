@@ -1,13 +1,17 @@
+using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Data;
 using CoppAddresd.Auth.Entities;
 using CoppAddresd.Auth.Interfaces;
 using CoppAddresd.Auth.Models;
 using CoppAddresd.Auth.Services;
+using CoppAddresd.Auth.Services.Cache;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
 using System.Security.Cryptography;
 
 namespace CoppAddresd.UnitTests.Auth.Services;
@@ -193,6 +197,34 @@ public class BulkCreateUsersTests
     }
 
     [Fact]
+    public async Task CreateIndividual_ErpAccount_DispatchesWelcomeWithAssignedRole()
+    {
+        using var h = new Harness();
+        h.Db.Applications.Add(new CoppAddresd.Auth.Entities.Application
+        {
+            Code = "erp", Name = "ERP", IsActive = true,
+        });
+        await h.Db.SaveChangesAsync();
+        var roleId = await h.CreateRoleAsync("Professional");
+
+        var result = await h.Users.CreateAsync(new CreateUserRequest
+        {
+            FirstName = "Ana",
+            LastName = "Prueba",
+            Email = "welcome-individual@example.test",
+            Password = "Test-Only-2468!",
+            RoleIds = [roleId],
+        }, grantErpAccess: true);
+
+        Assert.True(result.Success, result.Error);
+        var mail = await CaptureWelcomeAsync(h.Db);
+        Assert.Equal("welcome-individual@example.test", mail.To);
+        Assert.Contains("Rol asignado: Professional", mail.PlainTextBody);
+        Assert.Contains("ERP", mail.PlainTextBody);
+        Assert.DoesNotContain("Android", mail.HtmlBody);
+    }
+
+    [Fact]
     public async Task BulkCreate_ErpPartialFailure_QueuesOnlySuccessfulAccount()
     {
         using var h = new Harness();
@@ -206,7 +238,22 @@ public class BulkCreateUsersTests
         }, grantErpAccess: true);
         Assert.Equal(1, result.Created);
         Assert.Equal(2, result.Failed);
-        Assert.Single(await h.Db.WelcomeEmailDeliveries.ToListAsync());
+        var mail = await CaptureWelcomeAsync(h.Db);
+        Assert.Equal("welcome-one@example.test", mail.To);
+        Assert.Contains("ERP", mail.PlainTextBody);
+    }
+
+    private static async Task<EmailMessage> CaptureWelcomeAsync(AuthDbContext db)
+    {
+        var id = await db.WelcomeEmailDeliveries.Select(x => x.Id).SingleAsync();
+        db.ChangeTracker.Clear();
+        var sender = Substitute.For<IEmailSender>();
+        await new WelcomeEmailDispatcher(
+            db, new ScopedPermissionService(db, new NoCacheService()), sender,
+            Options.Create(new EmailSettings { Provider = "Smtp" }),
+            NullLogger<WelcomeEmailDispatcher>.Instance
+        ).DispatchAsync(id, default);
+        return Assert.IsType<EmailMessage>(Assert.Single(sender.ReceivedCalls()).GetArguments()[0]);
     }
 
     [Fact]

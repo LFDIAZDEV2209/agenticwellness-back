@@ -201,6 +201,56 @@ public sealed class WelcomeEmailTests
     }
 
     [Fact]
+    public async Task Dispatcher_NoApplicationAssignments_SkipsDelivery()
+    {
+        await using var fixture = await Fixture.Create(false, false);
+        await WelcomeEmailQueue.EnqueueAsync(fixture.Db, fixture.User.Id);
+
+        await fixture.Dispatch();
+
+        Assert.Empty(fixture.Sender.Messages);
+        var delivery = await fixture.Db.WelcomeEmailDeliveries.SingleAsync();
+        Assert.Equal("Skipped", delivery.Status);
+        Assert.Equal("NoActiveAccess", delivery.LastErrorCode);
+        Assert.Null(delivery.LeaseUntil);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispatcher_AppOnlyAfterErpIsRemoved_DoesNotRotateOrExposeInvitation(
+        bool suspendAssignment
+    )
+    {
+        await using var fixture = await Fixture.Create(true, true);
+        var access = await fixture.Db.UserApplications
+            .Include(x => x.Application)
+            .SingleAsync(x => x.Application.Code == "erp");
+        var invitation = new Invitation
+        {
+            UserId = fixture.User.Id,
+            TokenHash = "original",
+            ExpiresAt = DateTime.UtcNow.AddHours(72),
+        };
+        fixture.Db.Invitations.Add(invitation);
+        await fixture.Db.SaveChangesAsync();
+        await WelcomeEmailQueue.EnqueueAsync(fixture.Db, fixture.User.Id, invitation.Id);
+        if (suspendAssignment)
+            access.IsSuspended = true;
+        else
+            access.Application.IsActive = false;
+        await fixture.Db.SaveChangesAsync();
+
+        await fixture.Dispatch();
+
+        var mail = Assert.Single(fixture.Sender.Messages);
+        Assert.Contains("Android", mail.PlainTextBody);
+        Assert.DoesNotContain("ERP", mail.PlainTextBody);
+        Assert.DoesNotContain("/invitaciones", mail.HtmlBody);
+        Assert.Equal("original", (await fixture.Db.Invitations.SingleAsync()).TokenHash);
+    }
+
+    [Fact]
     public async Task Dispatcher_FailureSurvivesRestart_RetryUsesSameUserAndValidInvitation()
     {
         await using var fixture = await Fixture.Create(false, true);

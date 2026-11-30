@@ -122,6 +122,63 @@ public sealed class WelcomeEmailPostgresTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Dispatch_ClinicRole_RespectsOrganizationDeny()
+    {
+        await using var db = new AuthDbContext(options);
+        var clinic = Guid.NewGuid();
+        var organization = Guid.NewGuid();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE SCHEMA IF NOT EXISTS erp;
+            CREATE TABLE erp.clinics (id uuid PRIMARY KEY, organization_id uuid NOT NULL);
+            """);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO erp.clinics (id, organization_id) VALUES ({clinic}, {organization})");
+        var user = new ApplicationUser
+        {
+            UserName = "ana",
+            Email = "ana@example.invalid",
+            FirstName = "Ana",
+            IsActive = true,
+        };
+        var erp = new CoppAddresd.Auth.Entities.Application { Code = "erp", Name = "ERP", IsActive = true };
+        var role = new ApplicationRole { Name = "Professional", IsActive = true };
+        var view = new Permission { Code = "Patients.View", Module = "Patients", Name = "Consultar" };
+        var delete = new Permission { Code = "Patients.Delete", Module = "Patients", Name = "Eliminar" };
+        db.AddRange(user, erp, role, view, delete);
+        db.AddRange(
+            new UserApplication { UserId = user.Id, ApplicationId = erp.Id },
+            new RolePermission { RoleId = role.Id, PermissionId = view.Id },
+            new RolePermission { RoleId = role.Id, PermissionId = delete.Id },
+            new ScopedRoleAssignment
+            {
+                UserId = user.Id, RoleId = role.Id, ScopeType = "Clinic", ScopeId = clinic,
+            },
+            new ScopedPermissionAssignment
+            {
+                UserId = user.Id, PermissionId = delete.Id,
+                ScopeType = "Organization", ScopeId = organization, Effect = "Deny",
+            }
+        );
+        await db.SaveChangesAsync();
+        await WelcomeEmailQueue.EnqueueAsync(db, user.Id);
+        var id = await db.WelcomeEmailDeliveries.Select(x => x.Id).SingleAsync();
+        db.ChangeTracker.Clear();
+        var sender = new Sender();
+
+        await new WelcomeEmailDispatcher(
+            db,
+            new ScopedPermissionService(db, new NoCacheService()),
+            sender,
+            Options.Create(new EmailSettings { Provider = "Smtp" }),
+            NullLogger<WelcomeEmailDispatcher>.Instance
+        ).DispatchAsync(id, default);
+
+        var message = Assert.Single(sender.Messages);
+        Assert.Contains("Personas: Consultar", message.PlainTextBody);
+        Assert.DoesNotContain("Eliminar", message.PlainTextBody);
+    }
+
+    [Fact]
     public async Task WelcomeMigration_DownAndUp_PreservesExistingUserData()
     {
         await using var db = new AuthDbContext(options);
