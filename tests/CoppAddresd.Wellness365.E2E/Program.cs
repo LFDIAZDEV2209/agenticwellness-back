@@ -140,12 +140,7 @@ app.MapPut("/fixture/profile-zone", async (ZoneChange change, CancellationToken 
 app.MapGet("/fixture/session/{client}", (string client) => new
 {
     accessToken = fixtureAuth.Token(client),
-    userId = client switch
-    {
-        "app" => FixturePlanAuth.AppUser,
-        "app-unlinked" => FixturePlanAuth.UnlinkedAppUser,
-        _ => FixturePlanAuth.ErpUser,
-    },
+    userId = FixturePlanAuth.ActorId(client),
     patientId,
 });
 

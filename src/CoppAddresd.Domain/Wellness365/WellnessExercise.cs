@@ -5,7 +5,7 @@ namespace CoppAddresd.Domain.Wellness365;
 public static class WellnessExercise
 {
     private sealed record DayPattern(WellnessText Name, string[] Slots);
-    private sealed record Selection(string Id, string Tag, bool NewlyUnlocked, WellnessExerciseDefinition Definition);
+    private sealed record Selection(string Id, string Tag, bool NewlyUnlocked, WellnessExerciseDefinition Definition, string? SourceSlot = null);
 
     private static readonly WellnessPhase[] Phases =
     [
@@ -69,6 +69,9 @@ public static class WellnessExercise
 
     public static IReadOnlyDictionary<string, WellnessText> Descriptions => DescriptionCatalog.Value;
 
+    public static WellnessExerciseCatalog ReferenceCatalog() => new(OrderedCatalog.ToDictionary(
+        item => item.Id, item => new WellnessExerciseEntry(item, Guides[item.Id], Descriptions[item.Id]), StringComparer.Ordinal));
+
     public static int UnlockWeek(string id) => Unlocks[id];
 
     public static WellnessPhase PhaseForWeek(int week) =>
@@ -127,7 +130,8 @@ public static class WellnessExercise
         if (!reference) minutes = Math.Min(minutes, 22);
         minutes = Math.Clamp(minutes - (deload ? 2 : 0) - (levelDelta < 0 ? 2 : 0), 15, 22);
 
-        var selected = SelectExercises(pattern, week, rotationWeek, dow, swapForPain, reference);
+        var selected = SelectExercises(pattern, week, rotationWeek, dow, swapForPain, reference,
+            reference ? null : profile.ExerciseCatalog);
         var weights = selected.Select(x => x.Definition.Category switch
         {
             "Cardio" => 1.7, "Fuerza" => 1.2, _ => .6
@@ -143,14 +147,15 @@ public static class WellnessExercise
             if (!reference) allotted = Math.Min(allotted, left - 2 * (items.Length - i - 1));
             left -= allotted;
             items[i] = new(choice.Id, choice.Tag, choice.NewlyUnlocked, allotted,
-                choice.Definition, StrengthDose(choice, profile.Goal, level, reference));
+                choice.Definition, StrengthDose(choice, profile.Goal, level, reference)) { SourceSlot = choice.SourceSlot };
         }
 
         return new(type, pattern.Name, level, minutes, deload, baseWeek, boost, phase,
             Array.AsReadOnly(items), IsTrainingDay(type));
     }
 
-    private static Selection[] SelectExercises(DayPattern pattern, int week, int rotationWeek, int dow, bool swapForPain, bool reference)
+    private static Selection[] SelectExercises(DayPattern pattern, int week, int rotationWeek, int dow, bool swapForPain,
+        bool reference, WellnessExerciseCatalog? catalog)
     {
         var used = new HashSet<string>(StringComparer.Ordinal);
         var selected = new Selection[pattern.Slots.Length];
@@ -175,7 +180,9 @@ public static class WellnessExercise
                     ? fresh
                     : candidates[(rotationWeek * 2 + dow + slot * 3) % candidates.Length];
             used.Add(id);
-            selected[slot] = new(id, tag, IsNew(id, week), Catalog[id]);
+            // Los movimientos alternativos heredan la ranura y el desbloqueo de la referencia.
+            var definition = catalog?.ForSlot(id).Definition ?? Catalog[id];
+            selected[slot] = new(definition.Id, tag, IsNew(id, week), definition, definition.Id == id ? null : id);
         }
 
         return selected;
@@ -203,7 +210,7 @@ public static class WellnessExercise
             {
                 var item = items[i];
                 if (item.Strength is not { } old || StrengthDose(
-                    new(item.Id, item.Tag, item.NewlyUnlocked, item.Definition), goal, level, false) is not { } dose)
+                    new(item.Id, item.Tag, item.NewlyUnlocked, item.Definition, item.SourceSlot), goal, level, false) is not { } dose)
                     continue;
                 items[i] = item with { Strength = dose with { RestSeconds = Math.Max(old.RestSeconds, dose.RestSeconds) } };
             }
@@ -218,7 +225,7 @@ public static class WellnessExercise
             (level >= 2 ? 3 : 2) + (reference && goal == WellnessGoal.GainMuscle && level >= 2 ? 1 : 0),
             level == 3 ? 15 : 8 + level * 2,
             level >= 2 ? 60 : 45,
-            selection.Id == "plank" ? hold[level] : 0,
+            (selection.SourceSlot ?? selection.Id) == "plank" ? hold[level] : 0,
             goal == WellnessGoal.LoseWeight ? "2–3" : "1–2");
     }
 }

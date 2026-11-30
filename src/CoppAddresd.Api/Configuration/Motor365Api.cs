@@ -23,6 +23,9 @@ public static class Motor365Api
     public const string People = "Motor365.People";
     public const string ReadParams = "Motor365.Params.Read";
     public const string WriteParams = "Motor365.Params.Write";
+    public const string ReadParameterHistory = "Motor365.Params.History";
+    public const string ReadContentDrafts = "Motor365.Content.ReadDrafts";
+    public const string ApproveContentDrafts = "Motor365.Content.ApproveDrafts";
     public const string Audit = "Motor365.Audit";
     public const string AiAdjustmentRate = "motor365-ai-adjustment";
 
@@ -33,6 +36,11 @@ public static class Motor365Api
         services.AddScoped<IMotor365Actor, MotorHttpActor>();
         services.AddScoped<IMotor365Store, Motor365Store>();
         services.AddScoped<IMotorTimelineStore, MotorTimelineStore>();
+        services.AddScoped<IMotorParameterVersionStore, MotorParameterVersionStore>();
+        services.AddScoped<MotorParameterHistory>();
+        services.AddOptions<Motor365ContentReviewOptions>().BindConfiguration("Motor365ContentReview");
+        services.AddScoped<IMotor365ContentStore, Motor365ContentStore>();
+        services.AddScoped<Motor365ContentPublication>();
         services.AddScoped<MotorPeople>();
         services.AddScoped<MotorAiAdjustments>();
         services.AddScoped<IMotorAiDecisionStore, MotorAiDecisionStore>();
@@ -64,6 +72,12 @@ public static class Motor365Api
                 ValidIdentity(c.User) && ErpRole(c.User, [.. StaffRoles, "clinical_admin"])))
             .AddPolicy(WriteParams, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
                 ValidIdentity(c.User) && ErpRole(c.User, ["Admin", "clinical_admin"])))
+            .AddPolicy(ReadParameterHistory, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
+                ValidIdentity(c.User) && ErpRole(c.User, ["clinical_admin"])))
+            .AddPolicy(ReadContentDrafts, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
+                ValidIdentity(c.User) && ErpRole(c.User, ["clinical_admin", "content_reviewer"])))
+            .AddPolicy(ApproveContentDrafts, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
+                ValidIdentity(c.User) && ErpRole(c.User, ["content_reviewer"])))
             .AddPolicy(Audit, p => p.RequireAuthenticatedUser().RequireAssertion(c =>
                 ValidIdentity(c.User) && ErpRole(c.User, ["Admin", "Auditor"])));
 
@@ -230,7 +244,7 @@ public sealed class Motor365Errors(RequestDelegate next, ILogger<Motor365Errors>
             "invalid_request" or "bad_day" => 400,
             "forbidden" => 403,
             "person_not_found" => 404,
-            "version_conflict" or "submission_conflict" or "plan_locked" => 409,
+            "version_conflict" or "submission_conflict" or "plan_locked" or "content_review_required" => 409,
             "eligibility_required" or "future_day" or "invalid_parameters" => 422,
             "service_unavailable" => 503,
             _ => 500,
@@ -270,6 +284,7 @@ public sealed class Motor365Errors(RequestDelegate next, ILogger<Motor365Errors>
             "forbidden" => new("Tu cuenta no tiene acceso a esta opción.", "Your account cannot access this option."),
             "not_found" or "person_not_found" => new("No encontramos lo que solicitaste.", "We couldn't find what you requested."),
             "plan_locked" => new("Tu plan todavía no está disponible.", "Your plan is not available yet."),
+            "content_review_required" => new("Publica desde una revisión con aprobación vigente.", "Publish from a revision with a current approval."),
             "submission_conflict" => new("El envío ya se registró con otros datos.", "This submission was already saved with different information."),
             "version_conflict" => new("Los datos cambiaron. Consulta la versión actual.", "The information changed. Check the current version."),
             "eligibility_required" => new("Confirma los términos vigentes para continuar.", "Confirm the current terms to continue."),

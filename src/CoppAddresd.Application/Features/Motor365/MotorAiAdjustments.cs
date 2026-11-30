@@ -55,12 +55,16 @@ public interface IMotorAiDecisionStore
 
 internal sealed record MotorAiBase(MotorView View, MotorCalculation Calculation, WellnessDay Day)
 {
-    internal string Fingerprint() => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    internal string Fingerprint()
     {
-        View.Person.Ver, View.Person.TodayLocalDate, View.Person.SubmissionId, Calculation.Version, Day,
-    })));
+        var basis = new { View.Person.Ver, View.Person.TodayLocalDate, View.Person.SubmissionId, Calculation.Version, Day };
+        var contents = Calculation.Catalogs?.Versions;
+        return Convert.ToHexString(SHA256.HashData(contents is null ? JsonSerializer.SerializeToUtf8Bytes(basis)
+            : JsonSerializer.SerializeToUtf8Bytes(new { basis, contents })));
+    }
 
-    internal bool Eligible => Day.Today && !Day.Paused && !View.Logs.Any(x => x.Day == Day.Day);
+    internal bool Eligible => Day.Today && !Day.Paused && Calculation.Catalogs?.Unavailable is not { Count: > 0 } &&
+        !View.Logs.Any(x => x.Day == Day.Day);
 }
 
 public sealed class MotorAiAdjustments(MotorPeople people, IMotorAiProposalSource source,

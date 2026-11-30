@@ -20,6 +20,8 @@ public sealed record WellnessProfile(
     uint Seed)
 {
     public WellnessParameters Parameters { get; init; } = WellnessParameters.Default;
+    public WellnessFoodCatalog? FoodCatalog { get; init; }
+    public WellnessExerciseCatalog? ExerciseCatalog { get; init; }
     public WellnessPace Pace { get; init; } = WellnessPace.Moderate;
     public IReadOnlyDictionary<int, WellnessDailyLog> Logs { get; init; } =
         new Dictionary<int, WellnessDailyLog>();
@@ -94,7 +96,10 @@ public sealed record WellnessExerciseInstructions(
 public sealed record WellnessPhase(WellnessText Name, int FirstWeek, int LastWeek, int Level);
 public sealed record WellnessStrengthDose(int Sets, int Reps, int RestSeconds, int HoldSeconds, string RepsInReserve);
 public sealed record WellnessExerciseItem(string Id, string Tag, bool NewlyUnlocked, int Minutes,
-    WellnessExerciseDefinition Definition, WellnessStrengthDose? Strength);
+    WellnessExerciseDefinition Definition, WellnessStrengthDose? Strength)
+{
+    internal string? SourceSlot { get; init; }
+}
 public sealed record WellnessExerciseDay(char Type, WellnessText Name, int Level, int Minutes,
     bool Deload, int Week, int Boost, WellnessPhase Phase, IReadOnlyList<WellnessExerciseItem> Items, bool Training);
 

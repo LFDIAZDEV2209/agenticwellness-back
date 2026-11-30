@@ -1,0 +1,239 @@
+const { expect, test } = require('@playwright/test');
+const { connectClients } = require('./client-fixtures.cjs');
+
+const api = 'http://127.0.0.1:51490';
+const erpOrigin = 'http://127.0.0.1:51491';
+const appOrigin = 'http://127.0.0.1:51492';
+const instant = '2026-01-15T18:00:00Z';
+const paramsPath = '/v1/engine/params';
+const historyPath = '/api/v1/erp/motor365/parameters/versions';
+const draftsPath = '/api/v1/erp/motor365/parameters/drafts';
+const headers = ({ accessToken }) => ({ Authorization: 'Bearer ' + accessToken });
+
+async function checked(reply, status = 200) {
+  expect(reply.status(), await reply.text()).toBe(status);
+  return status === 200 ? reply.json() : undefined;
+}
+
+async function readAntaresDay(page, navigate) {
+  const [response] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/people/me/plan'),
+    navigate(),
+  ]);
+  const day = await checked(response);
+  await expect(page.getByRole('heading', { name: /¡Hola/ })).toBeVisible();
+  expect(day.nutrition.kcal).toBeGreaterThan(0);
+  return day;
+}
+
+test('un cambio de parámetros sin revisión no se publica ni llega al plan de Antares', async ({ browser, request }) => {
+  await checked(await request.post('/fixture/reset', {
+    data: { postgres: true, instant: '2026-01-01T18:00:00Z' },
+  }), 204);
+  await checked(await request.put('/fixture/clock', { data: { instant } }), 204);
+  const session = client => request.get('/fixture/session/' + client).then(checked);
+  const [app, erp] = await Promise.all([session('app'), session('erp-clinical-admin')]);
+  const options = { headers: headers(erp) };
+  const before = await checked(await request.get(paramsPath, options));
+  // La base del fixture es desechable. Una ejecución ya fallida no es una base válida.
+  expect(before.params_version, 'Usar una base PostgreSQL nueva para cada ejecución').toBe(1);
+
+  const appContext = await browser.newContext({ locale: 'es-CO', viewport: { width: 390, height: 844 } });
+  const erpContext = await browser.newContext({ locale: 'es-CO' });
+  try {
+    await connectClients(appContext, app, erpContext, erp, { api, erpOrigin, appOrigin, instant });
+    await erpContext.route('**/api/auth/me', route => route.fulfill({ json: {
+      id: erp.userId, email: 'qa@example.invalid', firstName: 'Admin', lastName: 'QA',
+      roles: ['clinical_admin'], permissions: [],
+    } }));
+    await erpContext.route('**' + historyPath + '**', async route => {
+      const url = new URL(route.request().url());
+      await route.fulfill({ response: await route.fetch({ url: api + url.pathname + url.search }) });
+    });
+    const [erpPage, appPage] = await Promise.all([erpContext.newPage(), appContext.newPage()]);
+    await appPage.clock.setFixedTime(new Date(instant));
+    const initialDay = await readAntaresDay(appPage, () => appPage.goto(appOrigin));
+    expect(initialDay.params_version).toBe(before.params_version);
+
+    const path = erpOrigin + '/settings/motor365-parameters';
+    await erpPage.goto(path);
+    const current = erpPage.getByRole('listitem').filter({
+      has: erpPage.getByText('Vigente', { exact: true }),
+    });
+    await expect(current).toContainText('Versión 1');
+
+    // Este cliente puede editar parámetros; eso no acredita una revisión del contenido.
+    // El ERP actual solo permite consultar el historial, por eso se usa la ruta real de escritura.
+    const reason = 'KAN-149 · cambio sin firma';
+    const attempt = await request.put(paramsPath, { ...options, data: {
+      params: { floorF: 2500 }, expectedVersion: before.params_version, reason,
+    } });
+    expect([200, 202, 204, 403, 409, 422], await attempt.text()).toContain(attempt.status());
+
+    const [after, nextDay] = await Promise.all([
+      request.get(paramsPath, options).then(checked),
+      readAntaresDay(appPage, () => appPage.reload()),
+      erpPage.reload(),
+    ]);
+    await expect(erpPage.getByRole('heading', { name: 'Versiones publicadas' })).toBeVisible();
+    await test.info().attach('resultado-publicacion', {
+      contentType: 'application/json',
+      body: JSON.stringify({
+        writeStatus: attempt.status(),
+        activeVersion: { before: before.params_version, after: after.params_version },
+        antaresVersion: { before: initialDay.params_version, after: nextDay.params_version },
+        antaresKcal: { before: initialDay.nutrition.kcal, after: nextDay.nutrition.kcal },
+      }, null, 2),
+    });
+    await expect.soft(current, 'El ERP debe mantener vigente la revisión anterior').toContainText('Versión 1');
+    await expect.soft(erpPage.getByRole('listitem').filter({ hasText: reason }),
+      'El intento sin firma no debe figurar como publicación').toHaveCount(0);
+    expect.soft(attempt.status(), 'La ruta legada debe rechazar el guardado directo').toBe(409);
+    expect.soft(after.params_version, 'La API no debe activar una revisión sin firma').toBe(before.params_version);
+    expect.soft(nextDay.params_version, 'Antares no debe consumir la revisión sin firma').toBe(initialDay.params_version);
+    expect.soft(nextDay.nutrition, 'Los objetivos de nutrición deben permanecer iguales').toEqual(initialDay.nutrition);
+  } finally {
+    await Promise.all([erpContext.unrouteAll({ behavior: 'ignoreErrors' }), appContext.unrouteAll({ behavior: 'ignoreErrors' })]);
+    await Promise.all([erpContext.close(), appContext.close()]);
+  }
+});
+
+test('solo una firma elegible habilita la publicación; Antares muestra el aviso al vencer', async ({ browser, request }) => {
+  await checked(await request.post('/fixture/reset', {
+    data: { postgres: true, instant: '2026-01-01T18:00:00Z' },
+  }), 204);
+  await checked(await request.put('/fixture/clock', { data: { instant } }), 204);
+  const session = client => request.get('/fixture/session/' + client).then(checked);
+  const [app, publisher, reviewer, ineligible] = await Promise.all(
+    ['app', 'erp-clinical-admin', 'erp-content-reviewer', 'erp-content-reviewer-ineligible'].map(session));
+  const before = await checked(await request.get(paramsPath, { headers: headers(publisher) }));
+  const validUntil = '2026-01-16T00:00:00Z';
+  const draft = await checked(await request.post(draftsPath, { headers: headers(publisher), data: {
+    params: { floorF: before.params.floorF === 2500 ? 2400 : 2500 }, reason: 'Candidato KAN-149',
+    expectedVersion: before.params_version,
+  } }));
+  const draftPath = draftsPath + '/' + draft.id;
+  expect(draft).toMatchObject({ area: 'nutrition', status: 'pending', baseVersion: before.params_version });
+  expect(draft.hash).toMatch(/^[a-f0-9]{64}$/);
+  await checked(await request.post(draftPath + '/publish', { headers: headers(publisher) }), 409);
+  const erpContext = await browser.newContext({ locale: 'es-CO', timezoneId: 'UTC' });
+  const reviewerContext = await browser.newContext({ locale: 'es-CO', timezoneId: 'UTC' });
+  const context = await browser.newContext({ locale: 'es-CO', viewport: { width: 390, height: 844 } });
+  try {
+    await connectClients(context, app, erpContext, publisher, { api, appOrigin, erpOrigin, instant });
+    await connectClients(reviewerContext, reviewer, null, null, { api, appOrigin: erpOrigin, instant });
+    async function openReview(browserContext, auth, role) {
+      await browserContext.route('**/api/auth/me', route => route.fulfill({ json: {
+        id: auth.userId, email: 'qa@example.invalid', firstName: 'Persona', lastName: 'QA',
+        roles: [role], permissions: [],
+      } }));
+      for (const path of [draftsPath, historyPath]) {
+        await browserContext.route('**' + path + '**', async route => {
+          const url = new URL(route.request().url());
+          await route.fulfill({ response: await route.fetch({ url: api + url.pathname + url.search }) });
+        });
+      }
+      const page = await browserContext.newPage();
+      await page.goto(erpOrigin + '/settings/motor365-parameters');
+      const review = page.getByRole('region', { name: 'Revisión profesional de parámetros' });
+      await expect(review).toBeVisible();
+      await review.getByText('Candidato KAN-149', { exact: true }).click();
+      return { page, review };
+    }
+    const { page: erpPage, review } = await openReview(erpContext, publisher, 'clinical_admin');
+    await expect(review.getByRole('button', { name: 'Publicar revisión' })).toBeDisabled();
+    const approval = { hash: draft.hash, validUntil, notes: 'Firma sintética QA' };
+    await checked(await request.post(draftPath + '/approve', { headers: headers(publisher), data: approval }), 403);
+    await checked(await request.post(draftPath + '/approve', { headers: headers(ineligible), data: approval }), 403);
+    await checked(await request.post(draftPath + '/approve', { headers: headers(reviewer), data: {
+      ...approval, hash: '0'.repeat(64),
+    } }), 409);
+    const signer = await openReview(reviewerContext, reviewer, 'content_reviewer');
+    await expect(signer.review.getByRole('table', { name: 'Diferencias de parámetros' })).toBeVisible();
+    await signer.review.getByLabel('Válido hasta').fill(validUntil.slice(0, 16));
+    await signer.review.getByLabel('Notas de revisión').fill(approval.notes);
+    const [approvalResponse] = await Promise.all([
+      signer.page.waitForResponse(response => new URL(response.url()).pathname === draftPath + '/approve'),
+      signer.review.getByRole('button', { name: 'Aprobar revisión' }).click(),
+    ]);
+    const approved = await checked(approvalResponse);
+    expect(approved).toMatchObject({
+      status: 'approved', approval: { reviewerId: reviewer.userId, licenseNumber: 'QA-NUT-149' },
+    });
+    expect(Date.parse(approved.approval.approvedAt)).toBe(Date.parse(instant));
+    expect(Date.parse(approved.approval.validUntil)).toBe(Date.parse(validUntil));
+    await checked(await request.post(draftPath + '/publish', { headers: headers(reviewer) }), 403);
+    await erpPage.reload();
+    await review.getByText('Candidato KAN-149', { exact: true }).click();
+    await expect(review.getByText('QA-NUT-149', { exact: true })).toBeVisible();
+    const [publicationResponse] = await Promise.all([
+      erpPage.waitForResponse(response => new URL(response.url()).pathname === draftPath + '/publish'),
+      review.getByRole('button', { name: 'Publicar revisión' }).click(),
+    ]);
+    const published = await checked(publicationResponse);
+    expect(published.publishedVersion).toBe(before.params_version + 1);
+    expect(await checked(await request.post(draftPath + '/publish', { headers: headers(publisher) }))).toEqual(published);
+
+    const page = await context.newPage();
+    await page.clock.setFixedTime(new Date(instant));
+    const day = await readAntaresDay(page, () => page.goto(appOrigin));
+    expect(day.params_version).toBe(published.publishedVersion);
+    expect(day.requiresLiveContentReview).toBe(true);
+    expect(day).not.toHaveProperty('approval');
+    expect(day.nutrition.kcal).toBe(draft.parameters.floorF);
+
+    const next = await checked(await request.post(draftsPath, { headers: headers(publisher), data: {
+      params: { floorF: 2400 }, reason: 'Revisión KAN-149 que se revocará', expectedVersion: published.publishedVersion,
+    } }));
+    const nextPath = draftsPath + '/' + next.id;
+    await checked(await request.post(nextPath + '/approve', { headers: headers(reviewer), data: {
+      ...approval, hash: next.hash,
+    } }));
+    await checked(await request.post(nextPath + '/publish', { headers: headers(publisher) }));
+    expect((await readAntaresDay(page, () => page.reload())).params_version).toBe(published.publishedVersion + 1);
+    const revoked = await checked(await request.post(nextPath + '/revoke', { headers: headers(reviewer), data: {
+      reason: 'Retiro sintético QA',
+    } }));
+    expect(revoked).toMatchObject({
+      status: 'revoked', revocation: { revokedBy: reviewer.userId, reason: 'Retiro sintético QA' },
+    });
+    await checked(await request.post(nextPath + '/publish', { headers: headers(publisher) }), 409);
+    expect((await readAntaresDay(page, () => page.reload())).params_version).toBe(published.publishedVersion);
+    expect(await checked(await request.get(historyPath, { headers: headers(publisher) })))
+      .toMatchObject({ currentVersion: published.publishedVersion });
+
+    await checked(await request.put('/fixture/clock', { data: { instant: validUntil } }), 204);
+    const [response] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/people/me/plan'),
+      page.reload(),
+    ]);
+    await checked(response, 409);
+    expect(await response.json()).toMatchObject({ status: { code: 'content_review_unavailable' } });
+    await expect(page.getByText('Parte de tu plan está pendiente de revisión profesional.', { exact: true })).toBeVisible();
+    expect(await checked(await request.get(draftPath, { headers: headers(publisher) })))
+      .toMatchObject({ status: 'expired', publishedVersion: published.publishedVersion });
+    await erpPage.reload();
+    await expect(erpPage.getByText('No hay una revisión vigente para nutrición.', { exact: true })).toBeVisible();
+
+    // Definición tiene una aprobación previa y no depende del nuevo paquete nutricional.
+    await checked(await request.post('/fixture/reset', { data: { postgres: true, instant: validUntil, goal: 2 } }), 204);
+    expect((await readAntaresDay(page, () => page.reload())).params_version).toBe(1);
+
+    // Una nueva firma puede renovar el mismo contenido. No se cambia un valor clínico solo para firmar de nuevo.
+    const renewal = await checked(await request.post(draftsPath, { headers: headers(publisher), data: {
+      params: {}, reason: 'Renovación de la aprobación', expectedVersion: published.publishedVersion + 1,
+    } }));
+    expect(renewal).toMatchObject({ hash: next.hash, status: 'pending' });
+    const renewalPath = draftsPath + '/' + renewal.id;
+    await checked(await request.post(renewalPath + '/approve', { headers: headers(reviewer), data: {
+      hash: renewal.hash, validUntil: '2026-01-17T00:00:00Z',
+    } }));
+    const renewed = await checked(await request.post(renewalPath + '/publish', { headers: headers(publisher) }));
+    await checked(await request.post('/fixture/reset', { data: { postgres: true, instant: validUntil } }), 204);
+    expect((await readAntaresDay(page, () => page.reload())).params_version).toBe(renewed.publishedVersion);
+  } finally {
+    const contexts = [context, erpContext, reviewerContext];
+    await Promise.all(contexts.map(c => c.unrouteAll({ behavior: 'ignoreErrors' })));
+    await Promise.all(contexts.map(c => c.close()));
+  }
+});
