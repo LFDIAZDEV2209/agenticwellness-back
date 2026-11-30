@@ -32,6 +32,8 @@ La API valida campos, claves duplicadas, dimensiones y fecha (desde 2020 hasta c
 
 La API deriva `subject` del identificador autenticado con HMAC-SHA-256. Configurar `PilotAnalytics__PseudonymKey` con 32 bytes aleatorios codificados en Base64 desde el gestor de secretos. Mantener la misma clave en todas las réplicas y durante el piloto para conservar la correlación y deduplicación de reintentos. El UUID del usuario no se almacena en este módulo. Los eventos se mantienen en PostgreSQL propio. El resumen entrega únicamente conteos y tasas a administradores ERP.
 
+Antes de desplegar, inyectar el mismo secreto en API y Auth y aplicar las migraciones de analítica. La API valida la clave al arrancar en `Production`. Si en ejecución la configuración falta o es inválida, la ingesta responde `503`. En otros entornos se puede arrancar sin clave.
+
 ## Cola móvil y reintentos
 
 El contrato de entrega para el cliente es una cola local durable por sesión de onboarding o cuenta. El cliente genera el UUID al capturar el evento y conserva UUID y timestamp durante cada reintento. Vincula el inicio de registro en espera a la primera sesión autenticada del mismo flujo. Si se abandona el registro sin sesión autenticada, ese inicio queda fuera de la medición. El cliente debe evitar transferir eventos pendientes entre cuentas.

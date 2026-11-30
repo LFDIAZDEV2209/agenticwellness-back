@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using CoppAddresd.Application.Features.Analytics;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace CoppAddresd.Api.Configuration;
 
@@ -12,9 +13,23 @@ public static class PilotAnalyticsApi
     public const string Read = "pilot-analytics-read";
     public const string Rate = "pilot-analytics-rate";
 
-    public static void AddPilotAnalyticsApi(this IServiceCollection services, IConfiguration configuration)
+    public static void AddPilotAnalyticsApi(
+        this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
-        services.AddSingleton(configuration.GetSection("PilotAnalytics").Get<PilotAnalyticsSettings>() ?? new());
+        var section = configuration.GetSection("PilotAnalytics");
+        services.AddOptions<PilotAnalyticsSettings>().Bind(section);
+        services.AddScoped(sp => sp.GetRequiredService<IOptionsSnapshot<PilotAnalyticsSettings>>().Value);
+
+        if (environment.IsProduction())
+        {
+            // La validación nombrada comprueba el arranque. En ejecución el handler conserva el 503.
+            services.AddOptions<PilotAnalyticsSettings>("startup")
+                .Configure(settings => section.Bind(settings))
+                .Validate(settings => settings.HasValidPseudonymKey(),
+                    "PilotAnalytics__PseudonymKey requiere 32 bytes codificados en Base64.")
+                .ValidateOnStart();
+        }
+
         services.AddAuthorizationBuilder()
             .AddPolicy(Ingest, policy => policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => UserId(context.User) != Guid.Empty &&

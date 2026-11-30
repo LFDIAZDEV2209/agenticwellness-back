@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -22,6 +23,8 @@ public sealed class PilotAnalyticsHttpTests
 {
     private const string Ingest = "/api/v1/analytics/pilot/events/batch";
     private const string Summary = "/api/v1/analytics/pilot/summary";
+    private const string KeyPath = "PilotAnalytics:PseudonymKey";
+    private static readonly string ValidKey = Convert.ToBase64String(new byte[32]);
 
     [Fact]
     public async Task SoloAppPuedeEnviarYSoloAdminErpPuedeLeer()
@@ -85,18 +88,56 @@ public sealed class PilotAnalyticsHttpTests
         return await client.PostAsync(Ingest, content);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("invalid")]
+    public async Task ProductionRequiereUnaClaveValidaAlArrancar(string? key)
+    {
+        var store = Substitute.For<IPilotAnalyticsStore>();
+        await using var host = CreateHost(store, Environments.Production, key);
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+        Assert.Contains("PilotAnalytics__PseudonymKey", error.Message);
+        Assert.Empty(store.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData("Staging")]
+    [InlineData("Production")]
+    public async Task IngestaSinClaveValidaEnEjecucionDevuelve503(string environment)
+    {
+        var store = Substitute.For<IPilotAnalyticsStore>();
+        await using var host = CreateHost(store, environment, environment == Environments.Production ? ValidKey : null);
+        await host.StartAsync();
+        if (environment == Environments.Production)
+            host.Configuration[KeyPath] = "invalid";
+
+        using var client = host.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-Audience", "app");
+        using var response = await PostAsync(client);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Empty(store.ReceivedCalls());
+    }
+
     private static async Task<WebApplication> StartHostAsync(IPilotAnalyticsStore store)
     {
-        var builder = WebApplication.CreateBuilder();
+        var app = CreateHost(store, Environments.Production, ValidKey);
+        await app.StartAsync();
+        return app;
+    }
+
+    private static WebApplication CreateHost(IPilotAnalyticsStore store, string environment, string? key)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
-        builder.Configuration["PilotAnalytics:PseudonymKey"] = Convert.ToBase64String(new byte[32]);
+        builder.Configuration[KeyPath] = key;
         builder.Services.AddSingleton(store);
         builder.Services.AddSingleton<TimeProvider>(new TestClock());
         builder.Services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<RecordPilotAnalyticsBatch>());
         builder.Services.AddControllers().AddApplicationPart(typeof(PilotAnalyticsController).Assembly);
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuth>("test", _ => { });
-        builder.Services.AddPilotAnalyticsApi(builder.Configuration);
+        builder.Services.AddPilotAnalyticsApi(builder.Configuration, builder.Environment);
 
         var app = builder.Build();
         app.UseRouting();
@@ -104,7 +145,6 @@ public sealed class PilotAnalyticsHttpTests
         app.UseAuthorization();
         app.UseRateLimiter();
         app.MapControllers();
-        await app.StartAsync();
         return app;
     }
 

@@ -14,6 +14,8 @@ public interface IPilotAnalyticsStore
 public sealed class PilotAnalyticsSettings
 {
     public string? PseudonymKey { get; set; }
+
+    public bool HasValidPseudonymKey() => PilotAnalyticsPseudonym.IsValidKey(PseudonymKey);
 }
 
 public sealed record RecordPilotAnalyticsBatch(Guid UserId, JsonElement Body)
