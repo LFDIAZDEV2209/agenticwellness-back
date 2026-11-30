@@ -1,22 +1,27 @@
 using CoppAddresd.Auth.Data;
+using CoppAddresd.Shared.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoppAddresd.Auth.Services;
 
 /// <summary>
 /// Anonimiza de forma irreversible las cuentas cuya retención de 90 días venció.
-/// Los datos clínicos del esquema <c>app.*</c> los purga su propio servicio.
+/// También elimina los eventos de analítica por sujeto y por antigüedad.
 /// </summary>
 public class AccountPurgeService : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+    private const int AnalyticsRetentionDays = 90;
 
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<AccountPurgeService> _logger;
 
-    public AccountPurgeService(IServiceScopeFactory scopeFactory, ILogger<AccountPurgeService> logger)
+    public AccountPurgeService(
+        IServiceScopeFactory scopeFactory, IConfiguration configuration, ILogger<AccountPurgeService> logger)
     {
         _scopeFactory = scopeFactory;
+        _configuration = configuration;
         _logger = logger;
     }
 
@@ -42,12 +47,42 @@ public class AccountPurgeService : BackgroundService
         var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         var now = DateTime.UtcNow;
 
+        // Auth puede arrancar antes de que la API aplique su migración.
+        var hasAnalytics = await db.Database.SqlQueryRaw<bool>("""
+            SELECT to_regclass('analytics.pilot_events') IS NOT NULL AS "Value"
+            """).SingleAsync(ct);
+        if (hasAnalytics)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DELETE FROM analytics.pilot_events WHERE occurred_at < {now.AddDays(-AnalyticsRetentionDays)}
+                """, ct);
+        }
+
         var users = await db.Users
             .Where(u => u.PurgeAfter != null && u.PurgeAfter <= now && u.PurgedAt == null && !u.IsActive)
             .ToListAsync(ct);
 
+        var analyticsKey = _configuration[PilotAnalyticsPseudonym.KeyPath];
+        var purgeAnalyticsSubjects = hasAnalytics && PilotAnalyticsPseudonym.IsValidKey(analyticsKey);
+        if (hasAnalytics && users.Count > 0 && !purgeAnalyticsSubjects &&
+            await db.Database.SqlQueryRaw<bool>("""
+                SELECT EXISTS (SELECT 1 FROM analytics.pilot_events) AS "Value"
+                """).SingleAsync(ct))
+        {
+            throw new InvalidOperationException("Falta la clave válida de analítica para completar la purga de cuentas.");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         foreach (var user in users)
         {
+            if (purgeAnalyticsSubjects)
+            {
+                var subject = PilotAnalyticsPseudonym.Compute(analyticsKey, user.Id);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    DELETE FROM analytics.pilot_events WHERE subject = {subject}
+                    """, ct);
+            }
+
             var placeholder = $"deleted-{user.Id:N}@deleted.invalid";
             user.Email = placeholder;
             user.NormalizedEmail = placeholder.ToUpperInvariant();
@@ -94,6 +129,7 @@ public class AccountPurgeService : BackgroundService
         }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         // Códigos de entrega app → web ya usados o vencidos: no tienen valor tras un día.
         await db.AccountDeletionHandoffs

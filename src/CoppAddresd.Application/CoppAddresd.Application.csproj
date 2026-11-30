@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CoppAddresd.Domain\CoppAddresd.Domain.csproj" />
+    <Compile Include="../Shared/PilotAnalyticsPseudonym.cs" Link="Security/PilotAnalyticsPseudonym.cs" />
   </ItemGroup>
 
   <ItemGroup>
