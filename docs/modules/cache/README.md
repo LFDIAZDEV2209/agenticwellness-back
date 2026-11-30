@@ -39,7 +39,7 @@ Variables del compose (opcionales):
 
 | Variable          | Default                 | Uso                                                                                                  |
 | ----------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| `VALKEY_PASSWORD` | `CoppAddresdValkey2026` | AUTH de Valkey local. Sobrescribir con `$env:VALKEY_PASSWORD="..."` antes de `docker compose up -d`. |
+| `VALKEY_PASSWORD` | Configurar localmente | AUTH de Valkey local. Sobrescribir con `$env:VALKEY_PASSWORD="..."` antes de `docker compose up -d`. |
 
 Configuración por servicio (appsettings / env):
 

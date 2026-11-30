@@ -31,6 +31,8 @@ Normalización aplicada (el Excel NO es el contrato del modelo de dominio):
 
 from __future__ import annotations
 
+import os
+
 import argparse
 import sys
 import uuid
@@ -42,7 +44,7 @@ import psycopg
 
 EXCEL_PATH = r"C:\Users\Luis\Documents\CoppAddresd\Repos\US_Health_Database_200k.xlsx"
 SHEET_NAME = "Patient_Database_50k"
-DB_DSN = "host=localhost port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DB_DSN = os.environ.get("DB_DSN", "host=localhost port=5432 dbname=coppaddresd user=app_user")
 
 SEX_TO_GENDER = {"Female": "Femenino", "Male": "Masculino"}
 

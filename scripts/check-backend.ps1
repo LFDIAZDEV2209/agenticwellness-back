@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
     [switch]$SkipIntegration,
-    [string]$TestDbConnection = "Host=127.0.0.1;Port=5432;Database=coppaddresd;Username=app_user;Password=CoppAddresdDev!2026"
+    [string]$TestDbConnection = $env:COP_TEST_DB_CONNECTION
 )
 
 $ErrorActionPreference = "Stop"
@@ -71,6 +71,9 @@ if ($SkipIntegration) {
 }
 
 # --- Integracion: CON variable, requiere Postgres local ---
+if ([string]::IsNullOrWhiteSpace($TestDbConnection)) {
+    throw "Configura COP_TEST_DB_CONNECTION antes de ejecutar las pruebas de integración."
+}
 Test-PostgresPort
 $env:COP_TEST_DB_CONNECTION = $TestDbConnection
 Invoke-CheckStep "integracion backend" { dotnet test tests/CoppAddresd.IntegrationTests --no-build }

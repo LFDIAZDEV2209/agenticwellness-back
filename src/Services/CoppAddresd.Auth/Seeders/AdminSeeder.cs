@@ -72,31 +72,6 @@ public static class AdminSeeder
 
             logger.LogInformation("Admin user created: {Email}", authSettings.AdminEmail);
         }
-        else
-        {
-            var token = await userManager.GeneratePasswordResetTokenAsync(adminUser);
-
-            var passwordResult = await userManager.ResetPasswordAsync(
-                adminUser,
-                token,
-                authSettings.AdminPassword
-            );
-
-            if (!passwordResult.Succeeded)
-            {
-                logger.LogError(
-                    "Failed to reset admin password: {Errors}",
-                    string.Join(", ", passwordResult.Errors.Select(e => e.Description))
-                );
-
-                return;
-            }
-
-            logger.LogInformation(
-                "Admin password reset successfully for {Email}",
-                authSettings.AdminEmail
-            );
-        }
 
         var isInRole = await userManager.IsInRoleAsync(adminUser, adminRoleName);
         if (!isInRole)

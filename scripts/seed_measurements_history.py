@@ -6,12 +6,14 @@ Uso: uv run --with psycopg[binary] python ../coppAddresdBack/scripts/seed_measur
 
 from __future__ import annotations
 
+import os
+
 import random
 from datetime import datetime, timezone
 
 import psycopg
 
-DB_DSN = "host=localhost port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DB_DSN = os.environ.get("DB_DSN", "host=localhost port=5432 dbname=coppaddresd user=app_user")
 SOURCE = "seed-hist"
 DOCS = ["77777777", "55551234", "66666666", "88888888", "99999999"]
 # Tendencias por métrica: (code, valor_inicio, valor_fin). Unidades = catálogo

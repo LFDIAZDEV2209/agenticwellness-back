@@ -14,12 +14,14 @@ batería 'bateria-inicial'. No borra ni toca asignaciones/evaluaciones previas.
 
 from __future__ import annotations
 
+import os
+
 import uuid
 from datetime import datetime, timezone
 
 import psycopg
 
-DB_DSN = "host=localhost port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DB_DSN = os.environ.get("DB_DSN", "host=localhost port=5432 dbname=coppaddresd user=app_user")
 
 BATTERY_CODE = "bateria-inicial"
 

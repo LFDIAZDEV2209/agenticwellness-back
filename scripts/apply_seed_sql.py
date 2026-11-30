@@ -22,7 +22,7 @@ from pathlib import Path
 
 import psycopg
 
-DB_DSN_DEFAULT = "host=localhost port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DB_DSN_DEFAULT = "host=localhost port=5432 dbname=coppaddresd user=app_user"
 
 
 def resolve_dsn() -> str:

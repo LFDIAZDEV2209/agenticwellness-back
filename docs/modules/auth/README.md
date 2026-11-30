@@ -407,7 +407,7 @@ para ERP vía security stamp (validado por request) y ≤ 15 min para APP
 ```json
 {
   "Jwt": {
-    "Secret": "change-this-to-a-secure-secret-key-at-least-32-chars-long",
+    "Secret": "",
     "Issuer": "CoppAddresd.Auth",
     "ValidAudiences": ["erp", "app"],
     "AccessTokenExpirationMinutes": 15,
@@ -415,7 +415,7 @@ para ERP vía security stamp (validado por request) y ≤ 15 min para APP
   },
   "Auth": {
     "AdminEmail": "admin@coppaddresd.com",
-    "AdminPassword": "Test@1234",
+    "AdminPassword": "COP_TEST_AUTH_PASSWORD",
     "AdminFirstName": "Admin",
     "AdminLastName": "System"
   },
@@ -631,9 +631,10 @@ Configurado con `HealthChecks.NpgSql`.
 
 ```bash
 # Login — guarda la cookie en jar.txt
+jq -nc '{"email":"admin@coppaddresd.com","password":env.COP_TEST_AUTH_PASSWORD,"rememberMe":true,"application":"erp"}' | \
 curl -c jar.txt -X POST http://localhost:5058/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@coppaddresd.com","password":"Test@1234","rememberMe":true,"application":"erp"}'
+  --data-binary @-
 
 # Usar token
 curl http://localhost:5058/api/auth/me \

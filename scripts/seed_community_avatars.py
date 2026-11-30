@@ -1,9 +1,10 @@
 """Asigna avatares/covers a los perfiles ANTARES por display_name (UTF-8 nativo vía psycopg).
 Los archivos ya están subidos al storage local."""
 
+import os
 import psycopg
 
-DSN = "host=127.0.0.1 port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DSN = os.environ.get("DB_DSN", "host=127.0.0.1 port=5432 dbname=coppaddresd user=app_user")
 
 ANTARES = [
     (

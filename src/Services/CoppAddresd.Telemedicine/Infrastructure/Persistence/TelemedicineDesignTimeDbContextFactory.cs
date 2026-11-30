@@ -6,7 +6,7 @@ namespace CoppAddresd.Telemedicine.Infrastructure.Persistence;
 /// <summary>
 /// Factory de diseño para que <c>dotnet ef migrations</c> pueda construir el
 /// <see cref="TelemedicineDbContext"/> sin levantar la aplicación web. La
-/// cadena de conexión se lee de variables de entorno / user-secrets en lugar
+/// cadena de conexión se lee de variables de entorno en lugar
 /// de hardcodearse.
 /// </summary>
 public sealed class TelemedicineDesignTimeDbContextFactory
@@ -17,7 +17,10 @@ public sealed class TelemedicineDesignTimeDbContextFactory
     public TelemedicineDbContext CreateDbContext(string[] args)
     {
         var connectionString = Environment.GetEnvironmentVariable(ConnectionStringEnvVar)
-            ?? "Host=localhost;Port=5432;Database=coppaddresd;Username=app_user;Password=CoppAddresdDev!2026;Timeout=30;CommandTimeout=60";
+            ?? Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException(
+                "Configura TELEMEDICINE_CONNECTION o ConnectionStrings__DefaultConnection para dotnet ef.");
 
         var options = new DbContextOptionsBuilder<TelemedicineDbContext>()
             .UseNpgsql(connectionString, npgsql =>

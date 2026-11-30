@@ -1,7 +1,7 @@
 -- ============================================================================
 -- rich_dataset_seed.sql — GENERADO por scripts/generate_rich_dataset_seed.py
 -- NO EDITAR A MANO: regenerar con  python generate_rich_dataset_seed.py
--- Alcance: pacientes con usuario demo (password Demo1234!) — scope=demo
+-- Alcance: pacientes con usuario demo (password COP_DEMO_PASSWORD) — scope=demo
 -- Idempotente / sin borrados / nunca toca app.program_weeks (semanas congeladas).
 -- Marca de origen: created_by/source 7e1c4d20-9a41-4f0e-9b5a-5f3a2c1d0e9f
 -- Solo desarrollo local. NUNCA contra producción.

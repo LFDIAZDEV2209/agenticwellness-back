@@ -918,7 +918,7 @@ Requisitos: Postgres local (`docker compose up -d`) y el Auth Service corriendo
 en `:5123` (el script lee la clave interna de `appsettings.json` del Auth o de
 `AUTH_INTERNAL_KEY`).
 
-### Credenciales (password común `Demo1234!`)
+### Credenciales (password común `COP_DEMO_PASSWORD`)
 
 | Email                              | Documento  | Nombre           |
 | ---------------------------------- | ---------- | ---------------- |
@@ -939,7 +939,7 @@ de sus citas.
 
 Los profesionales del seed (`scripts/seed_professionals_demo.py`) se crean sin
 password. `scripts/seed_professional_credentials.py` fija la password
-`Demo1234!` a todos (idempotente) vía el endpoint interno del Auth
+`COP_DEMO_PASSWORD` a todos (idempotente) vía el endpoint interno del Auth
 (`POST /api/auth/internal/seed-demo-password`, solo Development).
 
 ```bash
@@ -947,7 +947,7 @@ password. `scripts/seed_professional_credentials.py` fija la password
 uv run python ../coppAddresdBack/scripts/seed_professional_credentials.py
 ```
 
-Login en el ERP (`coppaddresd-front` :3000) con `email` + `Demo1234!`:
+Login en el ERP (`coppaddresd-front` :3000) con `email` + `COP_DEMO_PASSWORD`:
 
 | Email                           | Profesión (catálogo)   |
 | ------------------------------- | ---------------------- |

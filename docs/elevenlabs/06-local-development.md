@@ -29,7 +29,7 @@ npm run dev                       # :5173
 
 ## Flujo de sesión de voz en local
 
-1. Login en la app (demo `paciente.prueba@mediquer.com` / `Demo1234!`,
+1. Login en la app (demo `paciente.prueba@mediquer.com` / `COP_DEMO_PASSWORD`,
    `application: "app"`).
 2. Abrir el agente de voz (botón de voz en Inicio).
 3. La app llama `POST /api/v1/chat/voice/session` (JWT) → Gateway → API →
@@ -41,8 +41,9 @@ Verificación por HTTP sin app:
 
 ```bash
 # 1. login (token en body)
+jq -nc '{"email":"paciente.prueba@mediquer.com","password":env.COP_DEMO_PASSWORD,"application":"app"}' | \
 curl -X POST http://localhost:5080/api/auth/login -H "Content-Type: application/json" \
-  -d '{"email":"paciente.prueba@mediquer.com","password":"Demo1234!","application":"app"}'
+  --data-binary @-
 # 2. sesión de voz
 curl -X POST http://localhost:5080/api/v1/chat/voice/session \
   -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" -d '{}'
