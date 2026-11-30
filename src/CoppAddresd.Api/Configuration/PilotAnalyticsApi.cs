@@ -20,15 +20,14 @@ public static class PilotAnalyticsApi
         services.AddOptions<PilotAnalyticsSettings>().Bind(section);
         services.AddScoped(sp => sp.GetRequiredService<IOptionsSnapshot<PilotAnalyticsSettings>>().Value);
 
-        if (environment.IsProduction())
-        {
-            // La validación nombrada comprueba el arranque. En ejecución el handler conserva el 503.
-            services.AddOptions<PilotAnalyticsSettings>("startup")
-                .Configure(settings => section.Bind(settings))
-                .Validate(settings => settings.HasValidPseudonymKey(),
-                    "PilotAnalytics__PseudonymKey requiere 32 bytes codificados en Base64.")
-                .ValidateOnStart();
-        }
+        var requiresKey = environment.IsProduction();
+        // Al recargar la configuración, el handler devuelve 503 si la clave deja de ser válida.
+        services.AddOptions<PilotAnalyticsSettings>("startup")
+            .Configure(settings => section.Bind(settings))
+            .Validate(settings => (!requiresKey && string.IsNullOrEmpty(settings.PseudonymKey))
+                || settings.HasValidPseudonymKey(),
+                "PilotAnalytics__PseudonymKey requiere 32 bytes codificados en Base64.")
+            .ValidateOnStart();
 
         services.AddAuthorizationBuilder()
             .AddPolicy(Ingest, policy => policy.RequireAuthenticatedUser()

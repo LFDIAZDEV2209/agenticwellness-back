@@ -92,6 +92,7 @@ public sealed class PilotAnalyticsHttpTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("invalid")]
+    [InlineData("YWJj")]
     public async Task ProductionRequiereUnaClaveValidaAlArrancar(string? key)
     {
         var store = Substitute.For<IPilotAnalyticsStore>();
@@ -102,6 +103,20 @@ public sealed class PilotAnalyticsHttpTests
     }
 
     [Theory]
+    [InlineData("Development", "invalid")]
+    [InlineData("Testing", "YWJj")]
+    public async Task FueraDeProductionValidaElFormatoDeUnaClaveConfigurada(string environment, string key)
+    {
+        var store = Substitute.For<IPilotAnalyticsStore>();
+        await using var host = CreateHost(store, environment, key);
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+        Assert.Contains("PilotAnalytics__PseudonymKey", error.Message);
+        Assert.Empty(store.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Testing")]
     [InlineData("Staging")]
     [InlineData("Production")]
     public async Task IngestaSinClaveValidaEnEjecucionDevuelve503(string environment)
@@ -134,7 +149,12 @@ public sealed class PilotAnalyticsHttpTests
         builder.Configuration[KeyPath] = key;
         builder.Services.AddSingleton(store);
         builder.Services.AddSingleton<TimeProvider>(new TestClock());
-        builder.Services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<RecordPilotAnalyticsBatch>());
+        builder.Services.AddMediatR(config =>
+        {
+            config.RegisterServicesFromAssemblyContaining<RecordPilotAnalyticsBatch>();
+            config.TypeEvaluator = type =>
+                type == typeof(RecordPilotAnalyticsBatchHandler) || type == typeof(GetPilotAnalyticsSummaryHandler);
+        });
         builder.Services.AddControllers().AddApplicationPart(typeof(PilotAnalyticsController).Assembly);
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuth>("test", _ => { });
         builder.Services.AddPilotAnalyticsApi(builder.Configuration, builder.Environment);

@@ -96,6 +96,7 @@ public sealed class Motor365ApiContractTests
             builder.UseSetting("ConnectionStrings:DefaultConnection", "Host=127.0.0.1;Port=1;Database=unused;Username=unused");
             builder.UseSetting("Jwt:Secret", "synthetic-jwt-secret-only-for-motor365-contract");
             builder.UseSetting("Jwt:Issuer", "synthetic-motor365");
+            builder.UseSetting("PilotAnalytics:PseudonymKey", Convert.ToBase64String(new byte[32]));
             builder.ConfigureServices(services => services.RemoveAll<IHostedService>());
         });
         using var client = app.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
