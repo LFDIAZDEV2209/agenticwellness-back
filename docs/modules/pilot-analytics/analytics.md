@@ -21,7 +21,11 @@ Configurar la misma clave de seudonimización en API y Auth. Conservarla mientra
 
 ## Métricas
 
-La consulta agrupa por seudónimo dentro de la ventana UTC, desde las 00:00 del primer día hasta el instante de lectura (excluido). Incluye el día actual. Un numerador requiere su evento inicial en la misma ventana y una finalización en el mismo instante o posterior.
+La consulta filtra por fecha de ocurrencia y agrupa por seudónimo. Los días UTC `from` y `to` son inclusivos. La ventana empieza a las 00:00 de `from` y termina justo antes de las 00:00 del día siguiente a `to`. Por ejemplo, `days=1` cubre el día UTC actual.
+
+Un evento confirmado aparece de inmediato si su `occurredAt` cae en la ventana, incluso cuando el reloj del cliente va hasta cinco minutos por delante del de la ingesta. Si ese instante cae en el siguiente día UTC, aparecerá en el resumen cuando la ventana incluya esa fecha. Las entregas offline conservan su fecha de ocurrencia.
+
+El denominador incluye un evento inicial por sí solo. Por ejemplo, un `plan_generado` confirmado dentro de la ventana aporta 1 a `counts.planGenerated` aunque falten otros eventos del mismo seudónimo. Un numerador requiere su evento inicial en la misma ventana y una finalización en el mismo instante o posterior.
 
 | Métrica | Numerador | Denominador |
 |---|---|---|
