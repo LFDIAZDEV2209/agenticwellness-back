@@ -11966,7 +11966,7 @@ namespace CoppAddresd.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_motor_ai_day", "day BETWEEN 1 AND 365");
 
-                            t.HasCheckConstraint("ck_motor_ai_status", "(status = 'applied' AND proposed IS NOT NULL AND code IS NULL AND reverts IS NULL) OR\r\n(status IN ('rejected', 'unavailable') AND code IS NOT NULL AND reverts IS NULL) OR\r\n(status = 'reverted' AND reverts IS NOT NULL AND proposed IS NULL AND code IS NULL)");
+                            t.HasCheckConstraint("ck_motor_ai_status", "(status = 'applied' AND proposed IS NOT NULL AND code IS NULL AND reverts IS NULL) OR\n(status IN ('rejected', 'unavailable') AND code IS NOT NULL AND reverts IS NULL) OR\n(status = 'reverted' AND reverts IS NOT NULL AND proposed IS NULL AND code IS NULL)");
                         });
                 });
 
