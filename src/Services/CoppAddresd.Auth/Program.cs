@@ -104,8 +104,12 @@ builder.Services.Configure<EmailSettings>(
     builder.Configuration.GetSection(EmailSettings.SectionName)
 );
 var emailProvider = builder.Configuration["Email:Provider"] ?? "Log";
+var keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
+var hasPersistentKeyRing = !string.IsNullOrWhiteSpace(keyRingPath)
+    && Path.IsPathFullyQualified(keyRingPath)
+    && Directory.Exists(keyRingPath);
 var paidActivationDemo = PaidActivationDemoSettings.Read(
-    builder.Configuration, builder.Environment, emailProvider);
+    builder.Configuration, builder.Environment, emailProvider, hasPersistentKeyRing);
 builder.Services.AddSingleton(paidActivationDemo);
 builder.Services.AddSingleton<PaidActivationLinks>();
 builder.Services.AddScoped<PaidActivationService>();
@@ -116,10 +120,6 @@ if (paidActivationDemo.WebOrigin is not null)
 var passwordResetDestination = PasswordResetEmailLink.GetPublicDestination(
     builder.Configuration["Email:PasswordResetUrl"]
 );
-var keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
-var hasPersistentKeyRing = !string.IsNullOrWhiteSpace(keyRingPath)
-    && Path.IsPathFullyQualified(keyRingPath)
-    && Directory.Exists(keyRingPath);
 if (!builder.Environment.IsDevelopment()
     && (!hasPersistentKeyRing
         || !emailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase)
@@ -262,6 +262,10 @@ builder
     .AddNpgSql(builder.Configuration.GetConnectionString("DefaultConnection")!, name: "postgresql");
 
 var app = builder.Build();
+
+if (app.Environment.IsStaging() && builder.Configuration.GetValue<bool>("PaidActivationDemo:Enabled")
+    && paidActivationDemo.WebOrigin is null)
+    app.Logger.LogWarning("La activación de prueba está deshabilitada. Revisa el origen HTTPS, SMTP con TLS, los destinatarios de prueba y el anillo de claves persistente.");
 
 // Actualización de binarios sobre una BD ya preparada, sin migraciones ni seeders.
 if (!builder.Configuration.GetValue<bool>("SkipDatabaseInitialization"))

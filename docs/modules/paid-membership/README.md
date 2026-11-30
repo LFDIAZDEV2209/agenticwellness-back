@@ -1,10 +1,11 @@
 # Membresía web de demostración
 
 [KAN-116](https://diomedescerda.atlassian.net/browse/KAN-116) cubre el inicio
-del recorrido de bienestar después del pago. El checkout conectado funciona
-solo en Development, con activación explícita, orígenes de loopback y SMTP
-local. La interfaz muestra el modo demo y no recoge medios de pago. El modo
-local del sitio sin backend sigue siendo una simulación independiente.
+del recorrido de bienestar después del pago. El checkout conectado se activa
+explícitamente en Development con un buzón SMTP local, o en un Staging aislado
+con SMTP real y destinatarios de prueba autorizados. La interfaz muestra el
+modo demo y no recoge medios de pago. El modo local del sitio sin backend
+sigue siendo una simulación independiente.
 
 ## Ciclo y acceso
 
@@ -44,7 +45,12 @@ Este control no redefine permisos de otras funciones de la app.
 
 ## Verificación y pendientes de lanzamiento
 
-Las pruebas Playwright de checkout viven en el repositorio web.
+Para preparar Staging y el enlace móvil, consulta [la configuración del
+correo de membresía](../communications/transactional-email-v1.md#bienvenida-de-membresía-simulada).
+La [prueba Playwright de Auth](../../../tests/CoppAddresd.Auth.E2EHost/paid-welcome.mjs)
+verifica el checkout, la entrega SMTP y el contrato del alta nativa.
+
+El repositorio web también contiene pruebas Playwright de checkout.
 `e2e/paid-membership-lifecycle.mjs` verifica ciclo, recarga, replay, conflicto,
 importe y clave de compra. `e2e/paid-customer-journey.mjs` usa PostgreSQL,
 Mailpit, Auth, API, Gateway y los dos frontends locales para verificar alta,

@@ -14,6 +14,20 @@ Reglas del proyecto (skill `transactions`). Toda operación con transacción exp
 
 ## Aprovisionamiento Auth (2026-11-17)
 
+En la activación móvil de prueba, `PaidActivationSignupService.CompleteAppAsync`
+bloquea el pago por `PaymentId` con `FOR UPDATE` en Read Committed. Verifica la
+vigencia y la revisión del ticket, luego bloquea las publicaciones legales
+vigentes con `FOR SHARE` antes de crear la cuenta. El canje, el acceso a la app,
+el perfil y ambos recibos de consentimiento se escriben juntos. No se hace I/O
+fuera de PostgreSQL en la transacción. Error o cancelación deshacen el alta.
+Si se pierde la respuesta, el mismo ticket devuelve el estado vinculado sin
+volver a crear datos. Un ticket distinto no puede volver a canjear el pago.
+
+`PaidActivationService.RedeemAppAsync` usa el mismo bloqueo de pago, lee
+con `FOR SHARE` la cuenta original y verifica la audiencia, el usuario,
+el stamp y la versión de sesión de acceso a la app. Solo después vincula
+el pago y cancela los envíos pendientes. Un usuario ajeno no muta el estado.
+
 `UserService.CreateCoreAsync` guarda cuenta Identity, estado inicial, roles
 globales/directos, acceso ERP explícito y eventual rol scoped en una transacción
 Read Committed. El CSV reutiliza esa unidad por fila; una fila inactiva nunca

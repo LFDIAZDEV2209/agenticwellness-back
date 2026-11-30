@@ -23,6 +23,15 @@ public sealed class PaidActivation
     public Guid? LinkedUserId { get; set; }
     public Guid? SetupSessionId { get; set; }
     public DateTime? SetupSessionExpiresAt { get; set; }
+
+    public void RecordRedemption(DateTime now, Guid? sessionId, DateTime? sessionExpiresAt)
+    {
+        RedeemedAt = now;
+        SetupSessionId = sessionId;
+        SetupSessionExpiresAt = sessionExpiresAt;
+        NextEmailAttemptAt = null;
+        EmailLeaseUntil = null;
+    }
 }
 
 

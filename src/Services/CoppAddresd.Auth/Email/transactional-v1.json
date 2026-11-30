@@ -55,6 +55,27 @@
       "closing": "If you didn’t request this activation, you can ignore this email."
     }
   },
+  "PAID-ACTIVATION-APP-DEMO": {
+    "link": "enlace_activacion",
+    "es": {
+      "subject": "Te damos la bienvenida a {{marca}}",
+      "preheader": "Abre la app para continuar. No se hizo ningún cargo.",
+      "title": "Te damos la bienvenida a {{marca}}",
+      "button": "Abrir la app",
+      "intro": "Confirmamos tu pago de prueba. No se hizo ningún cargo. Abre la app para configurar tu cuenta y elegir tu objetivo.",
+      "callout": "¿Aún no tienes la app? Instálala y vuelve a este correo para tocar «Abrir la app». El enlace es personal y solo se usa una vez.",
+      "closing": "Si vence, pide otro correo desde la confirmación de tu pago de prueba."
+    },
+    "en": {
+      "subject": "Welcome to {{marca}}",
+      "preheader": "Open the app to continue. You weren't charged.",
+      "title": "Welcome to {{marca}}",
+      "button": "Open the app",
+      "intro": "We confirmed your test payment. You weren't charged. Open the app to set up your account and choose your goal.",
+      "callout": "Don't have the app yet? Install it, then come back to this email and tap “Open the app”. This link is for you and can only be used once.",
+      "closing": "If it expires, request a new email from your test payment confirmation."
+    }
+  },
   "ACT-01": {
     "link": "enlace_plataforma",
     "es": {

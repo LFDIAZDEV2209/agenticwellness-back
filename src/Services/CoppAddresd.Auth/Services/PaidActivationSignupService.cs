@@ -25,19 +25,28 @@ public sealed partial class PaidActivationSignupService(
     UserManager<ApplicationUser> users,
     PaidActivationDemoSettings settings)
 {
-    public async Task<PaidSetupView?> GetAsync(PaidSetupProof proof, CancellationToken ct)
+    public Task<PaidSetupView?> GetAsync(PaidSetupProof proof, CancellationToken ct) =>
+        GetCoreAsync(proof, forApp: false, ct);
+
+    public Task<PaidSetupView?> GetAppSetupAsync(PaidSetupProof proof, CancellationToken ct) =>
+        GetCoreAsync(proof, forApp: true, ct);
+
+    private async Task<PaidSetupView?> GetCoreAsync(PaidSetupProof proof, bool forApp, CancellationToken ct)
     {
         var activation = await db.PaidActivations.AsNoTracking()
             .SingleOrDefaultAsync(row => row.PaymentId == proof.PaymentId, ct);
         if (activation is null || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow)
-            || !proof.Matches(activation))
+            || !settings.AllowsRecipient(activation.Email) || !proof.Matches(activation))
             return null;
-        if (activation.RedeemedAt is null)
+        if (!forApp && activation.RedeemedAt is null)
             return new(activation.PaymentId, "welcome", activation.Email);
-        if (!proof.OwnsRedeemedSession(activation))
-            return null;
-        if (activation.LinkedUserId is not null)
-            return Linked(activation);
+        if (activation.RedeemedAt is not null)
+        {
+            if (forApp || !proof.OwnsRedeemedSession(activation))
+                return null;
+            if (activation.LinkedUserId is not null)
+                return Linked(activation);
+        }
         var normalized = users.NormalizeEmail(activation.Email);
         if (await db.Users.AsNoTracking().AnyAsync(user => user.NormalizedEmail == normalized, ct))
             return new(activation.PaymentId, "sign_in_required", activation.Email);
@@ -47,8 +56,17 @@ public sealed partial class PaidActivationSignupService(
         return new(activation.PaymentId, "setup_required", activation.Email, documents);
     }
 
-    public async Task<PaidSignupResult> CompleteAsync(
-        PaidSetupProof proof, PaidSignupDetails request, string? ip, string userAgent, CancellationToken ct)
+    public Task<PaidSignupResult> CompleteAsync(
+        PaidSetupProof proof, PaidSignupDetails request, string? ip, string userAgent, CancellationToken ct) =>
+        CompleteCoreAsync(proof, request, ip, userAgent, forApp: false, ct);
+
+    public Task<PaidSignupResult> CompleteAppAsync(
+        PaidSetupProof proof, PaidSignupDetails request, string? ip, string userAgent, CancellationToken ct) =>
+        CompleteCoreAsync(proof, request, ip, userAgent, forApp: true, ct);
+
+    private async Task<PaidSignupResult> CompleteCoreAsync(
+        PaidSetupProof proof, PaidSignupDetails request, string? ip, string userAgent,
+        bool forApp, CancellationToken ct)
     {
         var firstName = request.FirstName.Trim();
         var lastName = request.LastName.Trim();
@@ -63,7 +81,12 @@ public sealed partial class PaidActivationSignupService(
             .FromSqlInterpolated($"""SELECT * FROM auth."PaidActivations" WHERE "PaymentId" = {proof.PaymentId} FOR UPDATE""")
             .SingleOrDefaultAsync(ct);
         if (activation is null || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow)
-            || !proof.OwnsRedeemedSession(activation))
+            || !settings.AllowsRecipient(activation.Email))
+            return new(null, "invalid_activation_link");
+        // En la app, abrir o verificar el enlace no lo canjea. Solo se consume
+        // junto con el alta. Un reintento del mismo ticket ya canjeado puede continuar.
+        var unredeemedAppLink = forApp && activation.RedeemedAt is null && proof.Matches(activation);
+        if (!unredeemedAppLink && !proof.OwnsRedeemedSession(activation))
             return new(null, "invalid_activation_link");
         if (activation.LinkedUserId is not null)
             return new(Linked(activation));
@@ -84,7 +107,7 @@ public sealed partial class PaidActivationSignupService(
         var appId = await db.Applications.AsNoTracking()
             .Where(app => app.Code == ApplicationCodes.App && app.IsActive)
             .Select(app => (Guid?)app.Id).SingleOrDefaultAsync(ct);
-        if (appId is null || settings.AppUrl is null)
+        if (appId is null || (!forApp && settings.AppUrl is null))
             return new(null, "journey_unavailable");
 
         var user = new ApplicationUser
@@ -132,6 +155,8 @@ public sealed partial class PaidActivationSignupService(
                 """, ct);
         }
 
+        if (unredeemedAppLink)
+            activation.RecordRedemption(now, proof.SessionId, proof.ExpiresAt.UtcDateTime);
         activation.LinkedUserId = user.Id;
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

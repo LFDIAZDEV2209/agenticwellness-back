@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Mail;
 
 namespace CoppAddresd.Auth.Configuration;
 
@@ -6,6 +7,12 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
 {
     public Uri? AppOrigin { get; init; }
     public string? AppUrl => AppOrigin is null ? null : new Uri(AppOrigin, "/?wellnessJourney=1").ToString();
+    private IReadOnlySet<string>? StagingRecipients { get; init; }
+    public bool RequiresCheckoutKey => StagingRecipients is not null;
+    public Uri? StagingLinkOrigin => RequiresCheckoutKey ? WebOrigin : null;
+    public bool AllowsRecipient(string email) => StagingRecipients?.Contains(email) ?? true;
+    internal static string WelcomePath(bool english) => english ? "/activate-membership" : "/activar-membresia";
+
     public IReadOnlyDictionary<string, PaidAccountLegalDocumentCodes> AccountDocuments { get; init; }
         = new Dictionary<string, PaidAccountLegalDocumentCodes>
         {
@@ -25,29 +32,38 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
     public static PaidActivationDemoSettings Read(
         IConfiguration configuration,
         IHostEnvironment environment,
-        string emailProvider)
+        string emailProvider,
+        bool hasPersistentKeyRing = false)
     {
         var lifetime = Math.Clamp(configuration.GetValue("PaidActivationDemo:LinkLifetimeMinutes", 30), 1, 60);
-        if (!environment.IsDevelopment()
-            || !configuration.GetValue<bool>("PaidActivationDemo:Enabled")
+        var disabled = new PaidActivationDemoSettings(null, TimeSpan.FromMinutes(lifetime));
+        if (!configuration.GetValue<bool>("PaidActivationDemo:Enabled")
             || !emailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase)
-            || !IsLoopbackSmtp(configuration["Email:SmtpHost"])
-            || !Uri.TryCreate(configuration["PaidActivationDemo:WebBaseUrl"], UriKind.Absolute, out var origin)
-            || origin.Scheme is not ("https" or "http")
-            || !origin.IsLoopback
-            || origin.PathAndQuery != "/"
-            || origin.Fragment.Length != 0
-            || origin.UserInfo.Length != 0)
+            || GetOrigin(configuration["PaidActivationDemo:WebBaseUrl"]) is not { } origin)
+            return disabled;
+
+        IReadOnlySet<string>? recipients = null;
+        var smtpHost = configuration["Email:SmtpHost"];
+        var loopback = environment.IsDevelopment() && IsLoopbackSmtp(smtpHost) && origin.IsLoopback;
+        if (!loopback)
         {
-            return new(null, TimeSpan.FromMinutes(lifetime));
+            if (!environment.IsStaging() || !hasPersistentKeyRing || !IsPublicHttps(origin)
+                || string.IsNullOrWhiteSpace(smtpHost) || !configuration.GetValue("Email:SmtpUseSsl", true))
+                return disabled;
+
+            var configured = configuration.GetSection("PaidActivationDemo:AllowedEmails").Get<string[]>() ?? [];
+            recipients = configured.Select(email => email?.Trim() ?? "").Where(IsExactEmail)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (recipients.Count == 0)
+                return disabled;
         }
 
-        var appOrigin = Uri.TryCreate(configuration["PaidActivationDemo:AppBaseUrl"], UriKind.Absolute, out var app)
+        var appOrigin = loopback
+            && GetOrigin(configuration["PaidActivationDemo:AppBaseUrl"]) is { } app
             && app.Scheme == origin.Scheme && app.Host == origin.Host
-            && app.PathAndQuery == "/" && app.Fragment.Length == 0 && app.UserInfo.Length == 0
             ? app
             : null;
-        var settings = new PaidActivationDemoSettings(origin, TimeSpan.FromMinutes(lifetime)) { AppOrigin = appOrigin };
+        var settings = disabled with { WebOrigin = origin, AppOrigin = appOrigin, StagingRecipients = recipients };
         var documents = configuration.GetSection("AccountLegalConsents:Documents");
         if (documents.Exists() || configuration.GetValue<bool>("AccountLegalConsents:EnforcementEnabled"))
         {
@@ -58,6 +74,18 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
         }
         return settings;
     }
+
+    private static Uri? GetOrigin(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            && uri.Scheme is ("https" or "http") && uri.PathAndQuery == "/"
+            && uri.Fragment.Length == 0 && uri.UserInfo.Length == 0 ? uri : null;
+
+    private static bool IsPublicHttps(Uri origin) => origin.Scheme == Uri.UriSchemeHttps
+        && origin.IsDefaultPort && !origin.IsLoopback && origin.HostNameType == UriHostNameType.Dns
+        && origin.IdnHost.Contains('.');
+
+    private static bool IsExactEmail(string email) => email.Length <= 254
+        && MailAddress.TryCreate(email, out var parsed) && parsed.Address == email;
 
     private static bool IsLoopbackSmtp(string? host) =>
         string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
