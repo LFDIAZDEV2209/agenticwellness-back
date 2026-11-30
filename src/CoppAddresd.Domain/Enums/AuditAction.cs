@@ -17,4 +17,5 @@ public enum AuditAction
     ProgramAssignmentDismissed = 5,
     LegalAcceptanceHistoryExport = 6,
     AgentPromptPolicyRejected = 7,
+    Access = 8,
 }

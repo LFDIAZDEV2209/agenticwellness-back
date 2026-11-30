@@ -15,9 +15,12 @@ internal static class PatientDirectoryScope
             || user.IsInRole("NutritionReviewer") || user.IsInRole("CareCoordinator")
             || await context.HasPermissionAsync("Program.Profile360View", ct)))
         {
+            var canView = await context.HasPermissionAsync("Patients.View", ct);
+            if (canView && await context.HasPermissionAsync("Wellness.Parameters.Publish", ct))
+                return (true, null);
+
             var professional = await context.GetProfessionalIdAsync(ct);
-            var allowed = await context.HasPermissionAsync("Patients.View", ct)
-                || await context.HasPermissionAsync("Patients.ViewOwn", ct);
+            var allowed = canView || await context.HasPermissionAsync("Patients.ViewOwn", ct);
             return (allowed && professional is not null, professional);
         }
         if (await context.HasPermissionAsync("Patients.View", ct))

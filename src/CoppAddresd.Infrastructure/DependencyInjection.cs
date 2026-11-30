@@ -96,6 +96,10 @@ public static class DependencyInjection
         services.AddSingleton<IFoodNameCatalog, CuratedFoodNameCatalog>();
         services.AddScoped<CoppAddresd.Application.Services.Localization.PatientContentLocalization>();
         services.AddScoped<AuditTriggerInterceptor>();
+        services.AddScoped<HealthTenantContext>();
+        services.AddScoped<HealthTenantConnectionInterceptor>();
+        if (new Npgsql.NpgsqlConnectionStringBuilder(connectionString).NoResetOnClose)
+            throw new InvalidOperationException("La conexión de la API debe restablecer el contexto al volver al pool.");
 
         services.AddDbContext<AppDbContext>(
             (serviceProvider, options) =>
@@ -104,7 +108,8 @@ public static class DependencyInjection
                         connectionString,
                         npgsql => npgsql.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null)
                     )
-                    .AddInterceptors(serviceProvider.GetRequiredService<AuditTriggerInterceptor>())
+                    .AddInterceptors(serviceProvider.GetRequiredService<AuditTriggerInterceptor>(),
+                        serviceProvider.GetRequiredService<HealthTenantConnectionInterceptor>())
         );
 
         services.AddHttpContextAccessor();

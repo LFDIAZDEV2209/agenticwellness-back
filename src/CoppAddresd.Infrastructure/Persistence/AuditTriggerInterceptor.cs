@@ -86,6 +86,7 @@ public sealed class AuditTriggerInterceptor(IAuditActorContext actorContext) : D
         {
             var parameter = command.CreateParameter();
             parameter.ParameterName = $"@p{i + 1}";
+            parameter.DbType = System.Data.DbType.String;
             parameter.Value = values[i] ?? DBNull.Value;
             command.Parameters.Add(parameter);
         }

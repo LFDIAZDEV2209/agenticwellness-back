@@ -1,5 +1,7 @@
 using System.Threading.RateLimiting;
 using CoppAddresd.Api.Features.Wellness365;
+using Microsoft.AspNetCore.Authorization;
+using CoppAddresd.Api.Context;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
@@ -30,6 +32,9 @@ public static class Motor365Api
     public const string AiAdjustmentRate = "motor365-ai-adjustment";
 
     private static readonly string[] StaffRoles = ["Admin", "Professional", "ClinicalDirector", "CareCoordinator", "Nurse"];
+
+    private const string PublishPermission = "Wellness.Parameters.Publish";
+    private const string ApprovePermission = "Wellness.Content.Approve";
 
     public static void AddMotor365Api(this IServiceCollection services)
     {
@@ -111,6 +116,25 @@ public static class Motor365Api
         });
     }
 
+    // El host ERP reemplaza las políticas del host aislado de referencia.
+    public static void AddMotor365AuthPermissions(this IServiceCollection services)
+    {
+        services.AddScoped<IAuthorizationHandler, MotorAccessHandler>();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(People, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess("Wellness.View", AllowApp: true)))
+            .AddPolicy(ReadParams, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess("Wellness.View")))
+            .AddPolicy(WriteParams, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess(PublishPermission, Global: true)))
+            .AddPolicy(ReadParameterHistory, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess(PublishPermission, Global: true)))
+            .AddPolicy(ReadContentDrafts, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess(PublishPermission, Global: true, Alternate: ApprovePermission)))
+            .AddPolicy(ApproveContentDrafts, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess(ApprovePermission, Global: true)))
+            .AddPolicy(Audit, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess("Audit.View")));
+    }
+
+    private static bool ValidIdentity(ClaimsPrincipal user) => TryUserId(user) is not null;
+
+    private static bool ErpRole(ClaimsPrincipal user, string[] roles) =>
+        user.HasClaim("aud", "erp") && !user.HasClaim("aud", "app") && roles.Any(user.IsInRole);
+
     public static void ConfigureMotor365OpenApi(SwaggerGenOptions options)
     {
         options.SwaggerDoc("motor365", new OpenApiInfo
@@ -125,11 +149,35 @@ public static class Motor365Api
         options.SchemaFilter<Motor365OpenApiSchema>();
     }
 
-    private static bool ValidIdentity(ClaimsPrincipal user) => TryUserId(user) is not null;
     private static Guid? TryUserId(ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id != Guid.Empty ? id : null;
-    private static bool ErpRole(ClaimsPrincipal user, string[] roles) =>
-        user.HasClaim("aud", "erp") && !user.HasClaim("aud", "app") && roles.Any(user.IsInRole);
+
+    private sealed record MotorAccess(string Permission, bool AllowApp = false, bool Global = false,
+        string? Alternate = null) : IAuthorizationRequirement;
+
+    private sealed class MotorAccessHandler(ICurrentContext current, IHttpContextAccessor http)
+        : AuthorizationHandler<MotorAccess>
+    {
+        protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, MotorAccess requirement)
+        {
+            if (TryUserId(context.User) is null) return;
+            if (context.User.HasClaim("aud", "app"))
+            {
+                if (requirement.AllowApp && !context.User.HasClaim("aud", "erp"))
+                    context.Succeed(requirement);
+                return;
+            }
+
+            if (!context.User.HasClaim("aud", "erp")) return;
+            var ct = http.HttpContext?.RequestAborted ?? default;
+            var allowed = requirement.Global
+                ? (context.User.HasClaim("permission", requirement.Permission)
+                    && (requirement.Permission != PublishPermission || context.User.HasClaim("erp_mfa", "true")))
+                    || (requirement.Alternate is { } alternate && context.User.HasClaim("permission", alternate))
+                : await current.HasPermissionAsync(requirement.Permission, ct);
+            if (allowed) context.Succeed(requirement);
+        }
+    }
 
     private sealed class MotorHttpActor(IHttpContextAccessor accessor) : IMotor365Actor
     {

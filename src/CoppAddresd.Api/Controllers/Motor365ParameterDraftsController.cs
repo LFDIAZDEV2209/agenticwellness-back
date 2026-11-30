@@ -46,7 +46,8 @@ public sealed class Motor365ParameterDraftsController(Motor365ContentPublication
 
     [HttpPost("{id:guid}/revoke"), RequestSizeLimit(4096)]
     public Task<ActionResult<MotorDraftView>> Revoke(Guid id, MotorRevokeDraft input, CancellationToken ct) =>
-        Run(() => publication.RevokeAsync(id, input, User.IsInRole("clinical_admin"), ct));
+        Run(async () => await publication.RevokeAsync(id, input,
+            (await authorization.AuthorizeAsync(User, Motor365Api.WriteParams)).Succeeded, ct));
 
     private async Task<bool> HasSigningRoleAsync() =>
         (await authorization.AuthorizeAsync(User, Motor365Api.ApproveContentDrafts)).Succeeded;

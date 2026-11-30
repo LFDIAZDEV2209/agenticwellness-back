@@ -53,8 +53,10 @@ builder.Host.UseSerilog(
 
 builder
     .Services.AddControllers(options =>
-        options.Filters.Add<CoppAddresd.Api.Localization.PatientContentLocalizationFilter>()
-    )
+    {
+        options.Filters.Add<CoppAddresd.Api.Localization.PatientContentLocalizationFilter>();
+        options.Filters.Add<HealthAccessAuditFilter>();
+    })
     .AddApplicationPart(typeof(CoppAddresd.WhatsApp.Webhook.WhatsAppWebhookController).Assembly)
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter())
@@ -113,6 +115,7 @@ builder.Services.ConfigureCors(builder.Configuration);
 builder.Services.ConfigureJwtAuthentication(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMotor365Api();
+builder.Services.AddMotor365AuthPermissions();
 builder.Services.AddPilotAnalyticsApi(builder.Configuration, builder.Environment);
 
 // Solo el enlace público de ubicación tiene este límite; el protocolo SOS
@@ -321,6 +324,7 @@ app.UseCors(ApplicationServiceExtensions.CorsPolicyName);
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<HealthTenantMiddleware>();
 app.UseRateLimiter();
 app.MapControllers();
 app.MapHealthChecks("/health");

@@ -1,4 +1,5 @@
 using CoppAddresd.Api.Configuration;
+using CoppAddresd.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Options;
@@ -30,6 +31,8 @@ public sealed class RequireInternalKeyAttribute : Attribute, IAsyncAuthorization
             return;
         }
 
+        if (context.HttpContext.RequestServices.GetService<HealthTenantContext>() is { } tenant)
+            tenant.TrustedService = true;
         await Task.CompletedTask;
     }
 

@@ -20,7 +20,7 @@ public class AuthScopedAssignmentsClient(
 
     public async Task<ScopedAssignmentsResult> GetAsync(Guid userId, CancellationToken ct = default)
     {
-        var response = await httpClient.GetAsync(
+        using var response = await httpClient.GetAsync(
             $"/api/auth/internal/scoped-assignments?userId={userId}", ct);
 
         if (!response.IsSuccessStatusCode)
@@ -44,7 +44,10 @@ public class AuthScopedAssignmentsClient(
                 r.GetProperty("scopeType").GetString() ?? string.Empty,
                 r.TryGetProperty("scopeId", out var sid) && sid.ValueKind == JsonValueKind.String
                     ? sid.GetGuid()
-                    : null))
+                    : null)
+            {
+                IsActive = r.TryGetProperty("isActive", out var active) && active.ValueKind == JsonValueKind.True,
+            })
             .ToList();
 
         var permissions = root.GetProperty("permissions").EnumerateArray()
