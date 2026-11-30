@@ -18,13 +18,16 @@ public sealed class GetMotorParamsHandler(IMotor365Store store) : IRequestHandle
         MotorParameterVersions.Dto(await store.FindParamsAsync(null, ct));
 }
 
-public sealed class PutMotorParamsHandler(IMotor365Store store, IMotor365Actor actor, TimeProvider clock)
+public sealed class PutMotorParamsHandler(IMotor365Store store, IMotor365Actor actor, TimeProvider clock,
+    Motor365ContentPublication? publication = null)
     : IRequestHandler<PutMotorParams, MotorParamsDto>
 {
     public Task<MotorParamsDto> Handle(PutMotorParams request, CancellationToken ct) =>
         store.InTransactionAsync(true, async token =>
         {
             var userId = actor.UserId ?? throw new MotorException("forbidden");
+            if (publication is not null && await publication.LegacyWriteBlockedAsync(token))
+                throw new MotorException("content_review_required");
             var current = await store.FindParamsAsync(null, token);
             var view = MotorParameterVersions.Dto(current);
             var node = JsonSerializer.SerializeToNode(view.Params, JsonSerializerOptions.Web)!.AsObject();
@@ -146,23 +149,27 @@ public sealed class GetMotorHealthHandler(IMotor365Store store) : IRequestHandle
         await store.CanConnectAsync(ct) ? new(true, WellnessEngine.ReferenceVersion) : throw new MotorException("service_unavailable");
 }
 
-public sealed class GetMotorFoodsHandler : IRequestHandler<GetMotorFoods, IReadOnlyDictionary<string, IReadOnlyList<object>>>
+public sealed class GetMotorFoodsHandler(Motor365ContentPublication? publication = null)
+    : IRequestHandler<GetMotorFoods, IReadOnlyDictionary<string, IReadOnlyList<object>>>
 {
-    public Task<IReadOnlyDictionary<string, IReadOnlyList<object>>> Handle(GetMotorFoods request, CancellationToken ct)
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<object>>> Handle(GetMotorFoods request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<object>>>(WellnessNutrition.Catalog.ToDictionary(
+        var foods = publication is null ? WellnessNutrition.Catalog : (await publication.ReadPublicFoodsAsync(ct)).Foods;
+        return foods.ToDictionary(
             x => x.Key, x => (IReadOnlyList<object>)[x.Value.Es, x.Value.En, x.Value.Kcal, x.Value.Protein, x.Value.Carbs, x.Value.Fat,
-                x.Value.Group, x.Value.UnitGrams, x.Value.UnitEs, x.Value.UnitEn]));
+                x.Value.Group, x.Value.UnitGrams, x.Value.UnitEs, x.Value.UnitEn]);
     }
 }
 
-public sealed class GetMotorExercisesHandler : IRequestHandler<GetMotorExercises, IReadOnlyList<MotorExerciseCatalogDto>>
+public sealed class GetMotorExercisesHandler(Motor365ContentPublication? publication = null)
+    : IRequestHandler<GetMotorExercises, IReadOnlyList<MotorExerciseCatalogDto>>
 {
-    public Task<IReadOnlyList<MotorExerciseCatalogDto>> Handle(GetMotorExercises request, CancellationToken ct)
+    public async Task<IReadOnlyList<MotorExerciseCatalogDto>> Handle(GetMotorExercises request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult<IReadOnlyList<MotorExerciseCatalogDto>>(WellnessExercise.OrderedCatalog.Select(
-            x => new MotorExerciseCatalogDto(x.Id, x.Name, x.Category, x.Impact, x.MinimumLevel, x.Icon, x.How)).ToArray());
+        var exercises = publication is null ? WellnessExercise.OrderedCatalog :
+            (await publication.ReadPublicExercisesAsync(ct)).Exercises.Values.Select(entry => entry.Definition);
+        return exercises.Select(x => new MotorExerciseCatalogDto(x.Id, x.Name, x.Category, x.Impact, x.MinimumLevel, x.Icon, x.How)).ToArray();
     }
 }

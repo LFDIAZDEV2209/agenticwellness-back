@@ -14,7 +14,7 @@ internal static class MotorProjection
             slots.Select((slot, i) => new MotorMenuSlot(MealIds[i], Text(menu.Meals[i].Name), slot.TargetKcal,
                 slot.Options.Select(dish => new MotorMenuDish(dish.TemplateIndex, dish.Items.Select(item =>
                 {
-                    var food = WellnessNutrition.Catalog[item.FoodId];
+                    var food = WellnessNutrition.Food(item.FoodId, profile);
                     return new MotorMenuIngredient(item.FoodId, new(food.Es, food.En), item.Grams);
                 }).ToArray(), MealTotals(dish.Totals))).ToArray())).ToArray());
     }
@@ -23,10 +23,11 @@ internal static class MotorProjection
     {
         var logs = view.Logs.Where(log => log.Day <= view.Day).ToDictionary(log => log.Day);
         var weekStart = ((view.Day - 1) / 7) * 7 + 1;
-        var week = calculation.Result.Days.Skip(weekStart - 1).Select(day =>
+        var exerciseAvailable = calculation.Catalogs?.Unavailable?.Contains(MotorContentBundles.Exercise) != true;
+        var week = exerciseAvailable ? calculation.Result.Days.Skip(weekStart - 1).Select(day =>
             new MotorOverviewExerciseDay(day.Day, day.Paused ? null : Text(day.Exercise.Name),
                 day.Paused ? 0 : day.Exercise.Minutes, day.Paused, day.Day > view.Day,
-                logs.GetValueOrDefault(day.Day)?.CompletedExercise)).ToArray();
+                logs.GetValueOrDefault(day.Day)?.CompletedExercise)).ToArray() : [];
         var events = calculation.Result.Events.Where(item => item.Day <= view.Day && item.Kind is not ("ajuste" or "sin"))
             .OrderByDescending(item => item.Day).Take(10).Select(item => Event(item, calculation.Version)).ToArray();
         return new(view.Person.Goal, view.Person.Target, week,
@@ -43,20 +44,21 @@ internal static class MotorProjection
     private static MotorMealTotals MealTotals(WellnessMacros macros) =>
         new(macros.Kcal, macros.Protein, macros.Carbs, macros.Fat);
 
-    internal static MotorExerciseSessionDto? ExerciseSession(WellnessDay day)
+    internal static MotorExerciseSessionDto? ExerciseSession(WellnessDay day, WellnessExerciseCatalog? catalog = null)
     {
         if (day.Paused) return null;
         var exercise = day.Exercise;
         return new(exercise.Type, Text(exercise.Name), exercise.Week, exercise.Level, exercise.Minutes, exercise.Deload,
             exercise.Phase, exercise.Items.Select(item => new MotorGuidedExerciseDto(item.Id, item.Minutes,
-                item.Definition.Impact == "bajo", Text(WellnessExercise.Descriptions[item.Id]),
-                WellnessExercise.Guides[item.Id], item.Strength)).ToArray(),
+                item.Definition.Impact == "bajo", Text(catalog?.Exercises[item.Id].Description ?? WellnessExercise.Descriptions[item.Id]),
+                catalog?.Exercises[item.Id].Guide ?? WellnessExercise.Guides[item.Id], item.Strength)).ToArray(),
             WellnessExercise.OrderedCatalog.Select(item => (item.Id, Week: WellnessExercise.UnlockWeek(item.Id)))
                 .Where(unlock => unlock.Week > exercise.Week).OrderBy(unlock => unlock.Week)
                 .ThenBy(unlock => unlock.Id, StringComparer.Ordinal).Take(3).Select(unlock =>
                 {
-                    var guide = WellnessExercise.Guides[unlock.Id];
-                    return new MotorExerciseUnlockDto(unlock.Id, unlock.Week, new(guide.Es.Name, guide.En.Name));
+                    var entry = catalog?.ForSlot(unlock.Id);
+                    var guide = entry?.Guide ?? WellnessExercise.Guides[unlock.Id];
+                    return new MotorExerciseUnlockDto(entry?.Definition.Id ?? unlock.Id, unlock.Week, new(guide.Es.Name, guide.En.Name));
                 }).ToArray());
     }
 

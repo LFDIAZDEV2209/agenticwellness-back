@@ -9,4 +9,6 @@ public sealed class Motor365EngineParams
     public Guid ChangedBy { get; init; }
     public required string Reason { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool RequiresLiveContentReview { get; set; }
 }

@@ -7,7 +7,7 @@ public sealed record MotorParameterVersionSummary(int Version, string EngineVers
     string? Reason, DateTimeOffset? PublishedAt, bool Defaults);
 
 public sealed record MotorParameterVersionDetails(MotorParameterVersionSummary Revision, JsonElement Parameters);
-public sealed record MotorParameterHistoryPage(IReadOnlyList<MotorParameterVersionSummary> Versions, int? NextBefore);
+public sealed record MotorParameterHistoryPage(IReadOnlyList<MotorParameterVersionSummary> Versions, int? NextBefore, int? CurrentVersion);
 
 public interface IMotorParameterVersionStore
 {
@@ -16,7 +16,7 @@ public interface IMotorParameterVersionStore
 }
 
 /// <summary>Lee revisiones inmutables, sin publicar ni recalcular planes.</summary>
-public sealed class MotorParameterHistory(IMotorParameterVersionStore store)
+public sealed class MotorParameterHistory(IMotorParameterVersionStore store, Motor365ContentPublication publication, TimeProvider clock)
 {
     private static readonly MotorParameterVersionSummary Reference = new(
         WellnessEngine.ReferenceParametersVersion, WellnessEngine.ReferenceVersion, null, null, null, true);
@@ -26,7 +26,16 @@ public sealed class MotorParameterHistory(IMotorParameterVersionStore store)
         var rows = (await store.ReadPublishedAsync(before, limit + 1, ct)).ToList();
         if ((before is null || before > Reference.Version) && rows.Count <= limit)
             rows.Add(Reference);
-        return new(rows.Take(limit).ToArray(), rows.Count > limit ? rows[limit - 1].Version : null);
+        int? current;
+        try
+        {
+            current = (await publication.ServingParamsAsync(WellnessGoal.LoseWeight, clock.GetUtcNow(), ct))?.Version ?? Reference.Version;
+        }
+        catch (MotorException ex) when (ex.Status?.Code == Motor365ContentPublication.Unavailable)
+        {
+            current = null;
+        }
+        return new(rows.Take(limit).ToArray(), rows.Count > limit ? rows[limit - 1].Version : null, current);
     }
 
     public async Task<MotorParameterVersionDetails?> ReadVersionAsync(int version, CancellationToken ct)

@@ -33,6 +33,9 @@ public sealed record MotorCalendarDay(int Day, int Today, DateOnly TodayLocalDat
     public bool LighterDinner { get; init; }
     public MotorSyncSnapshot? Sync { get; init; }
     public bool AiAdjustmentAvailable { get; init; }
+    public bool RequiresLiveContentReview { get; init; }
+    public IReadOnlyDictionary<string, int>? ContentVersions { get; init; }
+    public IReadOnlyList<string>? UnavailableContent { get; init; }
     public MotorAiDecision? AiAdjustment { get; init; }
     public MotorMealPlanDto? MealPlan { get; init; }
 }
