@@ -76,6 +76,19 @@ public class AccountPurgeService : BackgroundService
                 """,
                 [now, user.Id], ct);
 
+            // Los valores clínicos quedan según su política de retención, pero ni
+            // las notas libres ni los IDs de dispositivos deben reidentificar la cuenta.
+            if (await db.Database.SqlQueryRaw<bool>("""
+                    SELECT to_regclass('app.wellness_vital_readings') IS NOT NULL AS "Value"
+                    """).SingleAsync(ct))
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE app.wellness_vital_readings v SET device = NULL, note = NULL
+                    FROM app.patient_profiles p WHERE p.user_id = {user.Id} AND v.patient_id = p.id
+                      AND (v.device IS NOT NULL OR v.note IS NOT NULL)
+                    """, ct);
+            }
+
             db.RefreshTokens.RemoveRange(db.RefreshTokens.Where(rt => rt.UserId == user.Id));
             db.UserPreferences.RemoveRange(db.UserPreferences.Where(p => p.UserId == user.Id));
         }

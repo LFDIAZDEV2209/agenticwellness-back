@@ -12,4 +12,7 @@ public sealed class TelemedicineOptions
 
     /// <summary>URL pública del endpoint de webhooks del proveedor (StatusCallback de las salas Twilio).</summary>
     public string WebhookUrl { get; set; } = string.Empty;
+
+    /// <summary>Permite nuevas solicitudes y citas directas, sin controlar las ya existentes.</summary>
+    public bool AppointmentIntakeEnabled { get; set; } = true;
 }

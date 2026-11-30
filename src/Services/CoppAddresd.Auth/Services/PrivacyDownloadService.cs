@@ -16,7 +16,7 @@ public sealed class PrivacyDownloadService(AuthDbContext db)
 
     public async Task<PreparedPrivacyDownload?> BuildAsync(Guid userId, string format, CancellationToken ct)
     {
-        // Una instantánea para las tres lecturas. Proyecciones explícitas:
+        // Una instantánea para todas las lecturas. Proyecciones explícitas:
         // no salen notas, contactos de terceros, claves de almacenamiento ni credenciales.
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var profileRows = await db.Database.SqlQuery<string>(
@@ -62,7 +62,24 @@ public sealed class PrivacyDownloadService(AuthDbContext db)
             LIMIT {MaximumRowsPerSource + 1}
             """).ToListAsync(ct);
 
-        if (legacy.Count > MaximumRowsPerSource || current.Count > MaximumRowsPerSource)
+        List<string> wellness = [];
+        if (await db.Database.SqlQueryRaw<bool>("""
+                SELECT to_regclass('app.wellness_vital_readings') IS NOT NULL AS "Value"
+                """).SingleAsync(ct))
+        {
+            wellness = await db.Database.SqlQuery<string>($"""
+                SELECT jsonb_build_object(
+                    'id', v.id, 'metric', v.metric, 'value', v.value, 'diastolic', v.diastolic,
+                    'source', v.source, 'observedAt', v.observed_at, 'recordedAt', v.recorded_at
+                )::text AS "Value"
+                FROM app.wellness_vital_readings v JOIN app.patient_profiles p ON p.id = v.patient_id
+                WHERE p.user_id = {userId}
+                ORDER BY v.observed_at, v.id
+                LIMIT {MaximumRowsPerSource + 1}
+                """).ToListAsync(ct);
+        }
+
+        if (legacy.Count > MaximumRowsPerSource || current.Count > MaximumRowsPerSource || wellness.Count > MaximumRowsPerSource)
             return null; // Nunca servir una copia silenciosamente truncada.
 
         await tx.CommitAsync(ct);
@@ -74,7 +91,8 @@ public sealed class PrivacyDownloadService(AuthDbContext db)
             preparedAt = DateTime.UtcNow,
             profile = Parse(profileRows[0]),
             legacyVitals = legacy.Select(Parse).ToArray(),
-            clinicalVitals = current.Select(Parse).ToArray()
+            clinicalVitals = current.Select(Parse).ToArray(),
+            wellnessVitals = wellness.Select(Parse).ToArray()
         };
         if (format == "json")
             return new(format, Scope, JsonSerializer.Serialize(data, JsonOptions));
@@ -88,6 +106,8 @@ public sealed class PrivacyDownloadService(AuthDbContext db)
             WriteRecord(csv, "legacyVitals", row);
         foreach (var row in data.clinicalVitals)
             WriteRecord(csv, "clinicalVitals", row);
+        foreach (var row in data.wellnessVitals)
+            WriteRecord(csv, "wellnessVitals", row);
         return new(format, Scope, csv.ToString());
     }
 

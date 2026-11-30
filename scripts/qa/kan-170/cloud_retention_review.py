@@ -139,8 +139,82 @@ def assess(evidence, account):
             decision = status(resource, True)
         logs.append({"resource": resource, "retentionInDays": days, "targetDays": 30, "status": decision})
 
-    return {"account": account, "observedAt": timestamp(now), "counts": dict(counts),
-            "objectVersions": sorted(objects, key=lambda row: row["resource"]), "snapshots": snapshots, "logs": logs}
+    report = {"account": account, "observedAt": timestamp(now), "counts": dict(counts),
+              "objectVersions": sorted(objects, key=lambda row: row["resource"]),
+              "snapshots": snapshots, "logs": logs}
+    if "ordinaryLogRouting" in evidence:
+        report["ordinaryLogRoutes"] = ordinary_log_routes(evidence["ordinaryLogRouting"], account, groups,
+                                                         set(active), overrides)
+    return report
+
+
+def ordinary_log_routes(routing, account, groups, active, overrides):
+    """Revisa metadatos provistos para destinos nuevos, no clasifica contenido."""
+    candidates = routing["routes"]
+    protected = routing["protectedGroups"]
+    if not isinstance(candidates, list) or not candidates or not isinstance(protected, list):
+        raise ValueError("invalid_log_routing_inventory")
+
+    def valid_name(value, pattern):
+        return isinstance(value, str) and re.fullmatch(pattern, value)
+
+    group_pattern = r"[A-Za-z0-9._/#-]{1,512}"
+    short_pattern = r"[A-Za-z0-9_-]{1,255}"
+    if not all(valid_name(group, group_pattern) for group in protected) or len(set(protected)) != len(protected):
+        raise ValueError("invalid_protected_log_groups")
+    for candidate in candidates:
+        if not all(valid_name(candidate.get(field), short_pattern) for field in ("service", "container")):
+            raise ValueError("invalid_log_route_identity")
+        if not all(valid_name(candidate.get(field), group_pattern) for field in ("currentGroup", "destinationGroup")):
+            raise ValueError("invalid_log_route_destination")
+    destinations = Counter(candidate["destinationGroup"] for candidate in candidates)
+    identities = Counter((candidate["service"], candidate["container"]) for candidate in candidates)
+
+    rows = []
+    for candidate in candidates:
+        service, container = candidate["service"], candidate["container"]
+        current, destination = candidate["currentGroup"], candidate["destinationGroup"]
+        streams = candidate.get("destinationStreamCount")
+        arn = candidate.get("taskDefinitionArn")
+        blockers = []
+        if not valid_reference(routing.get("inventoryReference")):
+            blockers.append("inventory_not_verified")
+        if not valid_reference(routing.get("authPilotReference")):
+            blockers.append("pilot_not_verified")
+        if not valid_reference(candidate.get("classificationReference")):
+            blockers.append("classification_unverified")
+        if (candidate.get("logRegion") != "us-east-2"
+                or not valid_name(arn, rf"arn:aws:ecs:us-east-2:{account}:task-definition/[A-Za-z0-9_-]+:[1-9][0-9]*")):
+            blockers.append("unsupported_task_scope")
+        if candidate.get("logDriver") != "awslogs":
+            blockers.append("unsupported_log_driver")
+        if identities[(service, container)] > 1:
+            blockers.append("candidate_identity_duplicated")
+        if current not in active or current not in groups:
+            blockers.append("current_group_not_observed_active")
+        if destination == current:
+            blockers.append("destination_not_separate")
+        if destination in active:
+            blockers.append("destination_has_active_consumer")
+        if destination in protected:
+            blockers.append("destination_protected")
+        if destinations[destination] > 1:
+            blockers.append("destination_shared_by_candidates")
+        if destination not in groups:
+            blockers.append("destination_group_not_observed")
+        elif groups[destination].get("retentionInDays") != 30:
+            blockers.append("destination_retention_not_30_days")
+        if overrides is None:
+            blockers.append("destination_override_unverified")
+        elif destination in overrides:
+            blockers.append("destination_managed_by_account")
+        if type(streams) is not int or streams < 0:
+            blockers.append("destination_emptiness_unverified")
+        elif streams:
+            blockers.append("destination_not_empty")
+        rows.append({"service": service, "container": container, "currentGroup": current, "destinationGroup": destination,
+                     "status": "blocked" if blockers else "ready_for_change_review", "blockers": blockers})
+    return sorted(rows, key=lambda row: (row["service"], row["container"], row["destinationGroup"]))
 
 
 def valid_reference(value):

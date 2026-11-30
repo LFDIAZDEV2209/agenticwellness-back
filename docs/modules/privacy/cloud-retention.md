@@ -85,6 +85,42 @@ histórico, fijar la variable `AUTH_ORDINARY_LOGS_ENABLED_DEV=false` antes
 de un nuevo despliegue. Esto no borra ni modifica la retención de ningún
 grupo. Mantener el resguardo de incidentes por el canal correspondiente.
 
+### Preparar la extensión a otro contenedor ECS
+
+El [piloto Auth verificado](https://diomedescerda.atlassian.net/browse/KAN-170?focusedCommentId=10510)
+permite preparar otro destino de logs ordinarios. El inventario de seis
+grupos del 27-nov no clasifica los flujos de los demás servicios. No reutilizar
+la definición de ejemplo de una tarea ni inferir la clasificación por su nombre.
+
+El mismo comando acepta un bloque opcional `ordinaryLogRouting`. Usar una
+captura nueva y coherente de Ohio de las tareas activas y metadatos de destino.
+No exportar definiciones de tarea completas, variables de entorno, eventos,
+nombres de streams ni registros de auditoría.
+
+| Campo | Qué incluir |
+| --- | --- |
+| `inventoryReference` y `authPilotReference` | Referencias al expediente con el inventario activo completo y a la verificación del piloto, no el contenido de los documentos. |
+| `protectedGroups` | Array con grupos de auditoría, incidentes, históricos que se deben conservar y otros destinos excluidos. Usar `[]` solo si el inventario y el custodio han comprobado que no hay ninguno. |
+| `routes[].service`, `container`, `taskDefinitionArn` | Servicio y contenedor observados, ARN exacto de su tarea activa. El preflight comprueba cuenta y región del ARN, no consulta ECS ni verifica por sí solo la correspondencia entre tarea y servicio. |
+| `routes[].logDriver`, `logRegion`, `currentGroup`, `destinationGroup` | Proyectar el driver y destino de la definición activa; el destino propuesto se debe observar de forma separada en `logGroups`. Los cuatro valores no se deducen de un prefijo. |
+| `routes[].classificationReference` | Revisión explícita del flujo por el custodio para el servicio, contenedor y revisión anotados. Confirmar que no mezcla conservación diferenciada ni redirige auditoría; si no se puede confirmar, dejar sin valor. |
+| `routes[].destinationStreamCount` | Conteo completo de streams observados en el destino nuevo a partir de la consulta de metadatos paginada. `0` significa lista comprobada vacía, no falta de acceso. |
+
+`ordinaryLogRoutes` devuelve `blocked` con motivos cuando falta evidencia o el
+destino no está separado, vacío y con retención efectiva de 30 días. Un grupo
+activo, protegido o compartido con otra propuesta no es un destino nuevo.
+`ready_for_change_review` significa que el manifiesto pasa las comprobaciones
+estructurales. No valida el contenido de un stream, no acredita que la
+clasificación o el inventario sean auténticos y no autoriza registro o
+despliegue. La salida no incluye ARN de tareas ni referencias internas.
+
+Tras la revisión, repetir el enfoque de Auth **un contenedor a la vez**,
+cambiando solo su destino ordinario por el pipeline autorizado y preservando
+grupos históricos y de auditoría. Validar el destino anterior preparado para
+rollback, la tarea sana, los metadatos de streams del destino nuevo y la
+configuración efectiva. El examen inmutable del histórico queda separado.
+Esta preparación no cambia el pipeline de Auth ni la bandera de eliminación.
+
 [s3-age]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html
 [s3-existing]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/lifecycle-expire-general-considerations.html
 [logs]: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html
