@@ -24,11 +24,12 @@ public sealed class GetPilotAnalyticsSummaryHandler(IPilotAnalyticsStore store, 
         if (request.Days is < 1 or > 30)
             return null;
 
-        var now = clock.GetUtcNow();
-        var to = DateOnly.FromDateTime(now.UtcDateTime);
+        var to = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         var from = to.AddDays(1 - request.Days);
-        var counts = await store.SummarizeAsync(from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
-            now.UtcDateTime, ct);
+        var counts = await store.SummarizeAsync(
+            from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+            to.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+            ct);
         return new PilotAnalyticsSummary(from, to, counts);
     }
 }

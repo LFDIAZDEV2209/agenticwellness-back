@@ -49,3 +49,5 @@ KAN-177 entrega el contrato y la recepción del backend. La captura de los event
 ## Dashboard mínimo
 
 `GET /api/v1/analytics/pilot/summary?days=30` requiere un JWT `erp` con rol `Admin`. Devuelve los días UTC incluidos, cuatro conteos y las tasas de activación y adherencia inicial. `days` admite 1–30. Consultar las [definiciones e índices](analytics.md).
+
+`days=1` cubre el día calendario UTC actual. El resumen atribuye cada evento confirmado a su fecha `occurredAt`, incluida la tolerancia de reloj de la ingesta. Un `plan_generado` por sí solo dentro de la ventana ya incrementa `counts.planGenerated` para ese seudónimo.

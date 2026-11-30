@@ -97,7 +97,8 @@ public sealed class PilotAnalyticsTests
     {
         var store = Substitute.For<IPilotAnalyticsStore>();
         var from = new DateTime(2026, 11, 24, 0, 0, 0, DateTimeKind.Utc);
-        store.SummarizeAsync(from, Now.UtcDateTime, default).Returns(new PilotAnalyticsCounts(3, 2, 0, 0));
+        var until = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        store.SummarizeAsync(from, until, default).Returns(new PilotAnalyticsCounts(3, 2, 0, 0));
         var handler = new GetPilotAnalyticsSummaryHandler(store, new Clock());
         Assert.Null(await handler.Handle(new(31), default));
         Assert.Empty(store.ReceivedCalls());
@@ -107,6 +108,7 @@ public sealed class PilotAnalyticsTests
         Assert.Null(summary.AdherenceRate);
         Assert.Equal(new DateOnly(2026, 11, 24), summary.From);
         Assert.Equal(new DateOnly(2026, 11, 30), summary.To);
+        await store.Received(1).SummarizeAsync(from, until, default);
     }
 
     private static RecordPilotAnalyticsBatchHandler CreateHandler(IPilotAnalyticsStore store) =>

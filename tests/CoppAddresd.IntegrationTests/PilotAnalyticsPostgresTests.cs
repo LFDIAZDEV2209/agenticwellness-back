@@ -1,4 +1,12 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text.Json;
+using CoppAddresd.Api.Configuration;
+using CoppAddresd.Api.Controllers;
 using CoppAddresd.Application.Features.Analytics;
 using CoppAddresd.Auth.Data;
 using CoppAddresd.Auth.Entities;
@@ -6,12 +14,20 @@ using CoppAddresd.Auth.Services;
 using CoppAddresd.Domain.Entities.Analytics;
 using CoppAddresd.Infrastructure.Persistence;
 using CoppAddresd.Infrastructure.Repositories;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 
 namespace CoppAddresd.IntegrationTests;
@@ -24,6 +40,89 @@ public sealed class PilotAnalyticsPostgresTests : IAsyncLifetime
     private readonly string database = $"copp_analytics_test_{Guid.NewGuid():N}";
     private readonly string? server = Environment.GetEnvironmentVariable("COP_TEST_DB_CONNECTION");
     private bool created;
+
+    [PilotAnalyticsPostgresFact]
+    public async Task PlanSueltoConfirmadoApareceEnElResumenUtcAunqueElRelojDelClienteSeAdelante()
+    {
+        var now = new DateTimeOffset(2026, 11, 30, 23, 58, 0, TimeSpan.Zero);
+        const string issuer = "pilot-analytics-test";
+        var key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        builder.Host.UseDefaultServiceProvider(options => options.ValidateOnBuild = false);
+        builder.Configuration["PilotAnalytics:PseudonymKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        builder.Services.AddSingleton<TimeProvider>(new Clock(now));
+        builder.Services.AddScoped(_ => Context());
+        builder.Services.AddScoped<IPilotAnalyticsStore, PilotAnalyticsStore>();
+        builder.Services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<RecordPilotAnalyticsBatch>());
+        builder.Services.AddControllers().AddApplicationPart(typeof(PilotAnalyticsController).Assembly);
+        builder.Services.AddPilotAnalyticsApi(builder.Configuration, builder.Environment);
+        builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+        {
+            options.MapInboundClaims = false;
+            options.TokenValidationParameters = new()
+            {
+                IssuerSigningKey = key,
+                ValidIssuer = issuer,
+                ValidAudiences = ["app", "erp"],
+            };
+        });
+
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseRateLimiter();
+        app.MapControllers();
+        await app.StartAsync();
+
+        using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
+        using var received = await PostAsync(Batch(Event("plan_generado", now.AddMinutes(1))));
+        Assert.Equal(HttpStatusCode.NoContent, received.StatusCode);
+
+        var summary = await GetSummaryAsync(days: 1);
+        Assert.Equal("2026-11-30", summary.GetProperty("from").GetString());
+        Assert.Equal("2026-11-30", summary.GetProperty("to").GetString());
+        var counts = summary.GetProperty("counts");
+        Assert.Equal(1, counts.GetProperty("planGenerated").GetInt64());
+        Assert.Equal(0, counts.GetProperty("protocolCompleted").GetInt64());
+        Assert.Equal(0, counts.GetProperty("registrationStarted").GetInt64());
+        Assert.Equal(0, summary.GetProperty("adherenceRate").GetDecimal());
+
+        using var outside = await PostAsync(Batch(
+            Event("plan_generado", now.AddDays(-1)), Event("plan_generado", now.AddMinutes(2))));
+        Assert.Equal(HttpStatusCode.NoContent, outside.StatusCode);
+        Assert.Equal(1, (await GetSummaryAsync(days: 1)).GetProperty("counts").GetProperty("planGenerated").GetInt64());
+        Assert.Equal(2, (await GetSummaryAsync(days: 2)).GetProperty("counts").GetProperty("planGenerated").GetInt64());
+
+        async Task<HttpResponseMessage> PostAsync(JsonElement body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/analytics/pilot/events/batch");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token("app"));
+            request.Content = JsonContent.Create(body);
+            return await http.SendAsync(request);
+        }
+
+        async Task<JsonElement> GetSummaryAsync(int days)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/analytics/pilot/summary?days={days}");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token("erp"));
+            using var response = await http.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        string Token(string audience)
+        {
+            var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()) };
+            if (audience == "erp")
+                claims.Add(new(ClaimTypes.Role, "Admin"));
+            return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(issuer, audience,
+                claims, expires: DateTime.UtcNow.AddMinutes(5),
+                signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)));
+        }
+    }
 
     [PilotAnalyticsPostgresFact]
     public async Task Los16EventosSeGuardanUnaVezConReintentosConcurrentesYAlimentanElResumen()
