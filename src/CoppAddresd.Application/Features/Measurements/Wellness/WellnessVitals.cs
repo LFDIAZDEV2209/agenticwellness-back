@@ -16,6 +16,8 @@ public sealed record VitalObservation(
 public sealed record VitalDay(string Metric, string Unit, DateOnly Date, VitalObservation Current,
     IReadOnlyList<VitalObservation> Previous);
 
+public sealed record WellnessVitalHistory(DateOnly Today, IReadOnlyList<VitalDay> Days);
+
 public interface IWellnessVitalsStore
 {
     Task<bool> PutAsync(Guid patientId, VitalCapture capture, CancellationToken ct);
@@ -35,7 +37,7 @@ public sealed class VitalRow
     public string? Note { get; set; }
 }
 
-public sealed record ReadWellnessVitals(Guid UserId, int Days = 90) : IRequest<IReadOnlyList<VitalDay>>;
+public sealed record ReadWellnessVitals(Guid UserId, int Days = 90) : IRequest<WellnessVitalHistory>;
 public sealed record RecordWellnessVital(Guid UserId, VitalCapture Capture) : IRequest<bool>;
 
 public static class WellnessVitalMetrics
@@ -85,7 +87,7 @@ public sealed class ReadWellnessVitalsValidator : AbstractValidator<ReadWellness
 }
 
 public sealed class WellnessVitalsHandler(IPatientRepository patients, IWellnessVitalsStore store, TimeProvider time)
-    : IRequestHandler<ReadWellnessVitals, IReadOnlyList<VitalDay>>, IRequestHandler<RecordWellnessVital, bool>
+    : IRequestHandler<ReadWellnessVitals, WellnessVitalHistory>, IRequestHandler<RecordWellnessVital, bool>
 {
     public async Task<bool> Handle(RecordWellnessVital request, CancellationToken ct)
     {
@@ -94,7 +96,7 @@ public sealed class WellnessVitalsHandler(IPatientRepository patients, IWellness
         return await store.PutAsync(patient.Id, request.Capture, ct);
     }
 
-    public async Task<IReadOnlyList<VitalDay>> Handle(ReadWellnessVitals request, CancellationToken ct)
+    public async Task<WellnessVitalHistory> Handle(ReadWellnessVitals request, CancellationToken ct)
     {
         var patient = await patients.GetByUserIdAsync(request.UserId, ct)
             ?? throw new NotFoundException("No hay un perfil de persona vinculado.");
@@ -106,7 +108,7 @@ public sealed class WellnessVitalsHandler(IPatientRepository patients, IWellness
         var from = start.AddDays(-1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var to = today.AddDays(2).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var rows = await store.ReadAsync(patient.Id, from, to, ct);
-        return rows
+        var days = rows
             .Select(row => (Row: row, Local: TimeZoneInfo.ConvertTime(new DateTimeOffset(row.ObservedAt, TimeSpan.Zero), zone)))
             .Select(x => (x.Row, Day: DateOnly.FromDateTime(x.Local.DateTime), Offset: -(int)x.Local.Offset.TotalMinutes))
             .Where(x => x.Day >= start && x.Day <= today)
@@ -118,6 +120,7 @@ public sealed class WellnessVitalsHandler(IPatientRepository patients, IWellness
                 return new VitalDay(group.Key.Metric, WellnessVitalMetrics.Unit(group.Key.Metric)!,
                     group.Key.Day, readings[0], readings[1..]);
             }).ToArray();
+        return new WellnessVitalHistory(today, days);
     }
 
     private static TimeZoneInfo Zone(string? value)

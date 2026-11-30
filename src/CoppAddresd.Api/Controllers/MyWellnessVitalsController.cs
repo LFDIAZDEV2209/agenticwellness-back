@@ -14,7 +14,7 @@ public sealed class MyWellnessVitalsController(IMediator mediator, ICurrentConte
     public const string PatientPolicy = "WellnessVitalsPatient";
 
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<VitalDay>>> Read([FromQuery] int days = 90, CancellationToken ct = default)
+    public async Task<ActionResult<WellnessVitalHistory>> Read([FromQuery] int days = 90, CancellationToken ct = default)
     {
         if (current.UserId is not { } userId) return Unauthorized();
         Response.Headers.CacheControl = "no-store";

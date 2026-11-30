@@ -98,9 +98,12 @@ La app autenticada usa `GET /api/v1/me/vitals?days=90` y
 desde el JWT. La escritura recibe `id`, `metric`, `value`, `observedAt`,
 `source` y opcionalmente `diastolic`, `device` y `note`. `id` repetido con
 la misma captura devuelve 204 sin duplicar. Con otro contenido devuelve 409.
-La consulta usa el día de la zona horaria del perfil y entrega una lectura
-vigente más las revisiones, ordenadas por instante de captura, registro y
-clave. La ventana de consulta (1–90 días) no elimina datos.
+La consulta devuelve `today` (día actual en la zona horaria del perfil)
+y `days` (una lectura vigente más revisiones por día y tipo). Las lecturas
+se ordenan por instante de captura, registro y clave. La app usa `today`
+para que las ventanas de historial no cambien si el paciente viaja o si
+el reloj del dispositivo usa otra zona horaria. La ventana de consulta
+(1–90 días) no elimina datos.
 
 | Tipo | Unidad almacenada |
 | --- | --- |
