@@ -18,8 +18,9 @@ task_completions, daily_checkins) queda intacto porque vive por enrollment_id.
 Uso: uv run --with psycopg[binary] python ../coppAddresdBack/scripts/fix_program_template_83_days.py
 """
 
-import os
 from __future__ import annotations
+
+import os
 
 import psycopg
 

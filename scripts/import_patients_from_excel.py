@@ -29,8 +29,9 @@ Normalización aplicada (el Excel NO es el contrato del modelo de dominio):
 - SSN (enmascarado) no se importa: dato sensible sin uso clínico.
 """
 
-import os
 from __future__ import annotations
+
+import os
 
 import argparse
 import sys

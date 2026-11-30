@@ -4,8 +4,9 @@ Replica SeedMeasurementHistoryCommand (tendencia 12 meses x 14 métricas).
 Uso: uv run --with psycopg[binary] python ../coppAddresdBack/scripts/seed_measurements_history.py
 """
 
-import os
 from __future__ import annotations
+
+import os
 
 import random
 from datetime import datetime, timezone

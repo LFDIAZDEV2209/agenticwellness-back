@@ -23,8 +23,9 @@ Reglas respetadas:
   Completed con clinical_data; las citas de hoy InProgress llevan sala/sesión Active.
 """
 
-import os
 from __future__ import annotations
+
+import os
 
 import random
 import uuid

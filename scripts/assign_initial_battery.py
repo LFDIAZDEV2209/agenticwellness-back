@@ -12,8 +12,9 @@ Idempotente: solo crea filas para pacientes sin battery_assignment de la
 batería 'bateria-inicial'. No borra ni toca asignaciones/evaluaciones previas.
 """
 
-import os
 from __future__ import annotations
+
+import os
 
 import uuid
 from datetime import datetime, timezone
