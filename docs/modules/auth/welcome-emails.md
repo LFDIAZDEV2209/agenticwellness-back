@@ -3,8 +3,10 @@
 El Auth Service envía una bienvenida por cuenta, personalizada con nombre,
 roles guardados y aplicaciones **activas y no suspendidas**. Los módulos del ERP
 se obtienen del catálogo y del evaluador real de permisos por scope, incluyendo
-Grant/Deny; el nombre del rol no concede accesos. La lista resume capacidades
-disponibles en los contextos asignados, sin prometer acceso global.
+Grant/Deny. En una asignación de clínica se evalúa la cadena clínica → organización
+→ global, resolviendo las organizaciones con una consulta por entrega. La lista
+resume las capacidades disponibles en algún contexto evaluado. El acceso a cada
+aplicación proviene de `auth."UserApplications"` y `auth."Applications"`.
 
 ## Flujos cubiertos
 
@@ -30,11 +32,18 @@ para cambiar el enlace se usa **Reenviar invitación**.
 
 ## Contenido y diseño
 
-- Solo app: instrucciones de identificación + OTP; no aparece el ERP.
-- Solo ERP: roles, capacidades habilitadas y enlace al ERP; no aparecen descargas.
-- Ambos: las dos secciones y sus instrucciones respectivas.
-- Sin contraseña e invitación vigente: el mismo mensaje incluye la creación
-  de contraseña. No se envía un segundo correo de primer acceso ni una contraseña.
+- Asunto del alta de cuenta en español, «Bienvenido a Copp Adresd», y en inglés,
+  «Welcome to Copp Adresd». La bienvenida al alta del perfil de paciente usa
+  la marca Agentic Wellness IA.
+- Solo app incluye los pasos de identificación y OTP y la sección de descarga.
+- Solo ERP incluye los roles asignados, las capacidades habilitadas y el acceso web.
+- Ambos incluye las dos secciones en el mismo mensaje.
+- Si el usuario tiene acceso ERP y una invitación vigente, el correo incluye
+  un enlace de un solo uso para crear la contraseña. Si el acceso ERP deja de
+  estar activo y el acceso app sigue vigente, se envía la sección de app y se
+  conserva el hash de la invitación.
+- Una cuenta sin acceso vigente a ninguna de las dos aplicaciones se registra
+  como `Skipped` con `NoActiveAccess`.
 - `UserPreferences.Lang` selecciona español o inglés; el valor inicial es español.
 - Logo oficial servido por HTTPS desde un CDN público, paleta azul/verde, HTML con tablas y
   estilos inline, alternativa de texto y adaptación a pantallas pequeñas.
@@ -52,7 +61,7 @@ Todos los valores pertenecen a `Email` y admiten variables `Email__...`.
 | `Provider` | `Smtp` entrega; `Log` registra solo metadatos y deja estado `Logged` |
 | `FrontendUrl` | Base oficial del ERP para `/invitaciones?token=...` |
 | `ErpLoginUrl` | Opcional; por defecto `FrontendUrl` + `/login` |
-| `IosDownloadUrl`, `AndroidDownloadUrl` | URL oficial HTTPS cuando exista; vacío muestra Próximamente |
+| `IosDownloadUrl`, `AndroidDownloadUrl` | URL HTTPS en `apps.apple.com` y `play.google.com`, respectivamente. Un valor vacío o inválido muestra «Próximamente». |
 | `WelcomeLogoUrl` | Logo PNG público por HTTPS; por defecto usa el logo oficial del repositorio público de la app, con versión fija en jsDelivr |
 | `WelcomeEnabled` | `true` por defecto; `false` pausa el worker sin borrar la cola |
 | `WelcomeMaxAttempts` | 5 por defecto (acotado a 1–20) |
@@ -114,7 +123,8 @@ placeholders, reintentos, revocación, suspensión y confirmaciones tras reinici
 
 1. Generar correos de muestra sin credenciales ni red:
    `dotnet run --project tools/WelcomeEmailPreview -- /tmp/copp-welcome-preview`.
-   Abrir `erp.eml`, `app.eml`, `both.eml`, `english.eml` en Apple Mail y revisar
+   Abrir `erp.eml`, `app.eml`, `both.eml`, `english.eml` (ERP), `app-en.eml`
+   y `both-en.eml` en Apple Mail y revisar
    también `.html`. Los nombres son ficticios y el token de muestra no funciona.
 2. En un entorno de prueba con SMTP/capturador, crear una cuenta de plataforma
    con un buzón propio y permisos conocidos. Debe llegar un solo mensaje, sin

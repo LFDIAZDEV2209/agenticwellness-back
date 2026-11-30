@@ -2,6 +2,7 @@ using System.Net.Mail;
 using System.Net.Mime;
 using System.Text;
 using CoppAddresd.Auth.Configuration;
+using CoppAddresd.Auth.Constants;
 using CoppAddresd.Auth.Interfaces;
 using CoppAddresd.Auth.Services;
 
@@ -50,8 +51,10 @@ foreach (
     {
         ("erp", false, true, true, "es"),
         ("app", true, false, false, "es"),
-        ("both", true, true, false, "es"),
+        ("both", true, true, true, "es"),
         ("english", false, true, true, "en"),
+        ("app-en", true, false, false, "en"),
+        ("both-en", true, true, true, "en"),
     }
 )
 {
@@ -63,7 +66,11 @@ foreach (
         erp,
         erp ? ["Professional"] : [],
         erp
-            ? [new("Pacientes", ["Consultar", "Editar"]), new("Citas", ["Consultar", "Gestionar"])]
+            ? [new(WelcomePermissionLabels.Module("Patients", language),
+                [
+                    WelcomePermissionLabels.Action(PermissionCodes.PatientsView, "Consultar", language),
+                    WelcomePermissionLabels.Action(PermissionCodes.PatientsUpdate, "Editar", language),
+                ])]
             : [],
         invite ? "https://erp.coppadresd.com/invitaciones?token=PREVIEW-NOT-A-REAL-TOKEN" : null,
         invite ? DateTime.UtcNow.AddHours(72) : null
