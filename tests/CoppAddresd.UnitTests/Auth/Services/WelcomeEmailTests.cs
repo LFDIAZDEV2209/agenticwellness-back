@@ -25,41 +25,50 @@ public sealed class WelcomeEmailTests
     };
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [InlineData(true, false, "es")]
+    [InlineData(false, true, "es")]
+    [InlineData(true, true, "es")]
+    [InlineData(true, false, "en")]
+    [InlineData(false, true, "en")]
+    [InlineData(true, true, "en")]
     public void Template_OnlyShowsEnabledApplications_AndOfficialOrPlaceholderDownloads(
         bool app,
-        bool erp
+        bool erp,
+        string language
     )
     {
         var mail = WelcomeEmailTemplate.Build(
             new WelcomeEmailContent(
                 "ana@example.invalid",
                 "Ana",
-                "es",
+                language,
                 app,
                 erp,
                 ["Professional"],
-                [new("Personas", ["Consultar"])]
+                [new("Personas", ["Consultar"])],
+                "https://erp.example.invalid/invitaciones?token=preview"
             ),
             Settings
         );
-        Assert.Equal(erp, mail.HtmlBody.Contains("Entrar al ERP"));
-        Assert.Equal(app, mail.HtmlBody.Contains("iOS &#183; Pr&#243;ximamente"));
-        Assert.Equal(app, mail.PlainTextBody!.Contains("Android · Próximamente"));
-        if (!erp)
-            Assert.DoesNotContain("ERP", mail.PlainTextBody);
-        if (!app)
-            Assert.DoesNotContain("Android", mail.HtmlBody);
+        Assert.Equal(language == "en" ? "Welcome to Copp Adresd" : "Bienvenido a Copp Adresd", mail.Subject);
+        Assert.Equal(erp, mail.HtmlBody.Contains("ERP"));
+        Assert.Equal(erp, mail.PlainTextBody!.Contains("ERP"));
+        Assert.Equal(erp, mail.HtmlBody.Contains("token=preview"));
+        Assert.Equal(erp, mail.PlainTextBody.Contains("token=preview"));
+        Assert.Equal(app, mail.HtmlBody.Contains("Android"));
+        Assert.Equal(app, mail.PlainTextBody.Contains("Android"));
+        Assert.Equal(erp, mail.PlainTextBody.Contains("Professional"));
+        Assert.Equal(erp, mail.HtmlBody.Contains("Professional"));
         Assert.DoesNotContain("apps.apple.com", mail.HtmlBody);
         Assert.Contains($"src=\"{Settings.WelcomeLogoUrl}\"", mail.HtmlBody);
-        Assert.Contains("Agentic Wellness IA", mail.HtmlBody);
+        Assert.Contains("Copp Adresd", mail.HtmlBody);
         Assert.Empty(mail.InlineImages ?? []);
     }
 
-    [Fact]
-    public void Template_English_EscapesUserContent_RejectsUnsafeLinks()
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("https://apps.apple.com.example.invalid/app/id123")]
+    public void Template_English_EscapesUserContent_RejectsUnofficialLinks(string iosUrl)
     {
         var mail = WelcomeEmailTemplate.Build(
             new WelcomeEmailContent(
@@ -74,14 +83,14 @@ public sealed class WelcomeEmailTests
             new EmailSettings
             {
                 WelcomeLogoUrl = "http://localhost/logo.png",
-                IosDownloadUrl = "javascript:alert(1)",
+                IosDownloadUrl = iosUrl,
                 AndroidDownloadUrl = "https://play.google.com/store/apps/details?id=example",
             }
         );
-        Assert.Equal("Welcome to Agentic Wellness IA", mail.Subject);
+        Assert.Equal("Welcome to Copp Adresd", mail.Subject);
         Assert.DoesNotContain("<script>", mail.HtmlBody);
         Assert.Contains("&lt;script&gt;", mail.HtmlBody);
-        Assert.DoesNotContain("javascript:", mail.HtmlBody);
+        Assert.DoesNotContain(iosUrl, mail.HtmlBody);
         Assert.DoesNotContain("localhost/logo.png", mail.HtmlBody);
         Assert.Contains("Download for Android", mail.HtmlBody);
         Assert.Contains("iOS · Coming soon", mail.PlainTextBody);
@@ -191,6 +200,56 @@ public sealed class WelcomeEmailTests
         await fixture.Db.Entry(delivery).ReloadAsync();
         Assert.Equal("Sent", delivery.Status);
         Assert.Equal(1, delivery.Attempts);
+    }
+
+    [Fact]
+    public async Task Dispatcher_NoApplicationAssignments_SkipsDelivery()
+    {
+        await using var fixture = await Fixture.Create(false, false);
+        await WelcomeEmailQueue.EnqueueAsync(fixture.Db, fixture.User.Id);
+
+        await fixture.Dispatch();
+
+        Assert.Empty(fixture.Sender.Messages);
+        var delivery = await fixture.Db.WelcomeEmailDeliveries.SingleAsync();
+        Assert.Equal("Skipped", delivery.Status);
+        Assert.Equal("NoActiveAccess", delivery.LastErrorCode);
+        Assert.Null(delivery.LeaseUntil);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispatcher_AppOnlyAfterErpIsRemoved_DoesNotRotateOrExposeInvitation(
+        bool suspendAssignment
+    )
+    {
+        await using var fixture = await Fixture.Create(true, true);
+        var access = await fixture.Db.UserApplications
+            .Include(x => x.Application)
+            .SingleAsync(x => x.Application.Code == "erp");
+        var invitation = new Invitation
+        {
+            UserId = fixture.User.Id,
+            TokenHash = "original",
+            ExpiresAt = DateTime.UtcNow.AddHours(72),
+        };
+        fixture.Db.Invitations.Add(invitation);
+        await fixture.Db.SaveChangesAsync();
+        await WelcomeEmailQueue.EnqueueAsync(fixture.Db, fixture.User.Id, invitation.Id);
+        if (suspendAssignment)
+            access.IsSuspended = true;
+        else
+            access.Application.IsActive = false;
+        await fixture.Db.SaveChangesAsync();
+
+        await fixture.Dispatch();
+
+        var mail = Assert.Single(fixture.Sender.Messages);
+        Assert.Contains("Android", mail.PlainTextBody);
+        Assert.DoesNotContain("ERP", mail.PlainTextBody);
+        Assert.DoesNotContain("/invitaciones", mail.HtmlBody);
+        Assert.Equal("original", (await fixture.Db.Invitations.SingleAsync()).TokenHash);
     }
 
     [Fact]
