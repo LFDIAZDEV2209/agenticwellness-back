@@ -44,7 +44,8 @@ public static class WelcomeEmailTemplate
         var plain = new StringBuilder($"{subject}{name}\n\n{intro}\n");
         var sections = new StringBuilder();
 
-        if (content.Roles.Count > 0)
+        // Los roles pertenecen al ERP: un acceso solo app no debe revelar roles ERP (p. ej. tras retirar el ERP).
+        if (content.ErpAccess && content.Roles.Count > 0)
         {
             var roles = string.Join(" · ", content.Roles);
             sections.Append(

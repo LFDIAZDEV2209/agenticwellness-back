@@ -57,6 +57,8 @@ public sealed class WelcomeEmailTests
         Assert.Equal(erp, mail.PlainTextBody.Contains("token=preview"));
         Assert.Equal(app, mail.HtmlBody.Contains("Android"));
         Assert.Equal(app, mail.PlainTextBody.Contains("Android"));
+        Assert.Equal(erp, mail.PlainTextBody.Contains("Professional"));
+        Assert.Equal(erp, mail.HtmlBody.Contains("Professional"));
         Assert.DoesNotContain("apps.apple.com", mail.HtmlBody);
         Assert.Contains($"src=\"{Settings.WelcomeLogoUrl}\"", mail.HtmlBody);
         Assert.Contains("Copp Adresd", mail.HtmlBody);
