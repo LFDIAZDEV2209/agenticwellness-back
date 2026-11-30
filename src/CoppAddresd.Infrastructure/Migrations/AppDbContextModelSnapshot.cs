@@ -393,6 +393,55 @@ namespace CoppAddresd.Infrastructure.Migrations
                     b.ToTable("allergens", "app");
                 });
 
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.Analytics.PilotAnalyticsEvent", b =>
+                {
+                    b.Property<string>("Subject")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("subject");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("MeasurementType")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("measurement_type");
+
+                    b.Property<string>("Module")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("module");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("event_name");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Step")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("step");
+
+                    b.HasKey("Subject", "EventId", "OccurredAt");
+
+                    b.HasIndex("OccurredAt")
+                        .HasDatabaseName("ix_pilot_events_occurred_at");
+
+                    b.ToTable("pilot_events", "analytics");
+                });
+
             modelBuilder.Entity("CoppAddresd.Domain.Entities.AssessmentProfileInsight", b =>
                 {
                     b.Property<Guid>("Id")
