@@ -8,6 +8,7 @@ using CoppAddresd.Api.Configuration;
 using CoppAddresd.Api.Controllers;
 using CoppAddresd.Application.Common.Behaviors;
 using CoppAddresd.Application.Features.Motor365;
+using CoppAddresd.Domain.Wellness365;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -177,6 +178,11 @@ public sealed class Motor365ApiContractTests
             .Returns(call => call.Arg<Func<CancellationToken, Task<MotorParamsDto>>>()(call.Arg<CancellationToken>()));
         store.ReadAuditAsync(1, 20, Arg.Any<CancellationToken>()).Returns(Array.Empty<MotorAuditEntry>());
         builder.Services.AddSingleton(store);
+        var content = Substitute.For<IMotor365ContentStore>();
+        content.HasPublishedAsync(Arg.Any<CancellationToken>()).Returns(false);
+        content.PublishedContentAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<Motor365ParameterDraft>());
+        builder.Services.AddSingleton(content);
         builder.Services.AddMediatR(cfg =>
         {
             cfg.RegisterServicesFromAssembly(typeof(GetMotorParams).Assembly);

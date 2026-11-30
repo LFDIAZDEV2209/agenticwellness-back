@@ -43,7 +43,11 @@ sealed class FixturePostgres
                     id uuid PRIMARY KEY, document_id uuid, major int, minor int, is_published bool);
                 CREATE TABLE app.legal_document_acceptances (id uuid PRIMARY KEY, user_id uuid,
                     legal_document_version_id uuid, scope text, locale text, accepted_at timestamptz, withdrawn_at timestamptz);
-                CREATE TABLE erp.professionals (id uuid PRIMARY KEY);
+                CREATE TABLE erp.employees (id uuid PRIMARY KEY, user_id uuid, organization_id uuid,
+                    status text, deleted_at timestamptz);
+                CREATE TABLE erp.professionals (id uuid PRIMARY KEY, employee_id uuid, professional_type_id uuid);
+                CREATE TABLE erp.professional_licenses (id uuid PRIMARY KEY, professional_id uuid, number text,
+                    license_type text, state_id uuid, issued_at date, expires_at date, verification_status text);
                 CREATE TABLE app.wellness_journey_generations (id uuid PRIMARY KEY, patient_id uuid REFERENCES app.patient_profiles);
                 CREATE TABLE public."__EFMigrationsHistory" (
                     "MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
@@ -56,6 +60,26 @@ sealed class FixturePostgres
             // El fixture no instala recompensas ni tablas ajenas al Motor 365.
             var ai = Array.FindIndex(ids, id => id.EndsWith("_AddMotor365AiDecisions", StringComparison.Ordinal));
             await db.Database.ExecuteSqlRawAsync(db.GetService<IMigrator>().GenerateScript(ids[ai - 1], ids[ai]), ct);
+            var publication = ids.Single(id => id.EndsWith("_AddMotor365ContentBundles", StringComparison.Ordinal));
+            await db.Database.ExecuteSqlRawAsync(db.GetService<IMigrator>().GenerateScript(ids[ai], publication), ct);
+            var org = new Guid("14900000-0000-4000-8000-000000000001");
+            var profession = new Guid("14900000-0000-4000-8000-000000000002");
+            var eligibleState = new Guid("14900000-0000-4000-8000-000000000003");
+            foreach (var (user, state, type) in new[]
+            {
+                (FixturePlanAuth.Reviewer, eligibleState, profession),
+                (FixturePlanAuth.IneligibleReviewer, new Guid("14900000-0000-4000-8000-000000000004"), profession),
+                (FixturePlanAuth.ExerciseReviewer, eligibleState, new Guid("14900000-0000-4000-8000-000000000021")),
+                (FixturePlanAuth.LegalReviewer, eligibleState, new Guid("14900000-0000-4000-8000-000000000022"))
+            })
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO erp.employees VALUES ({user}, {user}, {org}, 'Active', NULL);
+                    INSERT INTO erp.professionals VALUES ({user}, {user}, {type});
+                    INSERT INTO erp.professional_licenses VALUES ({user}, {user}, 'QA-NUT-149', 'StateLicense',
+                        {state}, '2025-01-01', '2026-02-01', 'Verified');
+                    """, ct);
+            }
         }
 
         var id = Guid.NewGuid();

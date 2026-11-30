@@ -223,6 +223,15 @@ public sealed record Motor365DayResponse(int Day, int Today, DateOnly TodayLocal
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AiAdjustmentAvailable { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequiresLiveContentReview { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, int>? ContentVersions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? UnavailableContent { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MotorAiDecision? AiAdjustment { get; init; }
 
@@ -233,6 +242,8 @@ public sealed record Motor365DayResponse(int Day, int Today, DateOnly TodayLocal
             day.ParametersVersion)
         {
             Sync = day.Sync, MealPlan = day.MealPlan, Why = day.Why, LighterDinner = day.LighterDinner,
+            RequiresLiveContentReview = day.RequiresLiveContentReview,
+            ContentVersions = day.ContentVersions, UnavailableContent = day.UnavailableContent,
             AiAdjustmentAvailable = day.AiAdjustmentAvailable, AiAdjustment = day.AiAdjustment,
         };
 }

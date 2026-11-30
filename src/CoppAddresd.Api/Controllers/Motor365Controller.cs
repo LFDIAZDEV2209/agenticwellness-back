@@ -131,6 +131,7 @@ public sealed class Motor365Controller(ISender sender) : ControllerBase
     [ProducesResponseType<IReadOnlyDictionary<string, IReadOnlyList<object>>>(200)]
     [ProducesResponseType<MotorApiError>(401)]
     [ProducesResponseType<MotorApiError>(403)]
+    [ProducesResponseType<MotorApiError>(409)]
     public Task<IReadOnlyDictionary<string, IReadOnlyList<object>>> GetFoods(CancellationToken ct) => sender.Send(new GetMotorFoods(), ct);
 
     [HttpGet("catalog/exercises", Name = "Motor365GetExercises")]
@@ -138,6 +139,7 @@ public sealed class Motor365Controller(ISender sender) : ControllerBase
     [ProducesResponseType<IReadOnlyList<MotorExerciseCatalogDto>>(200)]
     [ProducesResponseType<MotorApiError>(401)]
     [ProducesResponseType<MotorApiError>(403)]
+    [ProducesResponseType<MotorApiError>(409)]
     public Task<IReadOnlyList<MotorExerciseCatalogDto>> GetExercises(CancellationToken ct) => sender.Send(new GetMotorExercises(), ct);
 
     [HttpGet("audit", Name = "Motor365GetAudit")]

@@ -5,7 +5,13 @@ namespace CoppAddresd.Domain.Wellness365;
 
 public sealed record WellnessFood(
     string Es, string En, double Kcal, double Protein, double Carbs, double Fat,
-    string Group, int UnitGrams, string UnitEs, string UnitEn);
+    string Group, int UnitGrams, string UnitEs, string UnitEn)
+{
+    public double? FiberG { get; init; }
+    public int? MaxGrams { get; init; }
+    public bool? Vegetarian { get; init; }
+    public bool? DairyFree { get; init; }
+}
 
 public static class WellnessNutrition
 {
@@ -44,20 +50,37 @@ public static class WellnessNutrition
     ];
 
     public static IReadOnlyDictionary<string, WellnessFood> Catalog => FoodCatalog.Value;
+    public static WellnessFoodCatalog ReferenceCatalog() => new(Catalog, new Dictionary<string, string[]>());
+
+    public static WellnessFood Food(string id, WellnessProfile profile) =>
+        (profile.FoodCatalog?.Foods ?? Catalog)[id];
 
     public static bool IsAllowed(string id, WellnessProfile profile)
     {
-        var group = Catalog[id].Group;
-        return !(profile.Vegetarian && group is ("meat" or "fish") ||
-                 profile.LactoseFree && group == "dairy");
+        var food = Food(id, profile);
+        return Allowed(food, profile.Vegetarian, profile.LactoseFree);
     }
 
-    public static WellnessMacros MacrosFor(string id, double grams)
+    private static bool Allowed(WellnessFood food, bool vegetarian, bool lactoseFree) =>
+        !(vegetarian && (food.Group is "meat" or "fish" || food.Vegetarian == false) ||
+          lactoseFree && (food.Group == "dairy" || food.DairyFree == false));
+
+    public static bool SupportsDietaryTemplates(WellnessFoodCatalog catalog) =>
+        Templates.Value.SelectMany(meal => meal).SelectMany(template => template)
+            .All(slot => slot.Options.Any(id => catalog.Foods.TryGetValue(id, out var food) && Allowed(food, true, true)));
+
+    public static WellnessMacros MacrosFor(string id, double grams, WellnessProfile? profile = null)
     {
-        var food = Catalog[id];
+        var food = profile is null ? Catalog[id] : Food(id, profile);
         return new(food.Kcal * grams / 100, food.Protein * grams / 100,
             food.Carbs * grams / 100, food.Fat * grams / 100);
     }
+
+    private static double Cap(WellnessProfile profile, string id, int fallback) =>
+        Food(id, profile).MaxGrams ?? GramCaps.GetValueOrDefault(id, fallback);
+
+    private static IEnumerable<string> Options(WellnessProfile profile, Slot slot) =>
+        slot.Options.SelectMany(id => (profile.FoodCatalog?.Alternatives.GetValueOrDefault(id) ?? []).Append(id));
 
     public static WellnessMenu BuildDay(WellnessProfile profile, WellnessMacros target, int day,
         IReadOnlyList<int>? swaps = null, bool simple = false) =>
@@ -82,22 +105,23 @@ public static class WellnessNutrition
                 new(target.Kcal * share, target.Protein * share, target.Carbs * share, target.Fat * share));
         }
 
-        var totals = Calculate(portions);
+        var totals = Calculate(portions, profile);
         var adjustable = portions.SelectMany(x => x).Where(x => x.Role is 'C' or 'F').ToArray();
         for (var iteration = 0; iteration < 3; iteration++)
         {
             var missing = target.Kcal - totals.Sum(x => x.Kcal);
             if (Math.Abs(missing) < target.Kcal * .02) break;
-            var adjustableCalories = adjustable.Sum(x => MacrosFor(x.Id, x.Grams).Kcal);
+            var adjustableCalories = adjustable.Sum(x => MacrosFor(x.Id, x.Grams, profile).Kcal);
             var factor = 1 + missing / Math.Max(adjustableCalories, 1);
             foreach (var item in adjustable)
             {
-                var unit = Catalog[item.Id].UnitGrams;
-                item.Grams = Math.Min(GramCaps.GetValueOrDefault(item.Id, 420),
+                var unit = Food(item.Id, profile).UnitGrams;
+                item.Grams = Math.Min(Cap(profile, item.Id, 420),
                     Math.Max(unit != 0 ? unit : 5, item.Grams * factor));
-                item.Grams = unit != 0 ? RoundServing(item.Grams, unit) : WellnessRules.RoundTo(item.Grams, 5);
+                item.Grams = LimitConfiguredPortion(profile, item.Id,
+                    unit != 0 ? RoundServing(item.Grams, unit) : WellnessRules.RoundTo(item.Grams, 5));
             }
-            totals = Calculate(portions);
+            totals = Calculate(portions, profile);
         }
 
         var meals = portions.Select((meal, i) => new WellnessMeal(indices[i], MealTypes[i].Name,
@@ -115,7 +139,7 @@ public static class WellnessNutrition
         if (!day.LighterDinner && Math.Abs(menu.Deviation) <= MenuTolerance) return menu;
 
         var meals = menu.Meals.Select((meal, i) =>
-            FitEnergy(meal, day.Targets.Kcal * MealShare(i, day.LighterDinner))).ToArray();
+            FitEnergy(meal, day.Targets.Kcal * MealShare(i, day.LighterDinner), profile)).ToArray();
         var totals = meals.Aggregate(WellnessMacros.Zero, (sum, meal) => sum + meal.Totals);
         return new(meals, totals, (totals.Kcal - day.Targets.Kcal) / day.Targets.Kcal);
     }
@@ -131,7 +155,7 @@ public static class WellnessNutrition
                 var next = (meal.TemplateIndex + step) % templates.Length;
                 var portions = BuildMeal(profile, templates[next], meal.Totals);
                 var items = portions.Select(p => new WellnessMealItem(p.Role, p.Id, p.Grams)).ToArray();
-                var candidate = FitEnergy(new(next, meal.Name, items, Sum(items)), meal.Totals.Kcal);
+                var candidate = FitEnergy(new(next, meal.Name, items, Sum(items, profile)), meal.Totals.Kcal, profile);
                 var total = menu.Totals;
                 var before = meal.Totals;
                 var after = candidate.Totals;
@@ -159,26 +183,29 @@ public static class WellnessNutrition
     private static string Signature(WellnessMeal meal) =>
         string.Join(',', meal.Items.Select(item => item.FoodId).Order(StringComparer.Ordinal));
 
-    private static WellnessMacros Sum(IEnumerable<WellnessMealItem> items) =>
-        items.Aggregate(WellnessMacros.Zero, (sum, item) => sum + MacrosFor(item.FoodId, item.Grams));
+    private static WellnessMacros Sum(IEnumerable<WellnessMealItem> items, WellnessProfile profile) =>
+        items.Aggregate(WellnessMacros.Zero, (sum, item) => sum + MacrosFor(item.FoodId, item.Grams, profile));
 
-    private static WellnessMeal FitEnergy(WellnessMeal meal, double kcal)
+    private static WellnessMeal FitEnergy(WellnessMeal meal, double kcal, WellnessProfile profile)
     {
-        var scale = kcal / meal.Totals.Kcal;
+        var scale = kcal / Math.Max(meal.Totals.Kcal, 1);
         var items = meal.Items.Select(item => item with
         {
-            Grams = Math.Max(.1, WellnessRules.RoundTo(item.Grams * scale, .1))
+            Grams = LimitConfiguredPortion(profile, item.FoodId, Math.Max(.1, WellnessRules.RoundTo(item.Grams * scale, .1)))
         }).ToArray();
-        return meal with { Items = items, Totals = Sum(items) };
+        return meal with { Items = items, Totals = Sum(items, profile) };
     }
 
-    private static WellnessMacros[] Calculate(Portion[][] portions) => portions.Select(meal =>
-        meal.Aggregate(WellnessMacros.Zero, (sum, item) => sum + MacrosFor(item.Id, item.Grams))).ToArray();
+    private static double LimitConfiguredPortion(WellnessProfile profile, string id, double grams) =>
+        Math.Min(grams, Food(id, profile).MaxGrams ?? double.PositiveInfinity);
+
+    private static WellnessMacros[] Calculate(Portion[][] portions, WellnessProfile profile) => portions.Select(meal =>
+        meal.Aggregate(WellnessMacros.Zero, (sum, item) => sum + MacrosFor(item.Id, item.Grams, profile))).ToArray();
 
     private static Portion[] BuildMeal(WellnessProfile profile, Slot[] template, WellnessMacros target)
     {
         var items = template.Select(slot => new Portion(slot.Role,
-            slot.Options.First(id => IsAllowed(id, profile)),
+            Options(profile, slot).First(id => IsAllowed(id, profile)),
             slot.FixedGrams ?? (slot.Role is 'P' or 'C' ? 120 : 8))).ToArray();
 
         for (var i = 0; i < 6; i++)
@@ -186,19 +213,19 @@ public static class WellnessNutrition
         {
             var item = Array.Find(items, x => x.Role == role);
             if (item is null) continue;
-            var other = items.Sum(x => MacrosFor(x.Id, x.Grams).For(role)) -
-                        MacrosFor(item.Id, item.Grams).For(role);
-            var perGram = MacrosFor(item.Id, 1).For(role);
+            var other = items.Sum(x => MacrosFor(x.Id, x.Grams, profile).For(role)) -
+                        MacrosFor(item.Id, item.Grams, profile).For(role);
+            var perGram = MacrosFor(item.Id, 1, profile).For(role);
             var desired = (target.For(role) - other) / Math.Max(perGram, .01);
             var (min, max) = role switch { 'P' => (30, 320), 'C' => (20, 420), _ => (3, 30) };
-            item.Grams = Math.Min(GramCaps.GetValueOrDefault(item.Id, max), Math.Max(min, desired));
+            item.Grams = Math.Min(Cap(profile, item.Id, max), Math.Max(min, desired));
         }
 
         foreach (var item in items)
         {
-            var unit = Catalog[item.Id].UnitGrams;
-            item.Grams = unit != 0 && item.Role != 'X' ? RoundServing(item.Grams, unit) :
-                item.Grams >= 60 ? WellnessRules.RoundTo(item.Grams, 5) : WellnessRules.Round(item.Grams);
+            var unit = Food(item.Id, profile).UnitGrams;
+            item.Grams = LimitConfiguredPortion(profile, item.Id, unit != 0 && item.Role != 'X' ? RoundServing(item.Grams, unit) :
+                item.Grams >= 60 ? WellnessRules.RoundTo(item.Grams, 5) : WellnessRules.Round(item.Grams));
         }
         return items;
     }

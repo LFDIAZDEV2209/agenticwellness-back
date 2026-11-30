@@ -11,6 +11,10 @@ sealed class FixturePlanAuth
     internal static readonly Guid AppUser = new("71e0e3ce-8d21-4bfa-b20e-3f14b7ad6a01");
     internal static readonly Guid UnlinkedAppUser = new("71e0e3ce-8d21-4bfa-b20e-3f14b7ad6a05");
     internal static readonly Guid ErpUser = new("71e0e3ce-8d21-4bfa-b20e-3f14b7ad6a02");
+    internal static readonly Guid Reviewer = new("14900000-0000-4000-8000-000000000010");
+    internal static readonly Guid IneligibleReviewer = new("14900000-0000-4000-8000-000000000011");
+    internal static readonly Guid ExerciseReviewer = new("14900000-0000-4000-8000-000000000012");
+    internal static readonly Guid LegalReviewer = new("14900000-0000-4000-8000-000000000013");
     private static readonly Guid AdminUser = new("71e0e3ce-8d21-4bfa-b20e-3f14b7ad6a04");
     private static readonly Guid UnassignedUser = new("71e0e3ce-8d21-4bfa-b20e-3f14b7ad6a03");
     private readonly SymmetricSecurityKey _key = new(RandomNumberGenerator.GetBytes(32));
@@ -33,23 +37,29 @@ sealed class FixturePlanAuth
         services.AddScoped<IPatientScopeActor, FixturePlanActor>();
     }
 
+    internal static Guid ActorId(string client) => client switch
+    {
+        "app" => AppUser,
+        "app-unlinked" => UnlinkedAppUser,
+        "erp-admin" => AdminUser,
+        "erp-unassigned" => UnassignedUser,
+        "erp-content-reviewer" => Reviewer,
+        "erp-content-reviewer-ineligible" => IneligibleReviewer,
+        "erp-exercise-reviewer" => ExerciseReviewer,
+        "erp-legal-reviewer" => LegalReviewer,
+        _ => ErpUser,
+    };
+
     public string Token(string client)
     {
         var isApp = client is "app" or "app-unlinked";
-        var actor = client switch
-        {
-            "app" => AppUser,
-            "app-unlinked" => UnlinkedAppUser,
-            "erp-admin" => AdminUser,
-            "erp-unassigned" => UnassignedUser,
-            _ => ErpUser,
-        };
-        Claim[] claims = [new(JwtRegisteredClaimNames.Sub, actor.ToString()),
+        Claim[] claims = [new(JwtRegisteredClaimNames.Sub, ActorId(client).ToString()),
             new("allowed", client is "erp" or "erp-unassigned" ? "yes" : "no"),
             new(ClaimTypes.Role, client switch
             {
                 "erp-admin" => "Admin",
                 "erp-clinical-admin" => "clinical_admin",
+                "erp-content-reviewer" or "erp-content-reviewer-ineligible" or "erp-exercise-reviewer" or "erp-legal-reviewer" => "content_reviewer",
                 _ => isApp ? "Patient" : "Professional",
             })];
         return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken("motor365-test",

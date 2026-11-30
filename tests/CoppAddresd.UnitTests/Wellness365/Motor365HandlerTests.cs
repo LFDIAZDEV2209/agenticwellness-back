@@ -40,7 +40,7 @@ public sealed class Motor365HandlerTests
     public async Task Plan_diario_devuelve_cuatro_comidas_y_respeta_la_pausa()
     {
         SetUp();
-        PlanRead<(Motor365Person, MotorData, MotorPersonDto, Motor365EngineParams?)>();
+        PlanRead<(Motor365Person, MotorData, MotorPersonDto, Motor365EngineParams?, MotorServingCatalogs?)>();
         var log = new Motor365DailyLog { Day = 1, Adherence = .8m, SleepHours = 8, Energy = 5, Pain = 8 };
         var data = Existing() with { Logs = [log] };
         data.Person!.StartDate = data.Person.StartDate.AddDays(-1);
@@ -58,7 +58,7 @@ public sealed class Motor365HandlerTests
     public async Task Consentimiento_revocado_y_paciente_ajeno_no_entregan_plan()
     {
         SetUp();
-        PlanRead<(Motor365Person, MotorData, int, Motor365EngineParams?, Motor365PlanSnapshot?, DateTimeOffset)>();
+        PlanRead<(Motor365Person, MotorData, int, Motor365EngineParams?, Motor365PlanSnapshot?, DateTimeOffset, MotorServingCatalogs?)>();
         store.LoadAsync(id, true, Arg.Any<CancellationToken>()).Returns(Existing() with { Receipts = null });
         var handler = new GetMotorPlanHandler(new(store, actor, scope, clock));
         var locked = await Assert.ThrowsAsync<MotorException>(() => handler.Handle(new(id), default));

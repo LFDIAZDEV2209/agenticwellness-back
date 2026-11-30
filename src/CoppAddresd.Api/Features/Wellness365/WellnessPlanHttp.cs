@@ -27,9 +27,12 @@ public static class WellnessPlanHttp
             WellnessPlanErrorCode.FutureDay => new("El día todavía no está disponible.", "That day is not available yet."),
             _ => throw new ArgumentOutOfRangeException(nameof(error))
         };
-        return Results.Json(new PlanErrorBody(code, messages, error.Status), statusCode: status);
+        return Results.Json(new PlanErrorBody(code, messages, error.Status,
+            error.Status?.Code == CoppAddresd.Application.Features.Motor365.Motor365ContentPublication.Unavailable
+                ? error.Status.Code : null), statusCode: status);
     }
 
     private sealed record PlanErrorBody(string Error, WellnessText Messages,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WellnessPlanStatus? Status);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WellnessPlanStatus? Status,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Code);
 }
