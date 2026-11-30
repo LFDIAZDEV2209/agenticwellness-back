@@ -17,6 +17,10 @@ public sealed class MotorCatalogStore(AppDbContext db) : IMotorCatalogStore
     public Task<MotorCatalogItem?> FindAsync(string kind, string code, bool tracked, CancellationToken ct) =>
         (tracked ? Items : Items.AsNoTracking()).SingleOrDefaultAsync(row => row.Kind == kind && row.Code == code, ct);
 
+    public async Task<IReadOnlyList<MotorCatalogItem>> ReadSeededAsync(string kind, string[] codes, CancellationToken ct) =>
+        await Items.AsNoTracking().Where(row => row.Kind == kind && row.Version == 1 && codes.Contains(row.Code))
+            .ToArrayAsync(ct);
+
     public Task<bool> IsReferencedAsync(string kind, string code, CancellationToken ct)
     {
         var section = kind == "food-catalog" ? "foods" : "exercises";

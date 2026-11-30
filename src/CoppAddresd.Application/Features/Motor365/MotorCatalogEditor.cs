@@ -16,6 +16,7 @@ public sealed record MotorCatalogImpact(int EvaluatedDays, int ChangedDays, int 
 public interface IMotorCatalogStore
 {
     Task<IReadOnlyList<MotorCatalogItem>> ListAsync(string kind, string? after, int limit, CancellationToken ct);
+    Task<IReadOnlyList<MotorCatalogItem>> ReadSeededAsync(string kind, string[] codes, CancellationToken ct);
     Task<MotorCatalogItem?> FindAsync(string kind, string code, bool tracked, CancellationToken ct);
     Task<bool> IsReferencedAsync(string kind, string code, CancellationToken ct);
     Task<bool> MediaExistsAsync(Guid id, CancellationToken ct);
