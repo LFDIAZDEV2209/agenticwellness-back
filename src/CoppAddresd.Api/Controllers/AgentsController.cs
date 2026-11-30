@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using CoppAddresd.Application.Features.Agents;
 using CoppAddresd.Api.Authorization;
 using CoppAddresd.Api.Constants;
@@ -304,6 +305,40 @@ public class AgentsController(IMediator mediator) : ControllerBase
         var result = await mediator.Send(new GetAgentExecutionQuery(executionId), ct);
         if (result is null)
             return NotFound(new { message = "Ejecución no encontrada" });
+
+        return Ok(result);
+    }
+
+    /// <summary>Lista paginada de ejecuciones con metadatos de auditoría y sujetos seudonimizados.</summary>
+    [HttpGet("executions/audit")]
+    [RequirePermission(PermissionCodes.AgentsAudit)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<AgentExecutionsAuditPageDto>> ListExecutionsAudit(
+        [FromQuery] string? agentTypeId = null,
+        [FromQuery, RegularExpression("^(completado|error|ejecutando)$")] string? status = null,
+        [FromQuery] DateTimeOffset? fromDate = null,
+        [FromQuery] DateTimeOffset? toDate = null,
+        [FromQuery, Range(1, 100)] int limit = 20,
+        [FromQuery, Range(0, int.MaxValue)] int offset = 0,
+        CancellationToken ct = default)
+    {
+        var result = await mediator.Send(new ListAgentExecutionsAuditQuery(
+            agentTypeId, status, fromDate, toDate, limit, offset), ct);
+        return Ok(result);
+    }
+
+    /// <summary>Metadatos de auditoría de una ejecución.</summary>
+    [HttpGet("executions/audit/{executionId}")]
+    [RequirePermission(PermissionCodes.AgentsAudit)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<AgentExecutionAuditDto>> GetExecutionAudit(Guid executionId, CancellationToken ct)
+    {
+        var result = await mediator.Send(new GetAgentExecutionAuditQuery(executionId), ct);
+        if (result is null)
+            return NotFound();
 
         return Ok(result);
     }

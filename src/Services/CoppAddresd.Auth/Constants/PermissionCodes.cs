@@ -17,6 +17,7 @@ public static class PermissionCodes
     public const string PermissionsAssign = "Permissions.Assign";
 
     public const string AgentsView = "Agents.View";
+    public const string AgentsAudit = "Agents.Audit";
     public const string AgentsCreate = "Agents.Create";
     public const string AgentsUpdate = "Agents.Update";
     public const string AgentsDelete = "Agents.Delete";
@@ -191,6 +192,7 @@ public static class PermissionCodes
         yield return PermissionsView;
         yield return PermissionsAssign;
         yield return AgentsView;
+        yield return AgentsAudit;
         yield return AgentsCreate;
         yield return AgentsUpdate;
         yield return AgentsDelete;

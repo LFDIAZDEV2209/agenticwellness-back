@@ -1,4 +1,5 @@
 using CoppAddresd.Api.Security;
+using CoppAddresd.Application.Features.Agents;
 using CoppAddresd.Application.Features.Agents.Vita;
 using System.Text.Json;
 using CoppAddresd.Domain.Exceptions;
@@ -65,6 +66,11 @@ public sealed class ExceptionHandlingMiddleware(
             context.Response.Headers["Retry-After"] = "5";
             await WriteProblemAsync(context, StatusCodes.Status503ServiceUnavailable,
                 "CONTENT_TRANSLATION_UNAVAILABLE", "English content could not be prepared. Please try again.");
+        }
+        catch (AgentExecutionAuditUnavailableException)
+        {
+            await WriteProblemAsync(context, StatusCodes.Status503ServiceUnavailable,
+                "AGENT_EXECUTION_AUDIT_UNAVAILABLE", "La auditoría de ejecuciones no está disponible.");
         }
         catch (AiConsentException ex)
         {
