@@ -56,7 +56,7 @@ jobs:
           if echo "$CHANGED" | grep -q "tests/CoppAddresd.Community.UnitTests"; then
             SERVICES="$SERVICES community"
           fi
-          if echo "$CHANGED" | grep -q -E "src/CoppAddresd\.(Api|WhatsApp)|tests/CoppAddresd\.WhatsApp\.Tests"; then
+          if echo "$CHANGED" | grep -q -E "src/CoppAddresd\.(Api|WhatsApp)|tests/CoppAddresd\.WhatsApp\.Tests|tests/CoppAddresd\.IntegrationTests/PilotAnalyticsPostgresTests\.cs$"; then
             SERVICES="$SERVICES api"
           fi
           if echo "$CHANGED" | grep -q "src/Services/CoppAddresd.Community"; then
@@ -134,6 +134,17 @@ jobs:
           COP_TEST_DB_CONNECTION: ${{ matrix.project == 'tests/CoppAddresd.WhatsApp.Tests' && 'Host=127.0.0.1;Port=5432;Username=postgres;Database=postgres' || '' }}
         run: |
           dotnet test ${{ matrix.project }} -c Release --nologo
+
+      - name: Validar analítica piloto con PostgreSQL (sin RDS)
+        if: matrix.project == 'tests/CoppAddresd.UnitTests'
+        env:
+          COP_TEST_DB_CONNECTION: Host=127.0.0.1;Port=5432;Username=postgres;Database=postgres
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE app_user NOLOGIN'
+          dotnet test tests/CoppAddresd.IntegrationTests -c Release --nologo \
+            --filter 'FullyQualifiedName~PilotAnalyticsPostgresTests'
 
       - name: Validar scripts WhatsApp sin red
         if: matrix.project == 'tests/CoppAddresd.WhatsApp.Tests'
