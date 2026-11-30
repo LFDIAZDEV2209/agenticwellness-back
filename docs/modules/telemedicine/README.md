@@ -87,6 +87,13 @@ una petición autorizada devuelve `410` con
 validar el cuerpo o ejecutar un comando. La autenticación y los permisos no
 cambian.
 
+`GET /api/v1/telemedicine/capabilities` permite a la app y al ERP autenticados
+consultar la misma configuración sin reiniciar ni recompilar. Devuelve
+`{"appointmentIntakeEnabled":true}` o `false` en esa propiedad con
+`Cache-Control: no-store`. El valor indica la configuración de ingreso del
+entorno, no un permiso ni si el módulo está visible. No se han conectado los
+clientes a este contrato. Ver el [inventario y el plan de corte](../legacy-retirement/README.md).
+
 Configurar por entorno mediante un archivo de configuración recargable del
 servicio o la variable `Telemedicine__AppointmentIntakeEnabled`. En el primer
 caso, cambiar a `true` restaura la entrada sin reiniciar el servicio. Si la
@@ -100,8 +107,11 @@ datos. Cerrar el resto del módulo requiere coordinar las citas pendientes,
 los recordatorios, la visibilidad en el ERP y la política de retención.
 
 Prueba reproducible con Swagger UI, Gateway y Telemedicina reales en
-loopback, en Chromium y WebKit. Usa JWT sintéticos y una autoridad de sesión
-ERP de prueba. No crea citas ni requiere PostgreSQL.
+loopback, en Chromium y WebKit, con el mapa de rutas YARP del repositorio.
+Comprueba también la lectura autenticada del flag y que confirmar o cancelar
+una cita anterior conserva la validación normal de la petición. Usa JWT
+sintéticos y una autoridad de sesión ERP de prueba. No ejecuta esas operaciones
+sobre citas persistidas, no crea citas ni requiere PostgreSQL.
 
 ```sh
 dotnet build src/Services/CoppAddresd.Telemedicine

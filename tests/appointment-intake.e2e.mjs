@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -21,6 +21,7 @@ const tmp = await mkdtemp(join(tmpdir(), "copp-appointment-intake-"));
 const issuer = "copp-appointment-intake-e2e";
 const secret = randomBytes(48).toString("hex");
 const requestPath = "/api/v1/telemedicine/requests";
+const capabilitiesPath = "/api/v1/telemedicine/capabilities";
 const canonicalPath = "/api/v1/appointments";
 const aliasPath = "/api/v1/telemedicine/appointments";
 const requestId = randomUUID();
@@ -85,16 +86,16 @@ async function setIntake(enabled) {
   await rename(`${config}.next`, config);
 }
 
-async function submitInSwagger(page, serviceUrl, route) {
+async function submitInSwagger(page, serviceUrl, route, method = "POST") {
   await page.goto(`${serviceUrl}/swagger/index.html`);
-  const operation = page.locator(".opblock-post").filter({
+  const operation = page.locator(`.opblock-${method.toLowerCase()}`).filter({
     has: page.locator(`.opblock-summary-path[data-path="${route}"]`),
   });
   await operation.locator(".opblock-summary-control").click();
   await operation.getByRole("button", { name: "Try it out", exact: true }).click();
-  await operation.locator("textarea").fill("null");
+  if (method === "POST") await operation.locator("textarea").fill("null");
   const response = page.waitForResponse((reply) =>
-    reply.request().method() === "POST" && reply.url() === serviceUrl + route);
+    reply.request().method() === method && reply.url() === serviceUrl + route);
   await operation.getByRole("button", { name: "Execute", exact: true }).click();
   const reply = await response;
   await expect(operation.locator(".live-responses-table tbody .response-col_status")).toContainText(
@@ -108,6 +109,12 @@ try {
   await once(auth, "listening");
   const tele = await localUrl();
   const gateway = await localUrl();
+  const gatewayExample = join(repo, "src", "Services", "CoppAddresd.Gateway", "appsettings.Example.json");
+  const { ReverseProxy } = JSON.parse(await readFile(gatewayExample, "utf8"));
+  for (const [name, cluster] of Object.entries(ReverseProxy.Clusters)) {
+    cluster.Destinations = { local: { Address: name === "telemedicine" ? tele + "/" : "http://127.0.0.1:1/" } };
+  }
+  await writeFile(join(tmp, "appsettings.json"), JSON.stringify({ ReverseProxy }));
   await setIntake(undefined);
   await start("CoppAddresd.Telemedicine", tele, {
     ConnectionStrings__DefaultConnection: "Host=127.0.0.1;Port=1;Database=unused;Username=unused",
@@ -115,16 +122,7 @@ try {
     Cache__Provider: "none",
     AuthService__BaseUrl: `http://127.0.0.1:${auth.address().port}`,
   });
-  await start("CoppAddresd.Gateway", gateway, {
-    ReverseProxy__Clusters__telemedicine__Destinations__local__Address: `${tele}/`,
-    ReverseProxy__Routes__telemedAlias__ClusterId: "telemedicine",
-    ReverseProxy__Routes__telemedAlias__Match__Path: `${aliasPath}/{**rest}`,
-    ReverseProxy__Routes__telemedAlias__Transforms__0__PathPattern: `${canonicalPath}/{**rest}`,
-    ReverseProxy__Routes__telemed__ClusterId: "telemedicine",
-    ReverseProxy__Routes__telemed__Match__Path: "/api/v1/telemedicine/{**rest}",
-    ReverseProxy__Routes__appointments__ClusterId: "telemedicine",
-    ReverseProxy__Routes__appointments__Match__Path: `${canonicalPath}/{**rest}`,
-  });
+  await start("CoppAddresd.Gateway", gateway, {});
 
   const engines = process.env.COP_E2E_BROWSER === "webkit" ? [webkit] :
     process.env.COP_E2E_BROWSER === "chromium" ? [chromium] : [chromium, webkit];
@@ -141,6 +139,28 @@ try {
         headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
         data: "null",
       });
+      const capability = async (enabled) => {
+        const response = await submitInSwagger(page, tele, capabilitiesPath, "GET");
+        assert.equal(response.status(), 200);
+        assert.match(response.headers()["cache-control"] ?? "", /no-store/);
+        assert.deepEqual(await response.json(), { appointmentIntakeEnabled: enabled });
+        for (const access of [appToken, erpToken]) {
+          const proxied = await page.request.get(gateway + capabilitiesPath, {
+            headers: { Authorization: `Bearer ${access}` },
+          });
+          assert.equal(proxied.status(), 200);
+          assert.match(proxied.headers()["cache-control"] ?? "", /no-store/);
+          assert.deepEqual(await proxied.json(), { appointmentIntakeEnabled: enabled });
+        }
+      };
+      const capabilityRoute = await page.request.get(gateway + capabilitiesPath, {
+        headers: { Authorization: `Bearer ${appToken}` },
+      });
+      assert.equal(capabilityRoute.status(), 200, "Clients can read the live intake capability");
+      assert.equal((await page.request.get(gateway + capabilitiesPath, {
+        headers: { Authorization: "Bearer invalid" },
+      })).status(), 401, "Reading the flag does not bypass authentication");
+      await capability(true);
       assert.equal((await submitInSwagger(page, tele, requestPath)).status(), 400,
         "Missing switch preserves request body validation");
 
@@ -151,6 +171,7 @@ try {
         message: "Disabled intake returns 410 instead of reaching body validation",
       }).toBe(410);
 
+      await capability(false);
       const retired = await submitInSwagger(page, tele, requestPath);
       assert.equal(retired.status(), 410);
       const body = await retired.json();
@@ -165,9 +186,9 @@ try {
       assert.equal((await post(requestPath, "invalid")).status(), 401,
         "Authentication remains in place when intake is paused");
       assert.equal((await post(`${requestPath}/${requestId}/confirm`, erpToken)).status(), 400,
-        "An existing request can still reach its confirmation handler");
+        "Confirming a previous request still reaches normal body validation");
       assert.equal((await post(`${aliasPath}/${requestId}/cancel`, erpToken)).status(), 400,
-        "An existing appointment can still reach its cancellation handler");
+        "Cancelling a previous appointment still reaches normal body validation");
       assert.equal((await page.request.get(`${tele}/health`)).status(), 200);
 
       await setIntake(true);
@@ -176,7 +197,8 @@ try {
         message: "Re-enabling restores normal scheduling without a restart",
       }).toBe(400);
       assert.equal((await submitInSwagger(page, tele, requestPath)).status(), 400);
-      console.log(`${engine.name()}: default, pause, existing operations, and live rollback passed`);
+      await capability(true);
+      console.log(`${engine.name()}: runtime capability, pause, existing operations, and live rollback passed`);
     } finally {
       await browser.close();
     }
