@@ -38,6 +38,11 @@ namespace CoppAddresd.Infrastructure.Migrations
                 schema: "analytics",
                 table: "pilot_events",
                 column: "occurred_at");
+
+            migrationBuilder.Sql("""
+                GRANT USAGE ON SCHEMA analytics TO app_user;
+                GRANT SELECT, INSERT ON analytics.pilot_events TO app_user;
+                """);
         }
 
         /// <inheritdoc />
