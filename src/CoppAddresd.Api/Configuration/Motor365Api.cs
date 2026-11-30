@@ -41,6 +41,8 @@ public static class Motor365Api
         services.AddOptions<Motor365ContentReviewOptions>().BindConfiguration("Motor365ContentReview");
         services.AddScoped<IMotor365ContentStore, Motor365ContentStore>();
         services.AddScoped<Motor365ContentPublication>();
+        services.AddScoped<IMotorCatalogStore, MotorCatalogStore>();
+        services.AddScoped<MotorCatalogEditor>();
         services.AddScoped<MotorPeople>();
         services.AddScoped<MotorAiAdjustments>();
         services.AddScoped<IMotorAiDecisionStore, MotorAiDecisionStore>();
