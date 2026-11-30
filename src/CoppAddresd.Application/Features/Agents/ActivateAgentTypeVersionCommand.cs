@@ -13,6 +13,7 @@ public record ActivateAgentTypeVersionCommand(Guid VersionId) : IRequest<AgentTy
 public sealed class ActivateAgentTypeVersionCommandHandler(
     IAgentCatalogRepository repository,
     IAgentRuntimeSyncService runtimeSync,
+    AgentPromptPublicationGate publicationGate,
     ILogger<ActivateAgentTypeVersionCommandHandler> logger)
     : IRequestHandler<ActivateAgentTypeVersionCommand, AgentTypeVersionDto>
 {
@@ -20,6 +21,8 @@ public sealed class ActivateAgentTypeVersionCommandHandler(
     {
         var version = await repository.GetVersionAsync(request.VersionId, ct)
             ?? throw new InvalidOperationException($"La versión {request.VersionId} no existe.");
+
+        await publicationGate.EnsureAllowedAsync(version, "activate_version", ct);
 
         if (version.IsActive)
             return AgentTypeVersionDto.FromEntity(version);

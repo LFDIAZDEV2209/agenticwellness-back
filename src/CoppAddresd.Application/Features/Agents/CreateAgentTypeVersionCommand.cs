@@ -19,6 +19,7 @@ public record CreateAgentTypeVersionCommand(
 public sealed class CreateAgentTypeVersionCommandHandler(
     IAgentCatalogRepository repository,
     IAgentRuntimeSyncService runtimeSync,
+    AgentPromptPublicationGate publicationGate,
     ILogger<CreateAgentTypeVersionCommandHandler> logger)
     : IRequestHandler<CreateAgentTypeVersionCommand, AgentTypeVersionDto>
 {
@@ -45,6 +46,7 @@ public sealed class CreateAgentTypeVersionCommandHandler(
         // transacción — el orden importa por la FK agent_types.active_version_id.
         if (isFirst)
         {
+            await publicationGate.EnsureAllowedAsync(version, "create_first_version", ct);
             await repository.AddFirstVersionAndActivateAsync(agentType, version, ct);
         }
         else

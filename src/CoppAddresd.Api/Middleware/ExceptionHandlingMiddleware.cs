@@ -1,4 +1,5 @@
 using CoppAddresd.Api.Security;
+using CoppAddresd.Application.Features.Agents;
 using CoppAddresd.Application.Features.Agents.Vita;
 using System.Text.Json;
 using CoppAddresd.Domain.Exceptions;
@@ -135,6 +136,16 @@ public sealed class ExceptionHandlingMiddleware(
             await WriteProblemAsync(context, StatusCodes.Status422UnprocessableEntity, "Unprocessable Entity", ex.Message,
                 extensions: new() { ["gaps"] = ex.Gaps });
         }
+        catch (AgentPromptPolicyException ex)
+        {
+            await WriteProblemAsync(context, StatusCodes.Status422UnprocessableEntity, "Unprocessable Entity", ex.Message,
+                extensions: new()
+                {
+                    ["code"] = AgentPromptPolicyException.Code,
+                    ["topics"] = ex.Violations.Select(violation => violation.Code).Distinct(StringComparer.Ordinal).ToArray(),
+                    ["rules"] = ex.Violations,
+                });
+        }
         catch (UnprocessableEntityException ex)
         {
             logger.LogWarning(ex, "Payload semánticamente inválido en {Method} {Path}",
@@ -225,6 +236,6 @@ public sealed class ExceptionHandlingMiddleware(
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/problem+json; charset=utf-8";
         await context.Response.WriteAsync(
-            JsonSerializer.Serialize(problem, JsonOptions));
+            JsonSerializer.Serialize(problem, JsonOptions), context.RequestAborted);
     }
 }

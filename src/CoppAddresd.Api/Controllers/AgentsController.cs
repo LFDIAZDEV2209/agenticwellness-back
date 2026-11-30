@@ -111,6 +111,7 @@ public class AgentsController(IMediator mediator) : ControllerBase
     }
 
     [HttpPost("{id:guid}/versions")]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<AgentTypeVersionDto>> CreateVersion(
         Guid id,
         [FromBody] AgentTypeVersionRequest request,
@@ -123,6 +124,7 @@ public class AgentsController(IMediator mediator) : ControllerBase
     }
 
     [HttpPost("versions/{versionId:guid}/activate")]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<AgentTypeVersionDto>> ActivateVersion(
         Guid versionId,
         CancellationToken ct)

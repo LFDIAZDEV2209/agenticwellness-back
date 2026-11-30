@@ -16,4 +16,5 @@ public enum AuditAction
     /// <summary>Desestimación clínica de una propuesta de asignación, sin activar el programa.</summary>
     ProgramAssignmentDismissed = 5,
     LegalAcceptanceHistoryExport = 6,
+    AgentPromptPolicyRejected = 7,
 }

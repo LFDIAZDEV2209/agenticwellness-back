@@ -19,6 +19,7 @@ public record UpdateAgentTypeCommand(
 
 public sealed class UpdateAgentTypeCommandHandler(
     IAgentCatalogRepository repository,
+    AgentPromptPublicationGate publicationGate,
     ILogger<UpdateAgentTypeCommandHandler> logger) : IRequestHandler<UpdateAgentTypeCommand, AgentTypeDto>
 {
     public async Task<AgentTypeDto> Handle(UpdateAgentTypeCommand request, CancellationToken ct)
@@ -45,6 +46,9 @@ public sealed class UpdateAgentTypeCommandHandler(
         {
             if (!Enum.TryParse<AgentStatus>(request.Status.Trim(), ignoreCase: true, out var status))
                 throw new InvalidOperationException($"Estado de agente inválido: '{request.Status}'.");
+
+            if (status == AgentStatus.Activo && entity.Status != status && entity.ActiveVersion is { } version)
+                await publicationGate.EnsureAllowedAsync(version, "reactivate_agent", ct);
 
             entity.Status = status;
         }
