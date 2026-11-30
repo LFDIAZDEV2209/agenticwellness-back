@@ -30,6 +30,8 @@ La consulta agrupa por seudónimo dentro de la ventana UTC, desde las 00:00 del 
 
 Cada usuario cuenta una vez por indicador. Las tasas son fracciones entre 0 y 1, redondeadas a cuatro decimales, con `null` si el denominador es cero. La métrica de activación describe los inicios vinculados a una sesión y recibidos por la API. La adherencia inicial mide haber completado al menos un protocolo en la ventana.
 
+La definición de la activación del registro completo queda pendiente de Producto. Los abandonos antes de obtener una sesión quedan fuera del denominador, por lo que la tasa puede acercarse al 100 % si la sesión suele coincidir con completar el registro. Hasta que se resuelva, el valor representa solo la conversión de los inicios vinculados a una sesión.
+
 ## Decisión de preagregación
 
 Program Progress usa el patrón CQRS para series diarias y métricas de cohortes. Para el piloto, el resumen es de bajo tráfico, restringido a administradores, a cuatro tipos de evento y a 30 días. Una sola consulta indexable devuelve los cuatro conteos. Lee directamente las filas confirmadas, incluidas las entregas offline tardías con fecha dentro de la ventana.
