@@ -152,9 +152,10 @@ public sealed partial class MotorCatalogEditor(IMotorCatalogStore items, IMotor3
                 return MotorContentBundles.Apply(kind, current, JsonSerializer.SerializeToElement(new { foods }, JsonSerializerOptions.Web));
 
             var catalog = current.Deserialize<WellnessFoodCatalog>(JsonSerializerOptions.Web)!;
+            var options = catalog.Alternatives.GetValueOrDefault(source) ?? [];
             var alternatives = new Dictionary<string, string[]>
             {
-                [source] = [.. (catalog.Alternatives.GetValueOrDefault(source) ?? []).Where(id => id != code), code],
+                [source] = options.Contains(code, StringComparer.Ordinal) ? options : [.. options, code],
             };
             return MotorContentBundles.Apply(kind, current, JsonSerializer.SerializeToElement(new { foods, alternatives }, JsonSerializerOptions.Web));
         }

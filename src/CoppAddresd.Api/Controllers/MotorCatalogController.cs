@@ -11,7 +11,7 @@ namespace CoppAddresd.Api.Controllers;
 [Authorize(Policy = Motor365Api.ReadParameterHistory)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/v1/erp/motor365/catalogs/{kind}/items")]
-public sealed class MotorCatalogController(MotorCatalogEditor editor) : ControllerBase
+public sealed class MotorCatalogController(MotorCatalogEditor editor, MotorCatalogDrafts drafts) : ControllerBase
 {
     private static readonly JsonSerializerOptions InputJson = new(JsonSerializerOptions.Web)
     {
@@ -54,18 +54,24 @@ public sealed class MotorCatalogController(MotorCatalogEditor editor) : Controll
     public Task<ActionResult<MotorCatalogImpact>> Preview(string kind, string code, [FromBody] JsonElement input, CancellationToken ct) =>
         Run<MotorCatalogImpact>(async () => Ok(await editor.PreviewAsync(kind, code, Read<MotorCatalogContent>(input), ct)));
 
+    [HttpPost("{code}/drafts"), RequestSizeLimit(4096)]
+    [EndpointSummary("Prepara la versión de una ficha para aprobación y publicación clínica.")]
+    public Task<ActionResult<MotorDraftView>> Stage(string kind, string code, MotorCatalogStage input, CancellationToken ct) =>
+        Run<MotorDraftView>(async () => Ok(await drafts.StageAsync(kind, code, input, ct)));
+
     private static T Read<T>(JsonElement input) => input.Deserialize<T>(InputJson) ?? throw new JsonException();
 
     private async Task<ActionResult<T>> Run<T>(Func<Task<ActionResult<T>>> execute)
     {
         try { return await execute(); }
         catch (JsonException) { return BadRequest(new { error = "invalid_parameters" }); }
-        catch (MotorException ex) when (ex.Code is "catalog_not_found" or "invalid_parameters" or
+        catch (MotorException ex) when (ex.Code is "catalog_not_found" or "draft_not_found" or "forbidden" or "invalid_parameters" or
             "catalog_duplicate" or "catalog_referenced" or "version_conflict" or "service_unavailable")
         {
             return ex.Code switch
             {
-                "catalog_not_found" => NotFound(),
+                "catalog_not_found" or "draft_not_found" => NotFound(),
+                "forbidden" => Forbid(),
                 "invalid_parameters" => BadRequest(new { error = ex.Code }),
                 "catalog_duplicate" or "catalog_referenced" or "version_conflict" => Conflict(new { error = ex.Code }),
                 "service_unavailable" => StatusCode(503),

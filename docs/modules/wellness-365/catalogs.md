@@ -21,6 +21,7 @@ el rol `clinical_admin`, igual que la creación de borradores clínicos del moto
 | `PUT /{code}` | Recibe `{ expectedVersion, content }`. Aumenta la versión cuando cambia el contenido. |
 | `DELETE /{code}?expectedVersion=N` | Elimina una ficha disponible para borrado y devuelve 204. |
 | `POST /{code}/preview` | Evalúa el contenido propuesto sin escribir. |
+| `POST /{code}/drafts` | Prepara la ficha para revisión clínica. Recibe `{ expectedVersion, expectedContentVersion, reason }`. |
 
 El código es estable y distingue la ficha dentro de cada catálogo. Usa de 1 a
 60 caracteres ASCII en minúsculas, dígitos, guion o guion bajo, y comienza con
@@ -71,7 +72,24 @@ las entradas de auditoría.
 
 ## Activación
 
-La fase A entrega la edición, la validación y la vista previa. El cálculo
-activo conserva su fuente actual. La fase B debe probar con PostgreSQL que
-una generación a partir de la semilla tiene los mismos bytes que v5.2 y
-reutilizar la selección y la revisión clínica de los paquetes de contenido.
+Con `Motor365ContentReview:Enabled` y la matriz clínica configurados, un
+`clinical_admin` prepara un borrador desde la ficha y su versión. La primera
+revisión compone su base con filas sembradas en PostgreSQL. Si una ficha de
+referencia falta o tiene una edición pendiente, recupera sus valores v5.2
+por código. Las revisiones siguientes parten del último paquete publicado y
+la API comprueba tanto la versión de la ficha como la del paquete. La
+aprobación de otro usuario habilitado y la publicación siguen las rutas
+existentes en `/api/v1/erp/motor365/parameters/drafts/{id}`.
+
+El motor consulta los paquetes publicados en PostgreSQL. Las fichas nuevas
+quedan elegibles como alternativas de alimento o sustituciones de una ranura
+de ejercicio después de la publicación, sin despliegue adicional. El propio
+motor sigue calculando minutos y conserva sus reglas de elegibilidad. Patrón,
+duración editorial, contraindicaciones y enlace de medio quedan en la ficha
+editorial. La protección clínica de vigencia y revocación sigue aplicando a
+los paquetes publicados.
+
+La prueba de paridad en PostgreSQL compara cada entrada de semilla y 365 días
+para cada uno de los tres objetivos, con trayectorias, menús y opciones
+serializados a UTF-8. También verifica el respaldo por código cuando falta
+una fila o se editó el borrador editorial.

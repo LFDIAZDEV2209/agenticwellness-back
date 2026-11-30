@@ -43,6 +43,8 @@ public static class Motor365Api
         services.AddScoped<Motor365ContentPublication>();
         services.AddScoped<IMotorCatalogStore, MotorCatalogStore>();
         services.AddScoped<MotorCatalogEditor>();
+        services.AddScoped<MotorCatalogReference>();
+        services.AddScoped<MotorCatalogDrafts>();
         services.AddScoped<MotorPeople>();
         services.AddScoped<MotorAiAdjustments>();
         services.AddScoped<IMotorAiDecisionStore, MotorAiDecisionStore>();
