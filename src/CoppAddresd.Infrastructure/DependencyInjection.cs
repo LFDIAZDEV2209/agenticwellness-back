@@ -1,4 +1,5 @@
 using CoppAddresd.Application.Features.Analytics;
+using CoppAddresd.Application.Features.Agents;
 using CoppAddresd.Application.Features.Measurements.Wellness;
 using CoppAddresd.Application.Features.WellnessAssessments;
 using CoppAddresd.Application.Features.Wellness365;
@@ -111,6 +112,8 @@ public static class DependencyInjection
 
         services.AddScoped<IMediaItemRepository, MediaItemRepository>();
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+        services.AddScoped<IAgentPromptRejectionAudit, AgentPromptRejectionAudit>();
+        services.AddScoped<AgentPromptPublicationGate>();
         services.AddScoped<CoppAddresd.Application.Features.Media.IMediaRetirementStore, MediaRetirementStore>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
         services.AddScoped<IPatientRepository, PatientRepository>();

@@ -43,6 +43,7 @@ public interface IAgentCatalogRepository
 
     Task UpdateVersionAsync(AgentTypeVersion version, CancellationToken ct = default);
     Task<AgentTypeVersion?> GetActiveVersionAsync(Guid agentTypeId, CancellationToken ct = default);
+    Task<IReadOnlyList<AgentTypeVersion>> ListPublishedVersionsAsync(Guid? afterVersionId, int limit, CancellationToken ct);
 
     // --- Knowledge bases ---
     Task<KnowledgeBase?> GetKnowledgeBaseAsync(Guid id, CancellationToken ct = default);

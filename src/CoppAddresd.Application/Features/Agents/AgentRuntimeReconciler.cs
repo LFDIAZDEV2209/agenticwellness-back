@@ -34,6 +34,14 @@ internal static class AgentRuntimeReconciler
             return false;
         }
 
+        if (AgentPromptPolicy.Evaluate(version.Config, ct, out _).Count > 0)
+        {
+            logger.LogWarning(
+                "Re-sincronización bloqueada por política para el agente {AgentTypeId}, versión {VersionId}",
+                agent.Id, version.Id);
+            return false;
+        }
+
         try
         {
             await runtimeSync.SyncAgentConfigAsync(new AgentRuntimeConfigPayload(
@@ -51,7 +59,7 @@ internal static class AgentRuntimeReconciler
                 agentTypeId, version.VersionNumber);
             return true;
         }
-        catch (Exception exc)
+        catch (Exception exc) when (exc is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(exc, "Fallo el re-sync del runtime para {AgentTypeId}", agentTypeId);
             return false;

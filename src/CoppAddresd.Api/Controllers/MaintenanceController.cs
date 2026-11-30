@@ -1,5 +1,6 @@
 using CoppAddresd.Api.Authorization;
 using CoppAddresd.Api.Constants;
+using CoppAddresd.Application.Features.Agents;
 using CoppAddresd.Application.Features.Maintenance;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -16,6 +17,16 @@ namespace CoppAddresd.Api.Controllers;
 [Authorize]
 public class MaintenanceController(IMediator mediator) : ControllerBase
 {
+    /// <summary>Evalúa y marca en auditoría las versiones publicadas que incumplen la política.</summary>
+    [HttpPost("sweep-published-agent-prompts")]
+    [RequirePermission(PermissionCodes.SystemAdminSettings)]
+    public async Task<ActionResult<SweepPublishedAgentPromptsResult>> SweepPublishedAgentPrompts(
+        [FromQuery] Guid? afterVersionId,
+        CancellationToken ct)
+    {
+        return Ok(await mediator.Send(new SweepPublishedAgentPromptsCommand(afterVersionId), ct));
+    }
+
     /// <summary>
     /// Backfill de scopes de profesional: recorre todos los profesionales con
     /// usuario y asegura que tengan el rol "Professional" con scope de clínica

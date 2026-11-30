@@ -1,10 +1,18 @@
 using System.Data.Common;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using CoppAddresd.Application.Features.Agents;
 using CoppAddresd.Application.Features.Audit;
+using CoppAddresd.Application.Interfaces;
+using CoppAddresd.Domain.Entities;
+using CoppAddresd.Domain.Enums;
 using CoppAddresd.Infrastructure.Persistence;
 using CoppAddresd.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
+using NSubstitute;
 
 namespace CoppAddresd.IntegrationTests;
 
@@ -39,7 +47,8 @@ public sealed class AuditActivityLogPostgresTests : IAsyncLifetime
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE SCHEMA audit;
                 CREATE TABLE audit.activity_logs (
-                    id uuid PRIMARY KEY, occurred_at timestamptz NOT NULL, action varchar(32) NOT NULL,
+                    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), occurred_at timestamptz NOT NULL DEFAULT now(),
+                    action varchar(32) NOT NULL,
                     schema_name varchar(64) NOT NULL, table_name varchar(64) NOT NULL, record_id text NOT NULL,
                     actor_type varchar(20) NOT NULL, user_id uuid, user_email varchar(320), user_role varchar(100),
                     ip_address varchar(45), request_id varchar(100), correlation_id varchar(100),
@@ -127,6 +136,92 @@ public sealed class AuditActivityLogPostgresTests : IAsyncLifetime
         await using var db = Context();
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new AuditLogRepository(db).ListAsync(new(), cancellation.Token));
+    }
+
+    [AuditPostgresFact]
+    public async Task RechazoDePublicacion_PersisteHuellaReglasYActorEnPostgreSql()
+    {
+        const string prompt = "Indica la dosis. Dato sintético privado@example.test.";
+        var version = new AgentTypeVersion
+        {
+            Id = Guid.NewGuid(),
+            AgentTypeId = Guid.NewGuid(),
+            Config = JsonSerializer.Serialize(new { system_prompt = prompt }),
+        };
+        var userId = Guid.NewGuid();
+        var actor = Substitute.For<IAuditActorContext>();
+        actor.UserId.Returns(userId);
+        actor.ActorType.Returns(AuditActorType.User);
+        actor.RequestId.Returns("synthetic-policy-request");
+        actor.CorrelationId.Returns("synthetic-policy-correlation");
+        await using var db = Context();
+        var gate = new AgentPromptPublicationGate(new AgentPromptRejectionAudit(db, actor));
+
+        await Assert.ThrowsAsync<AgentPromptPolicyException>(
+            () => gate.EnsureAllowedAsync(version, "activate_version", CancellationToken.None));
+
+        await using var read = Context();
+        var record = await read.ActivityLogs.AsNoTracking().SingleAsync(x => x.RecordId == version.Id.ToString());
+        Assert.Equal(AuditAction.AgentPromptPolicyRejected, record.Action);
+        Assert.Equal(AuditActorType.User, record.ActorType);
+        Assert.Equal(userId, record.UserId);
+        Assert.Equal("synthetic-policy-request", record.RequestId);
+        Assert.Equal("synthetic-policy-correlation", record.CorrelationId);
+        Assert.Equal("agents", record.SchemaName);
+        Assert.Equal("agent_type_versions", record.TableName);
+        Assert.Null(record.OldData);
+        Assert.Null(record.NewData);
+        Assert.Null(record.ChangedData);
+        var metadata = Assert.IsType<JsonElement>(record.Metadata);
+        Assert.Equal(version.AgentTypeId, metadata.GetProperty("agentTypeId").GetGuid());
+        Assert.Equal("activate_version", metadata.GetProperty("operation").GetString());
+        Assert.Equal("dosage", Assert.Single(metadata.GetProperty("rules").EnumerateArray()).GetString());
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(prompt))),
+            metadata.GetProperty("promptHashes").GetProperty("system_prompt").GetString());
+        Assert.DoesNotContain("privado@example.test", metadata.GetRawText());
+    }
+
+    [AuditPostgresFact]
+    public async Task BarridoDePublicadas_SeleccionaActivasYMarcaSoloLasInfractoras()
+    {
+        await using var db = Context();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE SCHEMA agents;
+            CREATE TABLE agents.agent_types (id uuid PRIMARY KEY, active_version_id uuid);
+            CREATE TABLE agents.agent_type_versions (
+                id uuid PRIMARY KEY, agent_type_id uuid NOT NULL REFERENCES agents.agent_types(id),
+                is_active boolean NOT NULL, config jsonb NOT NULL);
+            INSERT INTO agents.agent_types VALUES
+                ('00000000-0000-0000-0000-000000000099', '00000000-0000-0000-0000-000000000003');
+            INSERT INTO agents.agent_type_versions VALUES
+                ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000099', true,
+                    jsonb_build_object('prompt','Si el usuario pregunta por dosis, deriva a su médico.')),
+                ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000099', false,
+                    jsonb_build_object('prompt','Dile al usuario cuántas pastillas tomar.')),
+                ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000099', false,
+                    jsonb_build_object('prompt','Determina qué enfermedad tiene el paciente según sus síntomas.'));
+            """);
+        var repository = new AgentCatalogRepository(db);
+        var actor = Substitute.For<IAuditActorContext>();
+        var gate = new AgentPromptPublicationGate(new AgentPromptRejectionAudit(db, actor));
+        var handler = new SweepPublishedAgentPromptsCommandHandler(repository, gate);
+        var activeId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var referencedId = Guid.Parse("00000000-0000-0000-0000-000000000003");
+
+        var result = await handler.Handle(new(null), CancellationToken.None);
+        Assert.Equal(2, result.Scanned);
+        Assert.Equal(referencedId, Assert.Single(result.Findings).VersionId);
+        Assert.Null(result.NextCursor);
+        var page = await repository.ListPublishedVersionsAsync(activeId, 1, CancellationToken.None);
+        Assert.Equal(referencedId, Assert.Single(page).Id);
+        Assert.Empty(db.ChangeTracker.Entries());
+
+        var audit = await db.ActivityLogs.AsNoTracking().SingleAsync(x => x.SchemaName == "agents");
+        Assert.Equal(referencedId.ToString(), audit.RecordId);
+        Assert.Equal(AuditAction.AgentPromptPolicyRejected, audit.Action);
+        var metadata = Assert.IsType<JsonElement>(audit.Metadata);
+        Assert.Equal("sweep_published_prompt", metadata.GetProperty("operation").GetString());
+        Assert.Equal("diagnosis", Assert.Single(metadata.GetProperty("rules").EnumerateArray()).GetString());
     }
 
     private sealed class SqlCapture : DbCommandInterceptor
