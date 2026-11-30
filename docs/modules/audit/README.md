@@ -58,3 +58,12 @@ la traducción real del filtro de acción tanto para `INSERT` del trigger como
 para `Insert` histórico. `dotnet build CoppAddresd.slnx` terminó sin errores;
 el último build incremental no emitió advertencias. El PostgreSQL de pruebas
 se detuvo y no se modificaron servicios ni datos del stack compartido.
+
+## Bitácora append-only
+
+El rol de aplicación `app_user` tiene lectura e inserción en `audit.activity_logs`.
+La prueba de integración aplica la migración inicial en PostgreSQL local y verifica
+que ese rol recibe `42501` al intentar actualizar, eliminar o truncar la bitácora.
+La verificación depende de que el rol de ejecución no sea dueño ni tenga permisos
+adicionales sobre la tabla. El procedimiento y la evidencia están en
+[Auditoría KAN-169](../../security/AUDITORIA-2026-11-30.md).
