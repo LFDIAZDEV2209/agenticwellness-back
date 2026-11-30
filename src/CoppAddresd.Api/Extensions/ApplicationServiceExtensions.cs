@@ -443,6 +443,7 @@ public static class ApplicationServiceExtensions
             .AddAuthorizationBuilder()
             .AddPolicy(NutritionPolicies.Staff, NutritionPolicies.Configure)
             .AddPolicy(Motor365PlanController.PatientWritePolicy, p => p.RequireAuthenticatedUser().RequireClaim("aud", "app"))
+            .AddPolicy(MyWellnessVitalsController.PatientPolicy, p => p.RequireAuthenticatedUser().AddRequirements(new AudienceRequirement("app")))
             .AddPolicy(
                 SosPolicies.AppPatient,
                 policy =>
