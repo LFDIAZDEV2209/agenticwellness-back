@@ -490,7 +490,7 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
                 PersonId = person.PatientId, Day = item.Day, Date = person.StartDate.AddDays(item.Day - 1),
                 Scheduled = item.Mode == WellnessMode.Break, SafetyExercise = item.Paused, PlanVersion = person.PlanVersion
             }).ToArray();
-        await store.SavePauseDaysAsync(person.PatientId, pauseDays, ct);
+        await store.SavePauseDaysAsync(person.PatientId, pauseDays, parameters, now, ct);
         return calculation.Result.Events.Count(e => e.Day == day && e.Kind == "ajuste");
     }
 

@@ -24,6 +24,38 @@ elegibilidad clínica corresponde al motor. Las FK de historial restringen
 borrados físicos con registros dependientes. El rollback elimina exclusivamente
 los objetos del módulo y sus datos.
 
+## Bitácora del Motor 365 en el ERP (KAN-151)
+
+La ruta de Perfil 360 permite filtrar por fecha de registro UTC y tipo. Una
+sesión ERP con acceso a esa persona y permiso `Program.Profile360View` puede
+consultar la bitácora. Exportar requiere además `Program.Export` y deja un
+registro de auditoría. No hay acceso desde sesiones de la app.
+
+Las transiciones `pausa_ej` y `reanudar_ej` reflejan solo cambios de la
+decisión efectiva de seguridad de ejercicio entre días consecutivos
+persistidos. Se escriben junto con el cierre, con el día nominal, fecha UTC
+de registro y versiones exactas de plan, motor y parámetros. No muestran
+síntomas ni cambian el cálculo. No se crean a partir de proyecciones, de un
+hueco sin decisión previa ni de la pausa de una inscripción legada.
+El descanso programado sigue siendo un cambio de fase. El fin de la pausa de
+seguridad no implica que haya una sesión programada o que deba realizarse.
+
+Una corrección conserva los eventos anteriores para auditoría y la vista
+muestra solo los que corresponden a la decisión efectiva vigente. No se
+reconstruye el historial anterior a esta migración. El rollback de la
+restricción de tipos se rechaza si ya existen las transiciones, para conservar
+la evidencia. Primero desplegar la migración con la API y después el ERP.
+
+Quedan dos flujos de KAN-151 fuera de esta entrega. Para registrar sesiones sin
+duplicarlas, comprobar primero que app y ERP usan el mismo identificador de
+sesión, que una repetición no sobrescribe el cierre del paciente y que la
+duración registrada no se reemplaza con la duración prescrita. El cierre Motor
+365 actual guarda un indicador diario de ejercicio completado, no el detalle
+de una sesión; la instantánea de rutina del protocolo anterior no acredita
+una correspondencia entre ambos registros. Para notas de seguimiento, validar
+lectura y escritura con el rol y el alcance de persona acordados, incluido
+acceso denegado desde la app y entre pacientes no asignados.
+
 ## Historial de parámetros en el ERP (KAN-148)
 
 En Configuración, una sesión ERP con el rol `clinical_admin` puede consultar y

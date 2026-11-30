@@ -50,6 +50,13 @@ jobs:
           # KAN-129 ya compiló el mismo host en Release.
           COP_KAN124_NO_BUILD=1 npm run test:kan124
           COP_KAN133_NO_BUILD=1 npm run test:kan133
+      - name: Verificar bitácora del Motor 365 con PostgreSQL
+        env:
+          COP_TEST_DB_CONNECTION: >-
+            Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Username=motor_qa;Password=motor_qa;Database=postgres
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U motor_qa -d postgres -c 'CREATE ROLE app_user NOLOGIN'
+          dotnet test tests/CoppAddresd.IntegrationTests -c Release --nologo --filter 'FullyQualifiedName~Motor365TimelineHttp|FullyQualifiedName~Motor365ClosuresRecordOnlyEffectiveExercisePauses'
       - name: Mostrar cambios de referencia en el resumen
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.checkout.outcome == 'success' }}
         env:

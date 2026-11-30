@@ -35,6 +35,7 @@ public static class Motor365Api
     {
         services.AddScoped<IMotor365Actor, MotorHttpActor>();
         services.AddScoped<IMotor365Store, Motor365Store>();
+        services.AddScoped<IMotorTimelineStore, MotorTimelineStore>();
         services.AddScoped<IMotorParameterVersionStore, MotorParameterVersionStore>();
         services.AddScoped<MotorParameterHistory>();
         services.AddOptions<Motor365ContentReviewOptions>().BindConfiguration("Motor365ContentReview");

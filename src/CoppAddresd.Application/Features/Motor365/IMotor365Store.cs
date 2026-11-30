@@ -31,7 +31,8 @@ public interface IMotor365Store
     Task SaveSnapshotAsync(Motor365PlanSnapshot snapshot, CancellationToken ct);
     Task<IReadOnlyList<Motor365EngineEvent>> ReadWeeklyEventsAsync(Guid personId, int planVersion, int paramsVersion, CancellationToken ct);
     void AddEvents(IEnumerable<Motor365EngineEvent> events);
-    Task SavePauseDaysAsync(Guid personId, IReadOnlyList<Motor365PauseDay> days, CancellationToken ct);
+    Task SavePauseDaysAsync(Guid personId, IReadOnlyList<Motor365PauseDay> days,
+        Motor365EngineParams parameters, DateTimeOffset occurredAt, CancellationToken ct);
     void AddAudit(Motor365AuditLog entry);
 }
 

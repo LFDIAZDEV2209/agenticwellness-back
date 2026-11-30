@@ -250,7 +250,7 @@ internal sealed class Motor365EngineEventConfiguration : IEntityTypeConfiguratio
         {
             table.HasCheckConstraint("ck_motor365_engine_event_day", "day BETWEEN 1 AND 365");
             table.HasCheckConstraint("ck_motor365_engine_event_version", "plan_version > 0");
-            table.HasCheckConstraint("ck_motor365_engine_event_kind", "kind IN ('meta', 'modo', 'sin', 'ajuste')");
+            table.HasCheckConstraint("ck_motor365_engine_event_kind", "kind IN ('meta', 'modo', 'sin', 'ajuste', 'pausa_ej', 'reanudar_ej')");
         });
 
         builder.HasKey(x => x.Id);

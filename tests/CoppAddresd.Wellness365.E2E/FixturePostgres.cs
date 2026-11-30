@@ -62,6 +62,10 @@ sealed class FixturePostgres
             await db.Database.ExecuteSqlRawAsync(db.GetService<IMigrator>().GenerateScript(ids[ai - 1], ids[ai]), ct);
             var publication = ids.Single(id => id.EndsWith("_AddMotor365ContentBundles", StringComparison.Ordinal));
             await db.Database.ExecuteSqlRawAsync(db.GetService<IMigrator>().GenerateScript(ids[ai], publication), ct);
+            // Las transiciones de la bitácora requieren su restricción actualizada.
+            // Aplicar solo esta migración, sin incorporar esquemas de otros módulos.
+            var pauseEvents = Array.FindIndex(ids, id => id.EndsWith("_AddMotor365ExercisePauseEvents", StringComparison.Ordinal));
+            await db.Database.ExecuteSqlRawAsync(db.GetService<IMigrator>().GenerateScript(ids[pauseEvents - 1], ids[pauseEvents]), ct);
             var org = new Guid("14900000-0000-4000-8000-000000000001");
             var profession = new Guid("14900000-0000-4000-8000-000000000002");
             var eligibleState = new Guid("14900000-0000-4000-8000-000000000003");
