@@ -996,6 +996,7 @@ public sealed class OtpServiceTests
                 RefreshTokenExpirationDays = 7,
             }));
 
+            services.AddSingleton(Options.Create(new AuthSettings()));
             services.AddScoped<OtpService>();
             services.AddScoped<PasswordRecoveryService>();
 

@@ -1,13 +1,17 @@
+using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoppAddresd.Auth.Security;
 
-internal sealed record ErpRoleRestrictions(bool RequiresMfa, bool ReadOnly)
+internal sealed record ErpRoleRestrictions(bool IsAdministrative, bool ReadOnly)
 {
     internal const string MfaClaim = "erp_mfa";
 
     private static readonly string[] AdminRoles = ["Admin", "clinical_admin", "OrganizationAdmin", "ClinicAdmin"];
+
+    public bool RequiresMfa(AuthSettings settings) =>
+        IsAdministrative && settings.Mfa.EnforceAdministrative;
 
     public static async Task<ErpRoleRestrictions> ResolveAsync(
         AuthDbContext db, Guid userId, IEnumerable<string> globalRoles, CancellationToken ct)

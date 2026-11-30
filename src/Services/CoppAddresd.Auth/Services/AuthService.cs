@@ -25,6 +25,7 @@ public class AuthService : IAuthService
     private readonly JwtSettings _jwtSettings;
     private readonly AccountDeletionSettings _accountDeletionSettings;
     private readonly ILogger<AuthService> _logger;
+    private readonly IOptions<AuthSettings> _authSettings;
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
@@ -36,7 +37,8 @@ public class AuthService : IAuthService
         AuthDbContext dbContext,
         IOptions<JwtSettings> jwtSettings,
         IOptions<AccountDeletionSettings> accountDeletionSettings,
-        ILogger<AuthService> logger
+        ILogger<AuthService> logger,
+        IOptions<AuthSettings> authSettings
     )
     {
         _userManager = userManager;
@@ -49,6 +51,7 @@ public class AuthService : IAuthService
         _jwtSettings = jwtSettings.Value;
         _accountDeletionSettings = accountDeletionSettings.Value;
         _logger = logger;
+        _authSettings = authSettings;
     }
 
     /// <summary>
@@ -188,7 +191,8 @@ public class AuthService : IAuthService
             var restrictions = await Security.ErpRoleRestrictions.ResolveAsync(_dbContext, user.Id, roles, ct);
             if (restrictions.ReadOnly && !roles.Contains("Auditor"))
                 roles.Add("Auditor");
-            if (restrictions.RequiresMfa)
+            if (restrictions.RequiresMfa(_authSettings.Value)
+                || (restrictions.IsAdministrative && request.AuthenticatorCode is not null))
             {
                 if (!await VerifyAuthenticatorAsync(user, request.AuthenticatorCode))
                     return null;
@@ -337,7 +341,7 @@ public class AuthService : IAuthService
         if (storedToken.Application.Code == "erp")
         {
             var restrictions = await Security.ErpRoleRestrictions.ResolveAsync(_dbContext, storedToken.UserId, roles, ct);
-            if (restrictions.RequiresMfa)
+            if (restrictions.RequiresMfa(_authSettings.Value))
                 return null;
             if (restrictions.ReadOnly && !roles.Contains("Auditor"))
                 roles.Add("Auditor");

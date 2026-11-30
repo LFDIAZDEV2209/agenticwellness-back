@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
+using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,15 +12,18 @@ public class SecurityStampValidator : ISecurityStampValidator
     private readonly UserManager<Entities.ApplicationUser> _userManager;
     private readonly ILogger<SecurityStampValidator> _logger;
     private readonly AuthDbContext _db;
+    private readonly IOptions<AuthSettings> _authSettings;
 
     public SecurityStampValidator(
         UserManager<Entities.ApplicationUser> userManager,
         ILogger<SecurityStampValidator> logger,
-        AuthDbContext db)
+        AuthDbContext db,
+        IOptions<AuthSettings> authSettings)
     {
         _userManager = userManager;
         _logger = logger;
         _db = db;
+        _authSettings = authSettings;
     }
 
     public async Task<bool> ValidateAsync(ClaimsPrincipal principal, CancellationToken ct = default)
@@ -65,7 +69,7 @@ public class SecurityStampValidator : ISecurityStampValidator
 
         var roles = await _userManager.GetRolesAsync(user);
         var restrictions = await ErpRoleRestrictions.ResolveAsync(_db, userId, roles, ct);
-        return (!restrictions.RequiresMfa || principal.HasClaim(ErpRoleRestrictions.MfaClaim, "true"))
+        return (!restrictions.RequiresMfa(_authSettings.Value) || principal.HasClaim(ErpRoleRestrictions.MfaClaim, "true"))
             && restrictions.ReadOnly == principal.IsInRole("Auditor");
     }
 }

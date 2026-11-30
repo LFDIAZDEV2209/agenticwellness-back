@@ -8,6 +8,7 @@ public class AuthSettings
     public string AdminPassword { get; set; } = string.Empty;
     public string AdminFirstName { get; set; } = "Admin";
     public string AdminLastName { get; set; } = "System";
+    public AdministrativeMfaSettings Mfa { get; set; } = new();
 
     /// <summary>
     /// Clave compartida para endpoints internos (ERP → Auth). Se envía en el
@@ -15,4 +16,9 @@ public class AuthSettings
     /// la introspección de autorización. Nunca commitear un valor real.
     /// </summary>
     public string InternalApiKey { get; set; } = string.Empty;
+}
+
+public sealed class AdministrativeMfaSettings
+{
+    public bool EnforceAdministrative { get; set; }
 }
