@@ -30,7 +30,8 @@ public sealed class PaidActivationDemoController(
             return NotFound();
 
         var email = request.Email.Trim();
-        if (request.PaymentId == Guid.Empty || request.CheckoutKey == Guid.Empty || request.Trial && request.CheckoutKey is null
+        if (request.PaymentId == Guid.Empty || request.CheckoutKey == Guid.Empty
+            || (request.Trial || settings.RequiresCheckoutKey) && request.CheckoutKey is null
             || !MailAddress.TryCreate(email, out var parsed)
             || parsed.Address != email
             || request.Plan is not ("monthly" or "annual")
@@ -38,6 +39,8 @@ public sealed class PaidActivationDemoController(
         {
             return BadRequest(new { code = "invalid_simulated_payment" });
         }
+        if (!settings.AllowsRecipient(email))
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "demo_recipient_not_enabled" });
 
         return Accepted(await activations.ConfirmAsync(
             request.PaymentId, email, request.Plan, request.Language, request.Trial, request.CheckoutKey, ct));
@@ -75,17 +78,18 @@ public sealed class PaidActivationDemoController(
     {
         if (settings.WebOrigin is null)
             return NotFound();
-        if (request.PaymentId == Guid.Empty)
+        if (request.PaymentId == Guid.Empty || request.CheckoutKey == Guid.Empty
+            || settings.RequiresCheckoutKey && request.CheckoutKey is null)
             return BadRequest();
 
-        await activations.ResendAsync(request.PaymentId, ct);
+        await activations.ResendAsync(request.PaymentId, request.CheckoutKey, ct);
         return Accepted();
     }
 
     [HttpPost("prepare")]
-    public async Task<IActionResult> Prepare(PrepareWelcomeLink request, CancellationToken ct)
+    public async Task<IActionResult> Prepare(PaidActivationWelcomeLink request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null)
+        if (settings.WebOrigin is null || settings.StagingLinkOrigin is not null)
             return NotFound();
         if (!IsWebRequest())
             return Forbid();
@@ -107,7 +111,7 @@ public sealed class PaidActivationDemoController(
     [HttpGet("setup")]
     public async Task<IActionResult> Setup(CancellationToken ct)
     {
-        if (settings.WebOrigin is null || ReadSetup() is not { } proof)
+        if (settings.WebOrigin is null || settings.StagingLinkOrigin is not null || ReadSetup() is not { } proof)
             return NotFound();
         var view = await signup.GetAsync(proof, ct);
         if (view?.Status == "setup_required" && view.Documents?.Count != 2)
@@ -118,7 +122,7 @@ public sealed class PaidActivationDemoController(
     [HttpPost("redeem")]
     public async Task<IActionResult> Redeem(RedeemWelcomeLink request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null)
+        if (settings.WebOrigin is null || settings.StagingLinkOrigin is not null)
             return NotFound();
 
         var proof = request.Token is null ? ReadSetup() : null;
@@ -137,7 +141,7 @@ public sealed class PaidActivationDemoController(
     [HttpPost("complete")]
     public async Task<IActionResult> Complete(CompleteSetup request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null || ReadSetup() is not { } proof)
+        if (settings.WebOrigin is null || settings.StagingLinkOrigin is not null || ReadSetup() is not { } proof)
             return NotFound();
         if (!IsWebRequest())
             return Forbid();
@@ -175,9 +179,8 @@ public sealed class PaidActivationDemoController(
     public sealed record MembershipEvent(Guid PaymentId, Guid EventId, Guid CheckoutKey,
         int ExpectedRevision, [Required, MaxLength(8)] string Kind);
 
-    public sealed record ActivationReceipt(Guid PaymentId);
+    public sealed record ActivationReceipt(Guid PaymentId, Guid? CheckoutKey = null);
 
-    public sealed record PrepareWelcomeLink(Guid PaymentId, [Required, MaxLength(2048)] string Token);
     public sealed record RedeemWelcomeLink(Guid PaymentId, [MaxLength(2048)] string? Token);
     public sealed record CompleteSetup(
         [Required, MaxLength(100)] string FirstName,
@@ -187,3 +190,5 @@ public sealed class PaidActivationDemoController(
         [Required, MaxLength(128)] string Password,
         [Required, MaxLength(2)] Guid[] VersionIds);
 }
+
+public sealed record PaidActivationWelcomeLink(Guid PaymentId, [Required, MaxLength(2048)] string Token);

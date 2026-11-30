@@ -20,40 +20,49 @@ public sealed class PaidActivationLinks(
         .CreateProtector("CoppAddresd.Auth.PaidActivationDemo.v1").ToTimeLimitedDataProtector();
     private readonly ITimeLimitedDataProtector _setup = protection
         .CreateProtector("CoppAddresd.Auth.PaidActivationSetupDemo.v1").ToTimeLimitedDataProtector();
+    private readonly ITimeLimitedDataProtector _appSetup = protection
+        .CreateProtector("CoppAddresd.Auth.PaidActivationAppSetupDemo.v1").ToTimeLimitedDataProtector();
 
     public string Issue(PaidActivation activation)
     {
-        var path = activation.Language == "en" ? "/activate-membership" : "/activar-membresia";
+        var path = PaidActivationDemoSettings.WelcomePath(activation.Language == "en");
         var token = _tokens.Protect(Payload(activation), settings.LinkLifetime);
         return new Uri(settings.WebOrigin!, path)
             + $"#paymentId={activation.PaymentId:D}&token={Uri.EscapeDataString(token)}&lang={activation.Language}";
     }
 
-    public bool IsValid(PaidActivation activation, string token)
+    public DateTimeOffset? ValidUntil(PaidActivation activation, string token)
     {
-        if (token.Length > 2048)
-            return false;
+        if (token.Length is 0 or > 2048)
+            return null;
 
         try
         {
-            return _tokens.Unprotect(token) == Payload(activation);
+            return _tokens.Unprotect(token, out var expiresAt) == Payload(activation) ? expiresAt : null;
         }
         catch (Exception error) when (error is CryptographicException or FormatException)
         {
-            return false;
+            return null;
         }
     }
 
     public string IssueSetup(PaidSetupProof proof) =>
         _setup.Protect(JsonSerializer.Serialize(proof), proof.ExpiresAt);
 
-    public PaidSetupProof? ReadSetup(string? cookie)
+    public PaidSetupProof? ReadSetup(string? cookie) => ReadProof(cookie, _setup);
+
+    public string IssueAppSetup(PaidSetupProof proof) =>
+        _appSetup.Protect(JsonSerializer.Serialize(proof), proof.ExpiresAt);
+
+    public PaidSetupProof? ReadAppSetup(string? ticket) => ReadProof(ticket, _appSetup);
+
+    private static PaidSetupProof? ReadProof(string? value, ITimeLimitedDataProtector protector)
     {
-        if (string.IsNullOrEmpty(cookie) || cookie.Length > 2048)
+        if (string.IsNullOrEmpty(value) || value.Length > 2048)
             return null;
         try
         {
-            return JsonSerializer.Deserialize<PaidSetupProof>(_setup.Unprotect(cookie));
+            return JsonSerializer.Deserialize<PaidSetupProof>(protector.Unprotect(value));
         }
         catch (Exception error) when (error is CryptographicException or FormatException or JsonException)
         {
@@ -93,7 +102,8 @@ public sealed class PaidActivationService(
     AuthDbContext db,
     UserManager<ApplicationUser> users,
     IPatientAccessGuard patientAccess,
-    PaidActivationLinks links)
+    PaidActivationLinks links,
+    PaidActivationDemoSettings settings)
 {
     public async Task<PaidActivationReceipt> ConfirmAsync(
         Guid paymentId, string email, string plan, string language, bool trial, Guid? checkoutKey, CancellationToken ct)
@@ -124,18 +134,43 @@ public sealed class PaidActivationService(
         return row is null ? null : PaidMembershipDemoService.Receipt(row, DateTime.UtcNow);
     }
 
-    public async Task<PaidSetupProof?> PrepareAsync(Guid paymentId, string token, CancellationToken ct)
+    public Task<PaidSetupProof?> PrepareAsync(Guid paymentId, string token, CancellationToken ct) =>
+        PrepareCoreAsync(paymentId, token, inheritLinkExpiration: false, ct);
+
+    public Task<PaidSetupProof?> PrepareAppAsync(Guid paymentId, string token, CancellationToken ct) =>
+        PrepareCoreAsync(paymentId, token, inheritLinkExpiration: true, ct);
+
+    private async Task<PaidSetupProof?> PrepareCoreAsync(
+        Guid paymentId, string token, bool inheritLinkExpiration, CancellationToken ct)
     {
+        var now = DateTimeOffset.UtcNow;
         var activation = await db.PaidActivations.AsNoTracking()
             .SingleOrDefaultAsync(row => row.PaymentId == paymentId, ct);
-        return activation is null || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow)
-            || activation.RedeemedAt is not null || !links.IsValid(activation, token)
-            ? null
-            : new(paymentId, Guid.NewGuid(), activation.EmailRevision, DateTimeOffset.UtcNow.AddMinutes(30));
+        if (activation is null || !PaidMembershipDemoService.IsActive(activation, now.UtcDateTime)
+            || !settings.AllowsRecipient(activation.Email) || activation.RedeemedAt is not null
+            || links.ValidUntil(activation, token) is not { } linkExpiresAt)
+            return null;
+
+        var setupExpiresAt = now.AddMinutes(30);
+        if (inheritLinkExpiration && linkExpiresAt < setupExpiresAt)
+            setupExpiresAt = linkExpiresAt;
+        return new(paymentId, Guid.NewGuid(), activation.EmailRevision, setupExpiresAt);
     }
 
-    public async Task ResendAsync(Guid paymentId, CancellationToken ct)
+    public async Task ResendAsync(Guid paymentId, Guid? checkoutKey, CancellationToken ct)
     {
+        if (settings.RequiresCheckoutKey)
+        {
+            var purchase = await db.PaidActivations.AsNoTracking()
+                .Where(activation => activation.PaymentId == paymentId)
+                .Select(activation => new { activation.Email, activation.CheckoutKeyHash })
+                .SingleOrDefaultAsync(ct);
+            if (checkoutKey is not { } key || purchase?.CheckoutKeyHash is not { } hash
+                || !settings.AllowsRecipient(purchase.Email)
+                || !CryptographicOperations.FixedTimeEquals(hash, PaidMembershipDemoService.HashCheckoutKey(key)))
+                return;
+        }
+
         var now = DateTime.UtcNow;
         var eligibleSince = now.AddSeconds(-5);
         await db.PaidActivations
@@ -157,20 +192,34 @@ public sealed class PaidActivationService(
                 ct);
     }
 
-    public async Task<PaidActivationResult> RedeemAsync(
-        Guid paymentId, string? token, PaidSetupProof? proof, ClaimsPrincipal principal, CancellationToken ct)
+    public Task<bool> HasLinkedPaidJourneyAsync(Guid userId, CancellationToken ct) =>
+        db.PaidActivations.AnyAsync(row => row.LinkedUserId == userId
+            && row.RedeemedAt != null && row.MembershipPaid, ct);
+
+    public Task<PaidActivationResult> RedeemAsync(
+        Guid paymentId, string? token, PaidSetupProof? proof, ClaimsPrincipal principal, CancellationToken ct) =>
+        RedeemCoreAsync(paymentId, token, proof, principal, existingAccountOnly: false, ct);
+
+    public Task<PaidActivationResult> RedeemAppAsync(
+        PaidSetupProof proof, ClaimsPrincipal principal, CancellationToken ct) =>
+        RedeemCoreAsync(proof.PaymentId, token: null, proof, principal, existingAccountOnly: true, ct);
+
+    private async Task<PaidActivationResult> RedeemCoreAsync(
+        Guid paymentId, string? token, PaidSetupProof? proof, ClaimsPrincipal principal,
+        bool existingAccountOnly, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var activation = await db.PaidActivations
             .FromSqlInterpolated($"""SELECT * FROM auth."PaidActivations" WHERE "PaymentId" = {paymentId} FOR UPDATE""")
             .SingleOrDefaultAsync(ct);
-        if (activation is null || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow))
+        if (activation is null || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow)
+            || !settings.AllowsRecipient(activation.Email))
             return new(PaidActivationState.Invalid);
         var ownsSession = proof?.OwnsRedeemedSession(activation) == true;
-        if (ownsSession && activation.LinkedUserId is not null)
+        if (!existingAccountOnly && ownsSession && activation.LinkedUserId is not null)
             return new(PaidActivationState.Linked);
         if (!ownsSession && (activation.RedeemedAt is not null
-            || (proof is not null ? !proof.Matches(activation) : token is null || !links.IsValid(activation, token))))
+            || (proof is not null ? !proof.Matches(activation) : token is null || links.ValidUntil(activation, token) is null)))
             return new(PaidActivationState.Invalid);
 
         var normalizedEmail = users.NormalizeEmail(activation.Email);
@@ -188,6 +237,8 @@ public sealed class PaidActivationService(
             return new(PaidActivationState.Invalid);
 
         var account = accounts.SingleOrDefault();
+        if (account is null && existingAccountOnly)
+            return new(PaidActivationState.Invalid);
         if (account is null && ownsSession)
             return new(PaidActivationState.SetupRequired);
         if (account is not null)
@@ -211,14 +262,13 @@ public sealed class PaidActivationService(
                 return new(PaidActivationState.Invalid);
             }
 
+            if (existingAccountOnly && activation.LinkedUserId is { } linkedUserId)
+                return new(linkedUserId == actor ? PaidActivationState.Linked : PaidActivationState.Invalid);
+
             activation.LinkedUserId = actor;
         }
 
-        activation.RedeemedAt = DateTime.UtcNow;
-        activation.SetupSessionId = proof?.SessionId;
-        activation.SetupSessionExpiresAt = proof?.ExpiresAt.UtcDateTime;
-        activation.NextEmailAttemptAt = null;
-        activation.EmailLeaseUntil = null;
+        activation.RecordRedemption(DateTime.UtcNow, proof?.SessionId, proof?.ExpiresAt.UtcDateTime);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new(account is null ? PaidActivationState.SetupRequired : PaidActivationState.Linked);

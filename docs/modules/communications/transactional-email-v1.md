@@ -25,7 +25,9 @@ del contrato y escapa su valor en HTML.
 
 El consumidor proporciona todas las URLs de acción. Deben ser HTTPS y
 corresponder al entorno oficial. Si falta una URL, la composición falla.
-De forma exclusiva, `PAID-ACTIVATION-DEMO` exige una URL HTTP o HTTPS de loopback.
+`PAID-ACTIVATION-DEMO` solo acepta URLs HTTP o HTTPS de loopback.
+`PAID-ACTIVATION-APP-DEMO` solo acepta el origen HTTPS de Staging configurado
+en Auth y las rutas de bienvenida.
 Para correos de cuenta, el destinatario es el correo de acceso. Si se omite
 `correo_pago`, se usa el destinatario. El nombre, fecha, duración y resumen
 tienen textos alternativos si faltan. `vigencia_enlace` toma los 60 minutos
@@ -37,7 +39,7 @@ El nombre público por defecto es **Agentic Wellness IA**. Al construir el remit
 
 - `Email:Transactional:Name`, `LogoUrl`, `AccentColor` y `SupportWhatsApp` definen la marca. El logo usa `Email:WelcomeLogoUrl` como respaldo.
 - `Email:Transactional:Templates:{código}:{Es|En}` admite `Subject`, `Preheader`, `Title`, `Button` y `Callout`. Cada texto admite las variables de su propia plantilla.
-- SMTP registra código y estado. Omite asunto, cuerpo y enlaces. `PWD-01` también omite el destinatario.
+- SMTP registra código y estado. Omite asunto, cuerpo y enlaces. El restablecimiento y las dos plantillas de activación de prueba también omiten el destinatario.
 
 Ejemplo con valores ficticios para previsualizar el contrato:
 
@@ -86,7 +88,7 @@ Vite sin URL de checkout real. Configura Auth en `Development` con
 `PaidActivationDemo__Enabled=true`, `PaidActivationDemo__WebBaseUrl` con
 el origen de la web local y `Email__Provider=Smtp` con un host SMTP de
 loopback. Fuera de esa configuración, una solicitud válida de simulación
-recibe 404.
+recibe 404 en Development.
 
 Auth registra la confirmación y encarga la bienvenida en una sola escritura
 por `paymentId`. La cola usa PostgreSQL y reintenta el envío ante fallos SMTP.
@@ -104,6 +106,7 @@ simulado a una cuenta existente después de autenticarla con audiencia `app`.
 Para un correo nuevo, el alta de prueba guarda el usuario, su acceso a la app,
 perfil, contacto de emergencia y ambos recibos vigentes en la transacción
 que vincula el pago. El usuario entra a la app con la sesión Auth habitual.
+Esta ruta web heredada solo está disponible en Development.
 `PaidActivationDemo__AppBaseUrl` debe usar el mismo host local que la web.
 
 El script `scripts/qa/seed-paid-customer-journey.sql` publica los dos
@@ -113,6 +116,54 @@ con KAN-119 y el equipo de producto. El piloto local usa `PAID-ACTIVATION-DEMO`,
 la misma maqueta visual del catálogo con contenido ES/EN marcado como simulado,
 y el transporte SMTP existente. La bienvenida de altas
 ERP conserva su disparador y contenido por permisos.
+
+### Piloto aislado de Staging
+
+La confirmación sigue siendo simulada y nunca cobra. Staging entrega por SMTP
+el mensaje `PAID-ACTIVATION-APP-DEMO` únicamente a los destinatarios de prueba
+configurados. No habilites el piloto sobre datos de producción. Production
+mantiene deshabilitados el checkout y la activación de demostración.
+
+- Configura Auth y API con `ASPNETCORE_ENVIRONMENT=Staging` y una base de datos
+  aislada. Habilita `PaidActivationDemo__Enabled=true` en Auth y
+  `WellnessJourneyDemo__Enabled=true` en API cuando el piloto use el
+  cuestionario y la generación demo existentes.
+- En Auth, configura `PaidActivationDemo__WebBaseUrl` con el origen HTTPS
+  público de los enlaces, sin rutas ni puertos no estándar. Usa
+  `PaidActivationDemo__AllowedEmails__0`, `__1`, etc. para los correos exactos
+  de los participantes. Una dirección no autorizada no crea un pago ni
+  encola correo.
+- Usa `Email__Provider=Smtp`, `Email__SmtpHost`, `Email__SmtpPort`,
+  `Email__SmtpUseSsl=true` y un remitente verificado en `Email__From`.
+  Define las credenciales del relay en el gestor de secretos del entorno.
+  Monta `DataProtection__KeyRingPath` como directorio absoluto con permisos
+  restringidos, cifrado en reposo y compartido entre réplicas.
+- Publica los dos documentos de cuenta por idioma en la misma base y
+  configura el mismo mapa `AccountLegalConsents__Documents` en Auth y API si
+  no usas los códigos sintéticos de QA. Permite los orígenes efectivos de
+  la web y las WebViews de la app en la configuración CORS del entorno.
+
+En Staging, tanto la confirmación como el reenvío requieren la
+`checkoutKey` del comprobante. Auth guarda el hash. El reenvío devuelve el
+mismo 202 para claves incorrectas o pagos desconocidos. Cuando se reenvía,
+el correo anterior pierde vigencia. La cola tampoco entrega envíos
+pendientes a una dirección que ya no está autorizada.
+
+El correo usa `/activar-membresia` o `/activate-membership`. El identificador
+y la prueba viajan solo en el fragmento. La app llama a
+`/api/auth/paid-activation/demo/app/prepare` con el identificador y la prueba,
+sin cookie. La respuesta trae el correo verificado, el paso pendiente y un
+ticket de configuración distinto de la cookie web. Abrir o preparar
+el enlace no lo canjea. El ticket no sobrevive a la expiración o rotación del
+enlace original.
+
+Para cuentas nuevas, `/app/complete` guarda el perfil, dos aceptaciones
+versionadas y la vinculación junto con el canje del enlace. Para una cuenta
+existente, `/app/redeem` exige un token JWT vigente de esa cuenta con audiencia
+`app`. Ambas rutas aceptan el reintento de la misma operación con el ticket
+vigente, sin duplicar cuentas ni consentimientos. `GET /app/status` comprueba
+si la cuenta autenticada tiene un pago vinculado. La API de bienestar valida
+aparte la membresía activa, el perfil apto y los consentimientos vigentes.
 
 ## Previsualización y pruebas
 

@@ -88,3 +88,34 @@ Para probar el vencimiento, ejecuta el host E2E en `:5125` con
 `COP_E2E_EXPIRE_RESET_LINKS=true` y el mismo anillo de claves. Enruta solo la
 confirmación a ese host. Ejecuta la prueba con la misma variable para
 verificar que el enlace vencido se rechaza y la sesión previa sigue activa.
+
+## Activación de membresía desde la app (KAN-116)
+
+`paid-welcome.mjs` hace el pago simulado desde la página real de checkout,
+recupera el mensaje capturado por Mailpit y prueba el alta móvil y la
+vinculación con una cuenta existente contra Auth y PostgreSQL. No prueba
+la asociación del sistema operativo ni visita el dominio del enlace.
+
+Usa una base desechable con las migraciones de Auth y API y aplica
+`scripts/qa/seed-paid-customer-journey.sql` para publicar el contenido
+sintético. Levanta el checkout Vite con el proxy al Auth de la prueba
+y el flag `VITE_PAID_ACTIVATION_DEMO=true`. Usa
+[modo Development o Staging](../../docs/modules/communications/transactional-email-v1.md#bienvenida-de-membresía-simulada).
+En Staging configura Mailpit con STARTTLS y confianza local en su
+certificado, un directorio persistente de claves y ambos correos permitidos.
+
+```sh
+COP_E2E_APP_DIR=/ruta/a/antares-paciente \
+COP_E2E_PAID_WEB_URL=http://127.0.0.1:5174 \
+COP_E2E_PAID_INBOX_URL=http://127.0.0.1:8025 \
+COP_E2E_PAID_WELCOME_ORIGIN=https://paid-welcome.example.test \
+COP_E2E_PAID_BUYER=buyer-one@example.test \
+COP_E2E_PAID_OTHER_BUYER=buyer-two@example.test \
+node tests/CoppAddresd.Auth.E2EHost/paid-welcome.mjs
+```
+
+Los correos deben ser nuevos en la base antes de cada corrida y terminar
+en `@example.test`. En Development, usa el origen HTTP del checkout en
+`COP_E2E_PAID_WELCOME_ORIGIN`. En Staging también se verifica el rechazo
+de destinatarios no autorizados y la rotación del enlace al reenviar con
+la clave del comprobante.

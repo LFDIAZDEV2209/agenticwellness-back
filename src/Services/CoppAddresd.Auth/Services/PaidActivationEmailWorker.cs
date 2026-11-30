@@ -9,6 +9,7 @@ namespace CoppAddresd.Auth.Services;
 
 internal sealed class PaidActivationEmailWorker(
     IServiceScopeFactory scopes,
+    PaidActivationDemoSettings settings,
     IOptions<EmailSettings> emailSettings,
     ILogger<PaidActivationEmailWorker> logger) : BackgroundService
 {
@@ -66,15 +67,21 @@ internal sealed class PaidActivationEmailWorker(
         DateTime? nextAttempt = null;
         try
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(15));
-            var message = TransactionalEmailTemplate.Build(new(
-                TransactionalEmailTemplate.PaidActivationDemoCode,
-                job.Email,
-                job.Language,
-                new Dictionary<string, string?> { ["enlace_activacion"] = links.Issue(job) }
-            ), emailSettings.Value);
-            await sender.SendAsync(message, deadline.Token);
+            // Puede haber envíos pendientes cuando cambian los destinatarios del piloto.
+            if (settings.AllowsRecipient(job.Email))
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
+                var stagingOrigin = settings.StagingLinkOrigin;
+                var message = TransactionalEmailTemplate.Build(new(
+                    stagingOrigin is null ? TransactionalEmailTemplate.PaidActivationDemoCode
+                        : TransactionalEmailTemplate.PaidActivationAppDemoCode,
+                    job.Email,
+                    job.Language,
+                    new Dictionary<string, string?> { ["enlace_activacion"] = links.Issue(job) }
+                ), emailSettings.Value, stagingOrigin);
+                await sender.SendAsync(message, deadline.Token);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

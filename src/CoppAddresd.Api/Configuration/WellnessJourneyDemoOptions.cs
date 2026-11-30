@@ -4,7 +4,8 @@ public sealed record WellnessJourneyDemoOptions(bool Enabled, bool FailureOnFirs
 {
     public static WellnessJourneyDemoOptions From(IConfiguration configuration, IHostEnvironment environment)
     {
-        var enabled = environment.IsDevelopment() && configuration.GetValue<bool>("WellnessJourneyDemo:Enabled");
+        var enabled = (environment.IsDevelopment() || environment.IsStaging())
+            && configuration.GetValue<bool>("WellnessJourneyDemo:Enabled");
         return new(
             enabled,
             enabled && configuration.GetValue<bool>("WellnessJourneyDemo:FailureOnFirstAttempt"),

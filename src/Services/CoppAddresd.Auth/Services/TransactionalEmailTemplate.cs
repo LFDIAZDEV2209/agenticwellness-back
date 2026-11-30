@@ -20,9 +20,17 @@ public sealed record TransactionalEmailContent(
 public static partial class TransactionalEmailTemplate
 {
     internal const string PaidActivationDemoCode = "PAID-ACTIVATION-DEMO";
+    internal const string PaidActivationAppDemoCode = "PAID-ACTIVATION-APP-DEMO";
     private static readonly Lazy<Dictionary<string, Template>> Templates = new(LoadTemplates);
 
-    public static EmailMessage Build(TransactionalEmailContent content, EmailSettings settings)
+    internal static bool IsSensitive(string? code) =>
+        code is "PWD-01" or PaidActivationDemoCode or PaidActivationAppDemoCode;
+
+    public static EmailMessage Build(TransactionalEmailContent content, EmailSettings settings) =>
+        Build(content, settings, stagingActivationOrigin: null);
+
+    internal static EmailMessage Build(
+        TransactionalEmailContent content, EmailSettings settings, Uri? stagingActivationOrigin)
     {
         if (!Templates.Value.TryGetValue(content.Code, out var template))
             throw new ArgumentException("Código de plantilla transaccional desconocido.", nameof(content));
@@ -64,10 +72,16 @@ public static partial class TransactionalEmailTemplate
             version["dias_restantes"] = StockCount(values, "dias_restantes", english);
         }
 
-        var isDemo = content.Code == PaidActivationDemoCode;
-        var link = ActionUrl(values.GetValueOrDefault(template.Link), loopbackOnly: isDemo)
-            ?? throw new ArgumentException(isDemo
-                ? $"Falta una URL local de prueba válida para {template.Link}."
+        var destination = values.GetValueOrDefault(template.Link);
+        var link = (content.Code switch
+            {
+                PaidActivationDemoCode => ActionUrl(destination, loopbackOnly: true),
+                PaidActivationAppDemoCode => stagingActivationOrigin is { } origin
+                    ? StagingActivationUrl(destination, origin, english) : null,
+                _ => HttpsUrl(destination)
+            })
+            ?? throw new ArgumentException(content.Code is PaidActivationDemoCode or PaidActivationAppDemoCode
+                ? $"Falta una URL de prueba válida para {template.Link}."
                 : $"Falta una URL HTTPS válida para {template.Link}.", nameof(content));
         var logo = HttpsUrl(brand.LogoUrl ?? settings.WelcomeLogoUrl);
         var accent = HexColor().IsMatch(brand.AccentColor ?? "") ? brand.AccentColor! : "#075B50";
@@ -104,6 +118,13 @@ public static partial class TransactionalEmailTemplate
     }
 
     internal static string? HttpsUrl(string? value) => ActionUrl(value, loopbackOnly: false);
+
+    private static string? StagingActivationUrl(string? value, Uri origin, bool english) =>
+        HttpsUrl(value) is { } target && Uri.TryCreate(target, UriKind.Absolute, out var uri)
+            && Uri.Compare(uri, origin, UriComponents.SchemeAndServer, UriFormat.UriEscaped,
+                StringComparison.OrdinalIgnoreCase) == 0
+            && uri.AbsolutePath == PaidActivationDemoSettings.WelcomePath(english)
+            && uri.Query.Length == 0 && uri.Fragment.Length > 1 ? target : null;
 
     private static string? ActionUrl(string? value, bool loopbackOnly) =>
         value is { Length: > 0 and <= 8192 }
