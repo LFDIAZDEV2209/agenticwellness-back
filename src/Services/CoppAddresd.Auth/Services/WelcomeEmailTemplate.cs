@@ -27,7 +27,8 @@ public static class WelcomeEmailTemplate
     {
         var en = content.Language?.StartsWith("en", StringComparison.OrdinalIgnoreCase) == true;
         string T(string es, string english) => en ? english : es;
-        var subject = T("Bienvenido a Agentic Wellness IA", "Welcome to Agentic Wellness IA");
+        var brand = content.IsPatientOnboarding ? "Agentic Wellness IA" : "Copp Adresd";
+        var subject = T($"Bienvenido a {brand}", $"Welcome to {brand}");
         var name = string.IsNullOrWhiteSpace(content.FirstName)
             ? ""
             : ", " + content.FirstName.Trim();
@@ -52,7 +53,7 @@ public static class WelcomeEmailTemplate
             plain.AppendLine($"{T("Rol asignado", "Assigned role")}: {roles}");
         }
 
-        if (content.InvitationUrl is not null)
+        if (content.ErpAccess && content.InvitationUrl is not null)
         {
             var url =
                 ValidUrl(content.InvitationUrl)
@@ -131,7 +132,9 @@ public static class WelcomeEmailTemplate
                     "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\"><tr><td height=\"30\" style=\"height:30px;border-top:1px solid #dfe9e8\"></td></tr></table>"
                 );
             sections.Append(
-                Heading(T("Agentic Wellness IA, también en tu móvil", "Agentic Wellness IA on your phone"))
+                Heading(content.ErpAccess
+                    ? T("Agentic Wellness IA, también en tu móvil", "Agentic Wellness IA on your phone")
+                    : T("Tu app Agentic Wellness IA", "Your Agentic Wellness IA app"))
             );
             var instruction = T(
                 "En la app, ingresa tu número de identificación y confirma el código que recibirás en tu contacto registrado.",
@@ -140,14 +143,14 @@ public static class WelcomeEmailTemplate
             sections.Append(Paragraph(instruction));
             plain.AppendLine($"\nApp Agentic Wellness IA\n{instruction}");
             foreach (
-                var (platform, configured) in new[]
+                var (platform, configured, host) in new[]
                 {
-                    ("iOS", settings.IosDownloadUrl),
-                    ("Android", settings.AndroidDownloadUrl),
+                    ("iOS", settings.IosDownloadUrl, "apps.apple.com"),
+                    ("Android", settings.AndroidDownloadUrl, "play.google.com"),
                 }
             )
             {
-                var link = ValidUrl(configured);
+                var link = ValidStoreUrl(configured, host);
                 if (link is not null)
                 {
                     sections.Append(Button(link, T("Descargar para ", "Download for ") + platform));
@@ -192,7 +195,7 @@ public static class WelcomeEmailTemplate
             <tr><td bgcolor="#142855" style="padding:16px 24px;background:#142855">
             <table role="presentation" cellspacing="0" cellpadding="0"><tr>
             {{logoCell}}
-            <td class="brand-name" style="font-size:16px;font-weight:700;letter-spacing:1.2px;color:#ffffff;vertical-align:middle">Agentic Wellness IA</td>
+            <td class="brand-name" style="font-size:16px;font-weight:700;letter-spacing:1.2px;color:#ffffff;vertical-align:middle">{{E(brand)}}</td>
             </tr></table></td></tr>
             <tr><td class="hero-pad" align="center" bgcolor="#edf6f3" style="padding:42px 38px;background:#edf6f3;color:#142855">
             <h1 class="mail-heading" style="margin:0 0 14px;font-family:Arial,Helvetica,sans-serif;font-size:46px;line-height:1.12;font-weight:700;letter-spacing:-1.3px;color:#142855;overflow-wrap:anywhere;word-break:break-word">{{E(
@@ -210,7 +213,7 @@ public static class WelcomeEmailTemplate
                 unexpected
             )}}</p>
             </td></tr>
-            <tr><td style="padding:20px 24px;text-align:center;font-size:11px;letter-spacing:1px;color:#52677b">Agentic Wellness IA</td></tr>
+            <tr><td style="padding:20px 24px;text-align:center;font-size:11px;letter-spacing:1px;color:#52677b">{{E(brand)}}</td></tr>
             </table></td></tr></table></body></html>
             """;
         return new EmailMessage(
@@ -224,6 +227,15 @@ public static class WelcomeEmailTemplate
     public static string? ValidUrl(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && (uri.Scheme == "https" || uri.Scheme == "http" && uri.IsLoopback)
+        && string.IsNullOrEmpty(uri.UserInfo)
+            ? uri.AbsoluteUri
+            : null;
+
+    private static string? ValidStoreUrl(string? value, string host) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase)
+        && uri.IsDefaultPort
         && string.IsNullOrEmpty(uri.UserInfo)
             ? uri.AbsoluteUri
             : null;
