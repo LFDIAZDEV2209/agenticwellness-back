@@ -4,7 +4,7 @@ Tests de Salud, Nutrición, Rutinas, Telemedicina y device tokens FCM).
 
 REGLAS DE LA MISIÓN (ver CONTINUCION_CONECTARAPP.md §Base de datos local):
 - NO crea pacientes ni profesionales nuevos: enriquece los EXISTENTES,
-  especialmente los usuarios demo con password `Demo1234!`
+  especialmente los usuarios demo con password `COP_DEMO_PASSWORD`
   (misma lista que scripts/seed_unified_credentials.py).
 - Los seeds SQL se GENERAN (scripts/generate_*_seed.py), nunca archivos
   estáticos. El SQL resultante es idempotente y re-aplicable:
@@ -86,7 +86,7 @@ THUMB_KEY = "media/thumbnails/demo-copp.jpg"
 SOURCE_CM = "rich-seed"  # app.clinical_measurements.source
 SOURCE_INTAKE = "rich_seed"  # app.nutrition_intake_logs.source
 
-# Usuarios demo con password `Demo1234!` (seed_unified_credentials.py).
+# Usuarios demo con password `COP_DEMO_PASSWORD` (seed_unified_credentials.py).
 DEMO_EMAILS = [
     "luis.prueba@coppaddresd.com",
     "playwright.e2e@coppaddresd.com",
@@ -2545,7 +2545,7 @@ def main() -> None:
         "-- ============================================================================",
         "-- rich_dataset_seed.sql — GENERADO por scripts/generate_rich_dataset_seed.py",
         "-- NO EDITAR A MANO: regenerar con  python generate_rich_dataset_seed.py",
-        f"-- Alcance: pacientes con usuario demo (password Demo1234!) — scope={scope}",
+        f"-- Alcance: pacientes con usuario demo (password COP_DEMO_PASSWORD) — scope={scope}",
         "-- Idempotente / sin borrados / nunca toca app.program_weeks (semanas congeladas).",
         f"-- Marca de origen: created_by/source {SEED_USER}",
         "-- Solo desarrollo local. NUNCA contra producción.",

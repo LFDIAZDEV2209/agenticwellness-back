@@ -11,7 +11,7 @@ Uso (desde ai-service, donde hay venv/uv):
 Idempotente: los perfiles se buscan por document_number (no duplica) y el
 endpoint del Auth reutiliza el usuario existente en corridas siguientes.
 
-Credenciales resultantes (todas con password `Demo1234!`):
+Credenciales resultantes (todas con password `COP_DEMO_PASSWORD`):
     juan.perez@coppaddresd.com / maria.gomez@coppaddresd.com /
     carlos.rodriguez@coppaddresd.com / ana.martinez@coppaddresd.com /
     luis.fernandez@coppaddresd.com / laura.sanchez@coppaddresd.com
@@ -30,11 +30,11 @@ from urllib import request
 
 import psycopg
 
-DB_DSN = "host=localhost port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DB_DSN = os.environ.get("DB_DSN", "host=localhost port=5432 dbname=coppaddresd user=app_user")
 AUTH_SEED_URL = "http://localhost:5123/api/auth/internal/seed-patient-demo"
 
 # Password común para todos los pacientes demo (pruebas locales).
-DEMO_PASSWORD = "Demo1234!"
+DEMO_PASSWORD_ENV = "COP_DEMO_PASSWORD"
 
 # Usuario del Auth que marca el origen del seed (created_by exige FK a auth.Users).
 SEED_USER_EMAIL = "admin@coppaddresd.com"
@@ -219,7 +219,7 @@ def seed_auth_account(patient: dict, patient_id: uuid.UUID) -> None:
             "firstName": patient["first_name"],
             "lastName": patient["last_name"],
             "email": patient["email"],
-            "password": DEMO_PASSWORD,
+            "password": os.environ[DEMO_PASSWORD_ENV],
         }
     ).encode("utf-8")
 
@@ -253,7 +253,6 @@ def main() -> None:
             seed_auth_account(patient, patient_id)
 
     print()
-    print(f"Credenciales (password: {DEMO_PASSWORD}):")
     for patient in DEMO_PATIENTS:
         print(f"  {patient['email']}")
     print()

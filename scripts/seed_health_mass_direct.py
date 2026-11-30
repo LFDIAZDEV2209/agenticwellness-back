@@ -1,12 +1,13 @@
 """Seed masivo directo via psycopg (rápido, sin docker exec por fila)."""
 
+import os
 import random
 import uuid
 from datetime import datetime, timedelta
 
 import psycopg
 
-DSN = "host=localhost port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DSN = os.environ.get("DB_DSN", "host=localhost port=5432 dbname=coppaddresd user=app_user")
 RND = random.Random(42)
 
 

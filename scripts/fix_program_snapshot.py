@@ -1,10 +1,11 @@
+import os
 import json, uuid
 
 try:
     import psycopg
 except ImportError:
     raise SystemExit("psycopg missing")
-DSN = "postgresql://app_user:CoppAddresdDev!2026@localhost:5432/coppaddresd"
+DSN = os.environ.get("DB_DSN", "postgresql://app_user@localhost:5432/coppaddresd")
 with psycopg.connect(DSN) as conn:
     with conn.cursor() as cur:
         cur.execute(

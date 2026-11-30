@@ -1,6 +1,6 @@
 """Credenciales uniformes para TODOS los usuarios demo.
 
-Fija `Demo1234!` a pacientes (coppaddresd.com y mediquer.com) y profesionales,
+Fija `COP_DEMO_PASSWORD` a pacientes (coppaddresd.com y mediquer.com) y profesionales,
 vía el endpoint interno del Auth Service (POST /api/auth/internal/seed-demo-password),
 y asegura acceso a la aplicación correcta (app para pacientes, erp para
 profesionales) insertando auth."UserApplications" si falta.
@@ -11,7 +11,7 @@ Uso (desde coppAddresdBack/scripts):
 Idempotente: resetear la misma password es no-op; el INSERT de app usa
 ON CONFLICT DO NOTHING.
 
-Resultado: TODOS los usuarios de prueba entran con `Demo1234!`.
+Resultado: TODOS los usuarios de prueba entran con `COP_DEMO_PASSWORD`.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ except AttributeError:
     pass
 
 AUTH_SEED_URL = "http://localhost:5123/api/auth/internal/seed-demo-password"
-DEMO_PASSWORD = "Demo1234!"
+DEMO_PASSWORD_ENV = "COP_DEMO_PASSWORD"
 DB = "coppaddresd"
 
 # (email, app) — pacientes de la app móvil ANTARES
@@ -104,7 +104,7 @@ def auth_internal_key() -> str:
 
 
 def reset_password(email: str) -> bool:
-    payload = json.dumps({"email": email, "password": DEMO_PASSWORD}).encode("utf-8")
+    payload = json.dumps({"email": email, "password": os.environ[DEMO_PASSWORD_ENV]}).encode("utf-8")
     req = request.Request(
         AUTH_SEED_URL,
         data=payload,
@@ -166,7 +166,6 @@ def ensure_app_access(email: str, app_code: str) -> None:
 
 
 def main() -> None:
-    print("=== Reset de passwords (Demo1234!) ===")
     all_emails = list(dict.fromkeys(PATIENT_APP_EMAILS + PROFESSIONAL_ERP_EMAILS))
     for email in all_emails:
         reset_password(email)
@@ -193,7 +192,6 @@ def main() -> None:
         """
         )
     )
-    print("Listo: todos los usuarios demo usan password `Demo1234!`.")
 
 
 if __name__ == "__main__":

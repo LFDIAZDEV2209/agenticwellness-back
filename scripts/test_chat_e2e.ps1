@@ -15,13 +15,13 @@
 .EXAMPLE
     .\scripts\test_chat_e2e.ps1
 .EXAMPLE
-    .\scripts\test_chat_e2e.ps1 -DocumentNumber "55551234" -Password "Demo1234!"
+    .\scripts\test_chat_e2e.ps1 -DocumentNumber "55551234" -Password $env:COP_DEMO_PASSWORD
 #>
 [CmdletBinding()]
 param(
     [string]$GatewayBaseUrl = "http://localhost:5080",
     [string]$DocumentNumber = "55551234",
-    [string]$Password = "Demo1234!",
+    [string]$Password = $env:COP_TEST_AUTH_PASSWORD,
     [string]$Application = "app",
     [string]$ThreadId = "user_55551234_main",
     [int]$TimeoutSec = 30
@@ -92,6 +92,9 @@ function Invoke-E2E {
 }
 
 # --- a) Login en Gateway ---
+if ([string]::IsNullOrWhiteSpace($Password)) {
+    throw "Configura COP_TEST_AUTH_PASSWORD para la cuenta de prueba."
+}
 Write-Step "a) Login en Gateway"
 $loginBody = @{
     documentNumber = $DocumentNumber

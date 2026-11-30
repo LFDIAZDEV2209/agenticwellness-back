@@ -61,6 +61,8 @@ publish/
 appsettings.json
 appsettings.*.json
 secrets.json
+.env*
+!.env.example
 connectionstrings.config
 *.user.config
 

@@ -18,11 +18,12 @@ task_completions, daily_checkins) queda intacto porque vive por enrollment_id.
 Uso: uv run --with psycopg[binary] python ../coppAddresdBack/scripts/fix_program_template_83_days.py
 """
 
+import os
 from __future__ import annotations
 
 import psycopg
 
-DB_DSN = "host=localhost port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DB_DSN = os.environ.get("DB_DSN", "host=localhost port=5432 dbname=coppaddresd user=app_user")
 NEW_CODE = "program-coppaddresd-83-days"
 OLD_CODE = "default-83w"
 

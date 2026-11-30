@@ -29,6 +29,7 @@ Vista ERP esperada tras seed:
 - gestion: lista enrollments paginada, filtros por estado/paciente
 """
 
+import os
 import uuid
 import random
 from datetime import date, datetime, timedelta, timezone
@@ -40,7 +41,7 @@ except ImportError as e:
         "psycopg no instalado: uv run --with psycopg[binary] python ..."
     ) from e
 
-DSN = "postgresql://app_user:CoppAddresdDev!2026@localhost:5432/coppaddresd"
+DSN = os.environ.get("DB_DSN", "postgresql://app_user@localhost:5432/coppaddresd")
 RANDOM = random.Random(42)
 
 TEMPLATE_CODE = "default-83w"
@@ -87,7 +88,6 @@ def fetch_all(cur, sql, params=None):
 
 
 def main():
-    print("Conectando a", DSN.replace("CoppAddresdDev!2026", "***"))
     with psycopg.connect(DSN) as conn:
         conn.autocommit = False
         with conn.cursor() as cur:

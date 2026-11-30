@@ -10,7 +10,6 @@ import random
 import subprocess
 import sys
 
-CONN = "Host=localhost;Port=5432;Database=coppaddresd_vol_test;Username=app_user;Password=CoppAddresdDev!2026"
 
 PATIENTS = 50_000
 TESTS_PER_PATIENT = 9

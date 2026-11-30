@@ -50,7 +50,7 @@ application code; both services validate with `Jwt:ValidAudiences`.
 - Permission seeding: 15 total (Users/Roles/Permissions/Agents CRUD)
 
 Refresh cookie: `copp_refresh_token` (HttpOnly, SameSite=Lax, Path=/api/auth).
-Admin credentials: `admin@coppaddresd.com` / `Test@1234`.
+Admin credentials: `admin@coppaddresd.com` / `COP_TEST_AUTH_PASSWORD`.
 
 ## Chat/AI Endpoints
 

@@ -29,6 +29,7 @@ Ejecucion:
   uv run --with psycopg[binary] python coppAddresdBack/scripts/seed_nutrition_mass.py
 """
 
+import os
 import sys
 import uuid
 import random
@@ -42,7 +43,7 @@ except ImportError as e:
         "psycopg no instalado: uv run --with psycopg[binary] python ..."
     ) from e
 
-DSN = "postgresql://app_user:CoppAddresdDev!2026@localhost:5432/coppaddresd"
+DSN = os.environ.get("DB_DSN", "postgresql://app_user@localhost:5432/coppaddresd")
 RANDOM = random.Random(2026)
 
 TEMPLATE_CODE = "default-83w"

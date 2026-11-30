@@ -1,6 +1,6 @@
 """Credenciales de los profesionales demo (ERP).
 
-Fija la password `Demo1234!` a los usuarios de profesionales del seed
+Fija la password `COP_DEMO_PASSWORD` a los usuarios de profesionales del seed
 (seed_professionals_demo.py), que se crean SIN password (solo enlazados).
 No toca roles, scopes ni aplicaciones: solo la password, vía el endpoint
 interno del Auth Service (POST /api/auth/internal/seed-demo-password).
@@ -10,7 +10,7 @@ Uso (desde ai-service):
 
 Idempotente: fijar la misma password otra vez es un no-op.
 
-Login en el ERP (coppaddresd-front :3000): email + `Demo1234!`.
+Login en el ERP (coppaddresd-front :3000): email + `COP_DEMO_PASSWORD`.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ except AttributeError:
     pass
 
 AUTH_SEED_URL = "http://localhost:5123/api/auth/internal/seed-demo-password"
-DEMO_PASSWORD = "Demo1234!"
+DEMO_PASSWORD_ENV = "COP_DEMO_PASSWORD"
 
 # Profesionales del seed_professionals_demo.py (con acceso ERP).
 DEMO_PROFESSIONAL_EMAILS = [
@@ -65,7 +65,7 @@ def auth_internal_key() -> str:
 
 
 def reset_password(email: str) -> None:
-    payload = json.dumps({"email": email, "password": DEMO_PASSWORD}).encode("utf-8")
+    payload = json.dumps({"email": email, "password": os.environ[DEMO_PASSWORD_ENV]}).encode("utf-8")
     req = request.Request(
         AUTH_SEED_URL,
         data=payload,
@@ -84,7 +84,6 @@ def reset_password(email: str) -> None:
 
 
 def main() -> None:
-    print(f"Credenciales de profesionales demo (password: {DEMO_PASSWORD}):")
     for email in DEMO_PROFESSIONAL_EMAILS:
         reset_password(email)
     print()

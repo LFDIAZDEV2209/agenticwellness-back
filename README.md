@@ -217,7 +217,7 @@ Los paquetes de **EF Core + PostgreSQL**, **Identity** y **JWT** ya están insta
 ```json
 {
   "ConnectionStrings": {
-    "DefaultConnection": "Host=localhost;Port=5432;Database=coppaddresd;Username=coppai;Password=coppai"
+    "DefaultConnection": ""
   },
   "Jwt": {
     "Issuer": "CoppAddresd",

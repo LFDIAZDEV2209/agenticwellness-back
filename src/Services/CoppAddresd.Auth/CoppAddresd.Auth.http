@@ -9,7 +9,7 @@ Content-Type: application/json
 
 {
   "email": "admin@coppaddresd.com",
-  "password": "Test@1234"
+  "password": "{{authTestPassword}}"
 }
 
 > {% 
@@ -23,7 +23,7 @@ Content-Type: application/json
 
 {
   "documentNumber": "32534534",
-  "password": "Test@1234",
+  "password": "{{authNewUserPassword}}",
   "application": "app",
   "rememberMe": true
 }
@@ -84,7 +84,7 @@ Content-Type: application/json
 
 {
   "email": "test@example.com",
-  "password": "Test@1234",
+  "password": "{{authNewUserPassword}}",
   "firstName": "Test",
   "lastName": "User"
 }
@@ -107,6 +107,6 @@ Content-Type: application/json
 Authorization: Bearer {{access_token}}
 
 {
-  "currentPassword": "Test@1234",
-  "newPassword": "NewPass@1234"
+  "currentPassword": "{{authTestPassword}}",
+  "newPassword": "{{authReplacementPassword}}"
 }

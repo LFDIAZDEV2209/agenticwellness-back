@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 
 import psycopg
 
-DB_DSN_DEFAULT = "host=localhost port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DB_DSN_DEFAULT = "host=localhost port=5432 dbname=coppaddresd user=app_user"
 DB_DSN = DB_DSN_DEFAULT
 
 SEED_MARK = "seed-professionals-demo"

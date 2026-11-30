@@ -1,13 +1,14 @@
 """Completa health_scores, transformation_scores y vital_signs para los 32 pacientes.
 Usa psycopg con batch (una conexión, sin docker exec por fila). Idempotente."""
 
+import os
 import random
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 
-DSN = "host=127.0.0.1 port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DSN = os.environ.get("DB_DSN", "host=127.0.0.1 port=5432 dbname=coppaddresd user=app_user")
 RANDOM = random.Random(7)
 NOW = datetime.now(timezone.utc)
 

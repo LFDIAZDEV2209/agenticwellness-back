@@ -23,6 +23,7 @@ Reglas respetadas:
   Completed con clinical_data; las citas de hoy InProgress llevan sala/sesión Active.
 """
 
+import os
 from __future__ import annotations
 
 import random
@@ -31,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 
-DB_DSN = "host=localhost port=5432 dbname=coppaddresd user=app_user password=CoppAddresdDev!2026"
+DB_DSN = os.environ.get("DB_DSN", "host=localhost port=5432 dbname=coppaddresd user=app_user")
 
 # Marca de origen: todo lo que crea el seed usa este created_by para poder
 # borrarlo y recrearlo de forma idempotente sin tocar datos ajenos.
