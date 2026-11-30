@@ -1,3 +1,4 @@
+using CoppAddresd.Application.Features.Measurements.Wellness;
 using CoppAddresd.Application.Features.Wellness365;
 using CoppAddresd.Application.Common;
 using CoppAddresd.Application.Features.HealthTests.Notifications;
@@ -259,6 +260,7 @@ public static class DependencyInjection
         // Contexto clínico y reglas de seguridad para la generación de planes
         // con IA (servicios de aplicación + repositorios de lectura).
         services.AddScoped<IClinicalMeasurementRepository, ClinicalMeasurementRepository>();
+        services.AddScoped<IWellnessVitalsStore, WellnessVitalsStore>();
         // Lectura self-service del móvil (Fase 7, GET /api/v1/me/measurements):
         // repositorio paginado con cursor keyset (no crece ClinicalMeasurementRepository).
         services.AddScoped<IPatientMeasurementRepository, PatientMeasurementRepository>();

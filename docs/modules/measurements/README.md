@@ -90,3 +90,60 @@ paciente supere ~100k filas.
 - `src/CoppAddresd.Application/Features/Measurements/Queries/GetMyMetricsHistory/`
 - `src/CoppAddresd.Infrastructure/Repositories/PatientMeasurementRepository.cs`
 - `GET /api/v1/me/*` en `src/CoppAddresd.Api/Controllers/MyPatientProfileController.cs`
+
+## Registro unificado de signos vitales (KAN-159)
+
+La app autenticada usa `GET /api/v1/me/vitals?days=90` y
+`PUT /api/v1/me/vitals`. Solo acepta la audiencia `app` y resuelve la persona
+desde el JWT. La escritura recibe `id`, `metric`, `value`, `observedAt`,
+`source` y opcionalmente `diastolic`, `device` y `note`. `id` repetido con
+la misma captura devuelve 204 sin duplicar. Con otro contenido devuelve 409.
+La consulta usa el día de la zona horaria del perfil y entrega una lectura
+vigente más las revisiones, ordenadas por instante de captura, registro y
+clave. La ventana de consulta (1–90 días) no elimina datos.
+
+| Tipo | Unidad almacenada |
+| --- | --- |
+| heartRate | bpm |
+| bloodPressure | mmHg, con sistólica y diastólica |
+| oxygen | % |
+| steps | count |
+| sleep | h |
+| weight | kg |
+| temperature | °C |
+| glucose | mg/dL |
+
+Las conversiones kg/lb y °C/°F son de presentación. La normalización de
+minutos históricos a horas ocurre al leer la proyección y no modifica el
+registro clínico de entrada. Las notas nuevas solo aparecen en la vista del
+titular y las notas clínicas preexistentes no se exponen. Manual, Apple,
+Reloj y Health Connect conservan su procedencia cuando existe. Un origen
+histórico genérico `device` no se atribuye a un dispositivo específico.
+
+### Migración, retención e índices
+
+`20261127151000_AddWellnessVitalsLedger` agrega el registro de capturas y
+una función de lectura que integra las mediciones de catálogo anteriores,
+incluidas escrituras posteriores de las rutas clínicas. No junta presión de
+lotes o canales distintos. Dos componentes sin pareja, estados pendientes
+y unidades no reconocidas permanecen en el origen sin sintetizar valores.
+Para pasos y sueño, un registro genérico que coincide en instante y valor con
+una captura nativa identificada no se presenta como una segunda captura.
+La función no necesita actividad clínica copiada ni bloqueo de escritura
+en las tablas anteriores. El rollback físico se permite solo sin capturas
+de cuenta. Con datos, revertir el binario dejando las estructuras aditivas.
+
+La clave `(patient_id,id)` asegura la idempotencia y
+`ix_wellness_vitals_patient_observed_metric` acota lecturas por titular,
+instante y tipo. La función reutiliza `ix_clinical_measurements_patient_observed`
+para el tramo histórico. El borrado físico del perfil elimina el registro
+nuevo por FK, el borrado lógico revoca acceso y la anonimización de cuenta
+quita identificadores de dispositivo y texto libre. No se introduce un plazo
+nuevo de borrado clínico. La exportación acotada incluye valores y procedencia
+del registro de bienestar, sin notas ni identificadores de dispositivo.
+
+Los SQL en `scripts/qa/kan-159/` requieren una BD desechable. Sembrar antes
+de aplicar la migración y luego ejecutar `reconcile.sql`. El ensayo preservó
+6 filas clínicas y proyectó 5 lecturas canónicas, incluido un par de presión.
+`device-replay.sql` comprueba deduplicación y permisos de anonimización y
+revierte sus escrituras de prueba.
