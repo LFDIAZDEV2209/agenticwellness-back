@@ -1,11 +1,17 @@
 using System.Text.Json;
 using CoppAddresd.Application.Features.Analytics;
+using CoppAddresd.Auth.Data;
+using CoppAddresd.Auth.Entities;
+using CoppAddresd.Auth.Services;
 using CoppAddresd.Domain.Entities.Analytics;
 using CoppAddresd.Infrastructure.Persistence;
 using CoppAddresd.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 namespace CoppAddresd.IntegrationTests;
@@ -13,6 +19,7 @@ namespace CoppAddresd.IntegrationTests;
 public sealed class PilotAnalyticsPostgresTests : IAsyncLifetime
 {
     private const string Migration = "20261130161428_AddPilotAnalyticsEvents";
+    private const string DeleteGrant = "20261130183000_GrantPilotAnalyticsDelete";
     private static readonly DateTimeOffset Now = new(2026, 11, 30, 18, 0, 0, TimeSpan.Zero);
     private readonly string database = $"copp_analytics_test_{Guid.NewGuid():N}";
     private readonly string? server = Environment.GetEnvironmentVariable("COP_TEST_DB_CONNECTION");
@@ -66,6 +73,7 @@ public sealed class PilotAnalyticsPostgresTests : IAsyncLifetime
     {
         await using var db = Context();
         Assert.Contains(Migration, await db.Database.GetAppliedMigrationsAsync());
+        Assert.Contains(DeleteGrant, await db.Database.GetAppliedMigrationsAsync());
         var names = await db.Database.SqlQueryRaw<string>(
             """SELECT indexname AS "Value" FROM pg_indexes WHERE schemaname = 'analytics' AND tablename = 'pilot_events'""")
             .ToArrayAsync();
@@ -74,7 +82,8 @@ public sealed class PilotAnalyticsPostgresTests : IAsyncLifetime
         Assert.True(await db.Database.SqlQueryRaw<bool>("""
             SELECT (has_schema_privilege('app_user', 'analytics', 'USAGE')
                 AND has_table_privilege('app_user', 'analytics.pilot_events', 'SELECT')
-                AND has_table_privilege('app_user', 'analytics.pilot_events', 'INSERT')) AS "Value"
+                AND has_table_privilege('app_user', 'analytics.pilot_events', 'INSERT')
+                AND has_table_privilege('app_user', 'analytics.pilot_events', 'DELETE')) AS "Value"
             """).SingleAsync());
 
         var migrator = db.GetService<IMigrator>();
@@ -82,8 +91,44 @@ public sealed class PilotAnalyticsPostgresTests : IAsyncLifetime
         await migrator.MigrateAsync(previous);
         Assert.False(await db.Database.SqlQueryRaw<bool>(
             """SELECT to_regclass('analytics.pilot_events') IS NOT NULL AS "Value" """).SingleAsync());
-        await migrator.MigrateAsync(Migration);
+        await migrator.MigrateAsync();
         Assert.False(await db.Set<PilotAnalyticsEvent>().AnyAsync());
+    }
+
+    [PilotAnalyticsPostgresFact]
+    public async Task PurgaBorraElSubjectExactoYLosEventosVencidos()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var deleting = new ApplicationUser { Id = Guid.NewGuid(), IsActive = false, PurgeAfter = now.UtcDateTime.AddDays(-1) };
+        var active = new ApplicationUser { Id = Guid.NewGuid() };
+        await using var services = new ServiceCollection()
+            .AddDbContext<AuthDbContext>(options => options.UseNpgsql(ConnectionString(database)))
+            .BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        auth.Users.AddRange(deleting, active);
+        await auth.SaveChangesAsync();
+
+        await RecordAsync(deleting.Id, Batch(Event("registro_iniciado", now.AddMinutes(-1))), now);
+        await RecordAsync(active.Id, Batch(
+            Event("plan_generado", now.AddMinutes(-1)), Event("cofre_abierto", now.AddDays(-91))), now);
+
+        var configuration = new ConfigurationManager();
+        using var service = new AccountPurgeService(services.GetRequiredService<IServiceScopeFactory>(),
+            configuration, NullLogger<AccountPurgeService>.Instance);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.PurgeExpiredAsync(default));
+        await auth.Entry(deleting).ReloadAsync();
+        Assert.Null(deleting.PurgedAt);
+
+        await using var db = Context();
+        Assert.Equal(2, await db.Set<PilotAnalyticsEvent>().CountAsync());
+
+        configuration["PilotAnalytics:PseudonymKey"] = Convert.ToBase64String(new byte[32]);
+        Assert.Equal(1, await service.PurgeExpiredAsync(default));
+        Assert.Equal(0, await service.PurgeExpiredAsync(default));
+        await auth.Entry(deleting).ReloadAsync();
+        Assert.NotNull(deleting.PurgedAt);
+        Assert.Equal("plan_generado", await db.Set<PilotAnalyticsEvent>().Select(x => x.Name).SingleAsync());
     }
 
     public async Task InitializeAsync()
@@ -94,9 +139,11 @@ public sealed class PilotAnalyticsPostgresTests : IAsyncLifetime
         await ExecuteAdminAsync($"""CREATE DATABASE "{database}" TEMPLATE template0""");
         created = true;
 
+        await using var auth = new AuthDbContext(
+            new DbContextOptionsBuilder<AuthDbContext>().UseNpgsql(ConnectionString(database)).Options);
+        await auth.Database.ExecuteSqlRawAsync(auth.Database.GenerateCreateScript());
         await using var db = Context();
-        await db.Database.ExecuteSqlRawAsync("""CREATE SCHEMA auth; CREATE TABLE auth."Users" ("Id" uuid PRIMARY KEY, "SecurityStamp" text NULL)""");
-        await db.GetService<IMigrator>().MigrateAsync(Migration);
+        await db.Database.MigrateAsync();
     }
 
     public async Task DisposeAsync()
@@ -119,11 +166,11 @@ public sealed class PilotAnalyticsPostgresTests : IAsyncLifetime
     private string ConnectionString(string target) =>
         new NpgsqlConnectionStringBuilder(server!) { Database = target, Pooling = false }.ConnectionString;
 
-    private async Task RecordAsync(Guid user, JsonElement batch)
+    private async Task RecordAsync(Guid user, JsonElement batch, DateTimeOffset? now = null)
     {
         await using var db = Context();
         var handler = new RecordPilotAnalyticsBatchHandler(new PilotAnalyticsStore(db),
-            new() { PseudonymKey = Convert.ToBase64String(new byte[32]) }, new Clock());
+            new() { PseudonymKey = Convert.ToBase64String(new byte[32]) }, new Clock(now ?? Now));
         Assert.Equal(PilotAnalyticsIngestionResult.Accepted, await handler.Handle(new(user, batch), default));
     }
 
@@ -144,7 +191,10 @@ public sealed class PilotAnalyticsPostgresTests : IAsyncLifetime
 
     private sealed class Clock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        private readonly DateTimeOffset _now;
+        public Clock() : this(Now) { }
+        public Clock(DateTimeOffset now) => _now = now;
+        public override DateTimeOffset GetUtcNow() => _now;
     }
 }
 

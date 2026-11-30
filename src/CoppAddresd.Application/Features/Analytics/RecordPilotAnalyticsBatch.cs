@@ -1,6 +1,6 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using CoppAddresd.Domain.Entities.Analytics;
+using CoppAddresd.Shared.Security;
 using MediatR;
 
 namespace CoppAddresd.Application.Features.Analytics;
@@ -32,7 +32,7 @@ public sealed class RecordPilotAnalyticsBatchHandler(
 {
     public async Task<PilotAnalyticsIngestionResult> Handle(RecordPilotAnalyticsBatch request, CancellationToken ct)
     {
-        var subject = Pseudonymize(request.UserId);
+        var subject = PilotAnalyticsPseudonym.Compute(settings.PseudonymKey, request.UserId);
         if (subject is null)
             return PilotAnalyticsIngestionResult.Unavailable;
 
@@ -42,22 +42,5 @@ public sealed class RecordPilotAnalyticsBatchHandler(
 
         await store.AppendAsync(events, ct);
         return PilotAnalyticsIngestionResult.Accepted;
-    }
-
-    private string? Pseudonymize(Guid userId)
-    {
-        Span<byte> key = stackalloc byte[32];
-        try
-        {
-            if (settings.PseudonymKey is null ||
-                !Convert.TryFromBase64String(settings.PseudonymKey, key, out var written) || written != key.Length)
-                return null;
-
-            return Convert.ToHexStringLower(HMACSHA256.HashData(key, userId.ToByteArray()));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
-        }
     }
 }

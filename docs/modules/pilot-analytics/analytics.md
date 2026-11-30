@@ -11,6 +11,14 @@ La migración `AddPilotAnalyticsEvents` del `AppDbContext` crea `analytics.pilot
 
 La hora se normaliza a microsegundos. La primera fila confirmada para una clave es la que queda almacenada. Cambiar el UUID o el instante al reintentar crea otro evento. Varias ocurrencias legítimas del mismo tipo usan UUID distintos.
 
+## Borrado y retención
+
+Auth ejecuta `AccountPurgeService` al arrancar y cada seis horas. El job elimina eventos cuyo `occurred_at` supera 90 días de antigüedad. Las entregas tardías que ya superan ese plazo se eliminan en el siguiente ciclo.
+
+Al purgar una cuenta global tras su plazo de baja, Auth deriva el mismo `subject` que la API y borra todos sus eventos en la transacción que marca la cuenta como purgada. La baja que suspende solo el acceso a una aplicación sigue el flujo existente y los eventos quedan sujetos al TTL. La migración `GrantPilotAnalyticsDelete` concede a `app_user` el permiso de borrado.
+
+Configurar la misma clave de seudonimización en API y Auth. Conservarla mientras queden eventos derivados de ella. Si falta una clave válida en Auth y quedan eventos vigentes, el job deja pendiente la purga de cuentas y reintenta en el siguiente ciclo. La limpieza por antigüedad sigue ejecutándose.
+
 ## Métricas
 
 La consulta agrupa por seudónimo dentro de la ventana UTC, desde las 00:00 del primer día hasta el instante de lectura (excluido). Incluye el día actual. Un numerador requiere su evento inicial en la misma ventana y una finalización en el mismo instante o posterior.
