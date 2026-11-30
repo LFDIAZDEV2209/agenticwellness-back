@@ -138,8 +138,13 @@ terminar.
 
 ## API v1 (KAN-130)
 
-La API de CoppAddresd publica el OpenAPI del kit adaptado a las identidades
-del backend en `/swagger/motor365/swagger.json`. Los recursos de persona,
+La API de CoppAddresd publica el OpenAPI de Motor 365 en
+`/swagger/motor365/swagger.json`. El [contrato versionado](../../api/motor365/v1/openapi.json)
+describe las 13 operaciones y la [matriz de paridad](../../api/KAN-130-parity.md)
+registra las diferencias con el kit v5.2. El listado de personas del ERP
+usa `GET /api/v1/patients` con paginación y alcance.
+
+Los recursos de persona,
 planes, cierres y eventos viven bajo `/v1/people`. Los parámetros, catálogos,
 auditoría y sonda de estado se publican bajo el mismo prefijo. El día se
 calcula con la zona del perfil. El plan anual no incluye menús. El día
@@ -152,6 +157,31 @@ contra recibos vigentes del backend. Si el formulario requiere revisión,
 se consulta la última decisión vinculada al envío antes de calcular.
 El servidor fija las versiones al publicar cada revisión y mantiene el
 historial de cambios y decisiones.
+
+Los errores de `/v1` incluyen `code`, `message`, `messages.es`,
+`messages.en` y `traceId`. La localización responde a `Accept-Language`.
+Un catálogo sin revisión vigente devuelve `409 plan_locked` con
+`status.code=content_review_unavailable`. La escritura directa de parámetros
+devuelve `409 content_review_required` si rige el flujo de revisión.
+
+Para verificar el OpenAPI y sus respuestas HTTP desde la raíz del repo:
+
+```powershell
+dotnet test tests/CoppAddresd.UnitTests --filter 'FullyQualifiedName~Motor365ApiContractTests'
+```
+
+La prueba valida la especificación servida por el host en modo Production
+y la compara con el archivo versionado. Para actualizarlo tras un cambio
+intencional:
+
+```powershell
+$env:COP_MOTOR365_OPENAPI_EXPORT = Join-Path (Get-Location) 'docs/api/motor365/v1/openapi.json'
+try {
+    dotnet test tests/CoppAddresd.UnitTests --filter 'FullyQualifiedName~OpenApi_publicado_es_valido'
+} finally {
+    Remove-Item Env:COP_MOTOR365_OPENAPI_EXPORT
+}
+```
 
 El flujo de generación asíncrona existente conserva sus rutas y estados.
 La [tabla de operaciones, roles, errores y gates](../../../.ai-coord/KAN130.md)

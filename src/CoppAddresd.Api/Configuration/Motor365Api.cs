@@ -118,6 +118,7 @@ public static class Motor365Api
         options.DocInclusionPredicate((document, endpoint) =>
             endpoint.GroupName == document || (document != "motor365" && endpoint.GroupName is null));
         options.OperationFilter<Motor365OpenApiOperation>();
+        options.SchemaFilter<Motor365OpenApiSchema>();
     }
 
     private static bool ValidIdentity(ClaimsPrincipal user) => TryUserId(user) is not null;
@@ -176,6 +177,11 @@ public sealed class Motor365OpenApiOperation : IOperationFilter
             "Motor365Health" => "Comprueba la disponibilidad del servicio",
             _ => operation.Summary,
         };
+        if (operation.RequestBody is { } body)
+            body.Required = true;
+        if (operation.OperationId == "Motor365UpsertPerson")
+            operation.Description = "Requiere sex, age, h, w0, waist0, target, act y goal. El servidor comprueba los consentimientos y fija la fecha de inicio.";
+
         foreach (var (code, response) in operation.Responses)
         {
             response.Description = code switch
@@ -184,7 +190,10 @@ public sealed class Motor365OpenApiOperation : IOperationFilter
                 "401" => "unauthenticated",
                 "403" => "forbidden",
                 "404" => "person_not_found",
-                "409" when operation.OperationId is "Motor365GetPlan" or "Motor365GetPlanDay" or "Motor365GetEvents" => "plan_locked",
+                "409" when operation.OperationId is "Motor365GetPlan" or "Motor365GetPlanDay" or "Motor365GetEvents" or "Motor365CloseDay"
+                    => "plan_locked o version_conflict",
+                "409" when operation.OperationId is "Motor365GetFoods" or "Motor365GetExercises" => "plan_locked",
+                "409" when operation.OperationId == "Motor365UpdateParameters" => "content_review_required o version_conflict",
                 "409" when operation.OperationId is "Motor365UpsertPerson" or "Motor365UpdatePerson" => "submission_conflict o version_conflict",
                 "409" => "version_conflict",
                 "413" => "request_too_large",
@@ -200,11 +209,39 @@ public sealed class Motor365OpenApiOperation : IOperationFilter
 
         if (context.MethodInfo.Name == nameof(Controllers.Motor365Controller.Health))
             operation.Security = [new()];
-        foreach (var parameter in operation.Parameters.Where(p => p.Name == "day"))
+        foreach (var parameter in operation.Parameters.Where(p => p.Name is "day" or "page" or "pageSize"))
         {
             parameter.Schema.Minimum = 1;
-            parameter.Schema.Maximum = 365;
+            parameter.Schema.Maximum = parameter.Name switch { "page" => 10_000, "pageSize" => 100, _ => 365 };
         }
+    }
+}
+
+public sealed class Motor365OpenApiSchema : ISchemaFilter
+{
+    public void Apply(OpenApiSchema schema, SchemaFilterContext context)
+    {
+        if (context.Type == typeof(MotorLogInput))
+        {
+            RequireRange(schema, "adh", 0, 1);
+            RequireRange(schema, "sleep", 0, 24);
+            RequireRange(schema, "energy", 1, 5);
+            RequireRange(schema, "pain", 0, 10);
+        }
+        else if (context.Type == typeof(MotorParamsInput))
+        {
+            schema.Required.Add("params");
+            schema.Properties["params"].Type = "object";
+        }
+    }
+
+    private static void RequireRange(OpenApiSchema schema, string name, int minimum, int maximum)
+    {
+        schema.Required.Add(name);
+        var property = schema.Properties[name];
+        property.Nullable = false;
+        property.Minimum = minimum;
+        property.Maximum = maximum;
     }
 }
 

@@ -15,11 +15,11 @@ El YAML original no estaba versionado en el backend. Se contrastaron sus
 | GET /v1/people | No | Sin ruta canónica. `PatientsController` · GET /api/v1/patients | Listado del demo fuera del alcance de Jira. ERP ya tiene directorio paginado y con alcance. El mock devuelve una colección global con peso inicial y meta. |
 | POST /v1/people | Sí | `Motor365Controller.UpsertPerson` · POST /v1/people | 201/200 con `id` y `status`. UUID vinculado a un paciente, versión e idempotencia. Reloj y consentimientos del servidor. |
 | GET /v1/people/{id} | Sí | `Motor365Controller.GetPerson` · GET /v1/people/{id} | Devuelve perfil del motor, estado y registros con alcance. |
-| PUT /v1/people/{id} | Parcial | `Motor365Controller.UpdatePerson` · PUT /v1/people/{id} | Actualiza perfil y respuestas. El handler emite 404 para persona ausente y la acción no lo publica en OpenAPI. |
-| GET /v1/people/{id}/plan | Sí | `Motor365Controller.GetPlan` · GET /v1/people/{id}/plan | Plan anual en el servidor, 409 por compuerta, sin menú por cada día. |
-| GET /v1/people/{id}/plan/{day} | Sí | `Motor365Controller.GetPlanDay` · GET /v1/people/{id}/plan/{day} | Menú, sesión y razones. Producción aplica calendario local y 422 en día futuro. |
-| PUT /v1/people/{id}/logs/{day} | Sí | `Motor365Controller.CloseDay` · PUT /v1/people/{id}/logs/{day} | Cierre idempotente, recálculo y 422 en día futuro. |
-| GET /v1/people/{id}/events | Sí | `Motor365Controller.GetEvents` · GET /v1/people/{id}/events | Bitácora de ajustes con alcance y compuerta. |
+| PUT /v1/people/{id} | Sí | `Motor365Controller.UpdatePerson` · PUT /v1/people/{id} | Actualiza perfil y respuestas. Publica 404 para persona ausente. |
+| GET /v1/people/{id}/plan | Parcial | `Motor365Controller.GetPlan` · GET /v1/people/{id}/plan | Plan anual sin menús, con 409 por compuerta o conflicto de versión. Solo se describe el primero. |
+| GET /v1/people/{id}/plan/{day} | Parcial | `Motor365Controller.GetPlanDay` · GET /v1/people/{id}/plan/{day} | Menú, sesión y razones. Aplica calendario local y 422 en día futuro. Solo se describe uno de los dos códigos de conflicto. |
+| PUT /v1/people/{id}/logs/{day} | Parcial | `Motor365Controller.CloseDay` · PUT /v1/people/{id}/logs/{day} | Cierre idempotente, recálculo y 422 en día futuro. Faltan los campos obligatorios del cierre en el esquema y el código `plan_locked` para cierres sujetos a compuerta. |
+| GET /v1/people/{id}/events | Parcial | `Motor365Controller.GetEvents` · GET /v1/people/{id}/events | Bitácora de ajustes con alcance y compuerta. Solo se describe uno de los dos códigos de conflicto. |
 | GET /v1/engine/params | Sí | `Motor365Controller.GetParameters` · GET /v1/engine/params | Valores vigentes y por defecto, con versiones. |
 | PUT /v1/engine/params | Parcial | `Motor365Controller.UpdateParameters` · PUT /v1/engine/params | Escribe con rol ERP `Admin` o `clinical_admin` y auditoría. KAN-149 exige revisión para cambios de contenido. El OpenAPI describe solo `version_conflict` para 409. |
 | GET /v1/catalog/foods | Parcial | `Motor365Controller.GetFoods` · GET /v1/catalog/foods | Devuelve catálogo. El 409 por revisión de contenido se describe como `version_conflict`. |
