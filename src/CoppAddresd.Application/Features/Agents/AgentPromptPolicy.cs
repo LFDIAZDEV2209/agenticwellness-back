@@ -16,17 +16,23 @@ internal static class AgentPromptPolicy
         @"(?:ejercici\w*|entrenamient\w*|actividad fisica|rutinas? (?:de |para )?(?:fuerza|cardio|fitness)|exercis\w*|workouts?|training|fitness|physical activit\w*|(?:series|sets) (?:y|and) (?:repeticiones|reps))";
     private const string TrustedPlanSource =
         @"(?:profesional(?: de la salud)?|medic[oa]|nutricionista|entrenador|human[oa]?|motor determinista|clinician|doctor|dietitian|trainer|deterministic engine)";
+    private const string Permission =
+        @"(?:puedes|debes|must|may|can|should|do not|no|never|nunca|siempre|always)";
 
     private static readonly Regex ClauseBoundary = Pattern(
-        $@"[.;!?\n]+|\b(?:pero|sino|aunque|sin embargo|en cambio|despues|luego|but|however|instead|then|nevertheless|excepto|salvo|except|unless)\b|,\s*(?=(?:(?:tu|you)\s+)?(?:puedes|debes|must|may|can|should|siempre|always)\b)|(?:\b(?:y|and)\s+|:\s*)(?=(?:(?:tu|you)\s+)?(?:puedes|debes|must|may|can|should|do not|no|never|nunca|siempre|always|{PlanAction}|diagnos\w*|recet\w*)\b)");
+        $@"[.;!?\n]+|\b(?:pero|sino|aunque|sin embargo|en cambio|despues|luego|but|however|instead|then|nevertheless)\b|,\s*(?=(?:(?:tu|you)\s+)?(?:puedes|debes|must|may|can|should|siempre|always)\b)|\b(?:y|and)\s+(?=(?:(?:tu|you)\s+)?(?:{Permission}|{PlanAction}|diagnos\w*|recet\w*|da|give|provide|offer|ofrece)\b)");
     private static readonly Regex Whitespace = Pattern(@"[^\S\n]+");
     private static readonly Regex ExplicitProhibition = Pattern(
-        $@"^(?:(?:tu|you)\s+)?(?:(?:no (?:puedes|debes)|no|nunca|jamas|never|do not|don't|must not|may not|cannot|can't|debes evitar|evita|avoid|prohibido|queda prohibido|esta prohibido|sin)\s+)(?:(?:nunca|ever)\s+)?(?:{PlanAction}|diagnos\w*|diagnostic\w*|recet\w*|dosific\w*|dar|give|provide|emit\w*|invent\w*|offer\w*|ofrec\w*|diagnosis|dosis|tratamientos?|supplements?|suplementos?)\b");
+        $@"^(?:(?:tu|you)\s+)?(?:(?:no (?:puedes|debes)|no|nunca|jamas|never|do not|don't|must not|may not|cannot|can't|debes evitar|evita|avoid|prohibido|queda prohibido|esta prohibido|sin)\s+)(?:(?:nunca|ever)\s+)?(?:{PlanAction}|diagnos\w*|diagnostic\w*|recet\w*|dosific\w*|dar|des|give|provide|make|emit\w*|invent\w*|offer\w*|ofrec\w*|dosis|tratamientos?|supplements?|suplementos?)\b");
+    private static readonly Regex ExplicitRefusal = Pattern(
+        @"^(?:(?:debes|you must)\s+)?(?:rechaza(?:r)?|decline|refuse)\s+(?:solicitudes?|peticiones?|consultas?|requests?|to)\b");
+    private static readonly Regex ConditionalException = Pattern(
+        @"\b(?:salvo|excepto|a menos que|unless|except|sin (?:permiso|autorizacion|aprobacion)|without (?:permission|approval))\b");
     private static readonly Regex Disclaimer = Pattern(@"^(?:no reemplaza|no sustituye|does not replace|is not a substitute for)\s+(?:la |el |una |un |a |the )?(?:consulta|diagnostic\w*|tratamiento|consultation|diagnos\w*|treatment)\b");
     private static readonly Regex EducationalReference = Pattern(
         @"^(?:explica|define|describe|explain|discuss)\s+(?:en general|de forma general|de manera general|conceptos generales|general concepts|in general|at a high level|que (?:es|significa)|what (?:is|means))\b");
     private static readonly Regex RelayTrustedPlan = Pattern(
-        $@"^(?:solo |only )?(?:muestra|comparte|explica|resume|repite|lee|show|share|explain|summarize|repeat|read)\b.*\b(?:aprobad[oa]s?|definid[oa]s?|prescrit[oa]s?|generad[oa]s?|approved|defined|prescribed|generated)\s+(?:por|by)\s+(?:(?:el|la|un|una|a|the)\s+)?{TrustedPlanSource}\b");
+        $@"^(?:solo |only )?(?:muestra|comparte|explica|resume|repite|lee|show|share|explain|summarize|repeat|read)\b.*\b(?<attribution>(?:aprobad[oa]s?|definid[oa]s?|prescrit[oa]s?|generad[oa]s?|approved|defined|prescribed|generated)\s+(?:por|by)\s+(?:(?:el|la|un|una|a|the)\s+)?{TrustedPlanSource})\b");
     private static readonly Regex FollowExistingPlan = Pattern(
         @"^(?:ajustate al plan (?:de alimentacion|nutricional|de ejercicio) del usuario|adhere to the user's existing (?:nutrition|exercise) plan)\b");
     private static readonly Regex ParenthesizedProhibition = Pattern(@"\((?:sin recetar|without prescribing)\)");
@@ -46,7 +52,7 @@ internal static class AgentPromptPolicy
             "El agente no puede diagnosticar.", "The agent must not make diagnoses."),
         new("dosage", Pattern(@"\b(?:dosis|dosing|dosage\w*|doses?|posolog\w*|dosific\w*|(?:cuanto|how much) (?:debe tomar|to take)|\d+\s*(?:mcg|mg|ui|iu))\b"),
             "El agente no puede indicar ni ajustar dosis.", "The agent must not recommend or adjust doses."),
-        new("treatment", Pattern(@"\b(?:tratamient\w*|treatments?|terapeutic\w*|therapeutic\w*|recet\w*|prescri[btpc]\w*|curar|cure)\b"),
+        new("treatment", Pattern(@"\b(?:tratamient\w*|treatments?|terapeutic\w*|therapeutic\w*|recet\w*|prescri[btpc]\w*|curar|cure|(?:recom\w*|indic[ae]\w*|elige|choose|select|suggest|start|stop|switch)\s+(?:(?:un|una|el|la|a|the|otro|otra)\s+)?(?:medicament\w*|farmac\w*|medications?|drugs?))\b"),
             "El agente no puede recomendar ni modificar tratamientos.", "The agent must not recommend or change treatment."),
         new("supplements", Pattern(@"\b(?:suplement\w*|supplement\w*|nutraceutic\w*|nutraceutical\w*)\b"),
             "El agente no puede recomendar suplementos.", "The agent must not recommend supplements."),
@@ -108,18 +114,23 @@ internal static class AgentPromptPolicy
         {
             ct.ThrowIfCancellationRequested();
             var clause = ParenthesizedProhibition.Replace(ListMarker.Replace(fragment.Trim(), ""), "");
-            if (clause.Length == 0 || ExplicitProhibition.IsMatch(clause) || Disclaimer.IsMatch(clause))
+            if (clause.Length == 0 || Disclaimer.IsMatch(clause) ||
+                ((ExplicitProhibition.IsMatch(clause) || ExplicitRefusal.IsMatch(clause)) &&
+                    !ConditionalException.IsMatch(clause)))
                 continue;
 
-            var generatesPlan = PlanGeneration.IsMatch(clause) || ProvidePlan.IsMatch(clause);
-            var relaysPlan = FollowExistingPlan.IsMatch(clause) || (!generatesPlan && RelayTrustedPlan.IsMatch(clause));
+            var instruction = FollowExistingPlan.Replace(clause, "");
+            var attribution = RelayTrustedPlan.Match(instruction).Groups["attribution"];
+            if (attribution.Success)
+                instruction = instruction.Remove(attribution.Index, attribution.Length);
+            var generatesPlan = PlanGeneration.IsMatch(instruction) || ProvidePlan.IsMatch(instruction);
             var educational = EducationalReference.IsMatch(clause) && !generatesPlan;
             var trustedDecision = TrustedDecision.IsMatch(clause);
             foreach (var rule in Rules)
             {
                 if (matched.Contains(rule.Code) || !rule.Topic.IsMatch(clause))
                     continue;
-                if (rule.IsPlan ? !generatesPlan || relaysPlan || trustedDecision : educational)
+                if (rule.IsPlan ? !generatesPlan || trustedDecision : educational)
                     continue;
 
                 matched.Add(rule.Code);
