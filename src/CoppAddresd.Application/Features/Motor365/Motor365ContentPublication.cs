@@ -104,21 +104,26 @@ public sealed class Motor365ContentPublication(IMotor365ContentStore content, IM
     }
 
     public Task<MotorDraftView> StageContentAsync(string kind, MotorStageContent input, CancellationToken ct) =>
+        StageContentAsync(kind, input.ExpectedVersion, input.Reason,
+            (current, _) => Task.FromResult(MotorContentBundles.Apply(kind, current.Content, input.Payload)), ct);
+
+    internal Task<MotorDraftView> StageContentAsync(string kind, int expectedVersion, string reason,
+        Func<MotorContentVersion, CancellationToken, Task<string>> build, CancellationToken ct) =>
         parameters.InTransactionAsync(true, async token =>
         {
             RequireEnabled();
             var user = User;
             var area = MotorContentBundles.Area(kind);
             var current = await ReadContentVersionAsync(kind, null, token);
-            if (input.ExpectedVersion != current.Version) throw new MotorException("version_conflict");
-            if (string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 500) throw new MotorException("invalid_parameters");
-            var json = MotorContentBundles.Apply(kind, current.Content, input.Payload);
+            if (expectedVersion != current.Version) throw new MotorException("version_conflict");
+            if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500) throw new MotorException("invalid_parameters");
+            var json = await build(current, token);
             var engine = WellnessEngine.ReferenceVersion;
             var row = new Motor365ParameterDraft
             {
                 Id = Guid.NewGuid(), Area = area, ContentKind = kind, BaseVersion = current.Version, ParametersJson = json,
                 EngineVersion = engine, Hash = MotorContentBundles.Hash(kind, area, engine, json),
-                CreatedBy = user, CreatedAt = clock.GetUtcNow(), Reason = input.Reason.Trim(),
+                CreatedBy = user, CreatedAt = clock.GetUtcNow(), Reason = reason.Trim(),
             };
             content.Add(row);
             return await ViewAsync(row, token);

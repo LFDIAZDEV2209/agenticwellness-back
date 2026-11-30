@@ -1,5 +1,7 @@
 # Motor 365 · Día local y estado del plan
 
+[Catálogos editables de alimentos y ejercicios](catalogs.md)
+
 [KAN-131](https://diomedescerda.atlassian.net/browse/KAN-131) agrega el
 servicio de aplicación y la persistencia de calendario y cierre. Este tramo
 de [KAN-130](https://diomedescerda.atlassian.net/browse/KAN-130) conecta la

@@ -33,6 +33,7 @@
   <EmbeddedResource Include="Migrations\Seed\AddServerCatalogs.sql" />
   <EmbeddedResource Include="Migrations\Seed\AddHealthTestsCatalogSeed.sql" />
     <EmbeddedResource Include="Migrations\Seed\AddProgramAssignmentCatalog.sql" />
+    <EmbeddedResource Include="Migrations\Wellness365-v52-catalog-seed.jsonl" />
   </ItemGroup>
 
   <ItemGroup>

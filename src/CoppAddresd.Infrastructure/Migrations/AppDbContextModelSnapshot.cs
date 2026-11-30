@@ -12743,6 +12743,50 @@ namespace CoppAddresd.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CoppAddresd.Domain.Wellness365.MotorCatalogItem", b =>
+                {
+                    b.Property<string>("Kind")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("kind")
+                        .UseCollation("C");
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("code")
+                        .UseCollation("C");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content_json");
+
+                    b.Property<Guid?>("MediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Kind", "Code");
+
+                    b.HasIndex("MediaId");
+
+                    b.ToTable("catalog_motor365_items", "app", t =>
+                        {
+                            t.HasCheckConstraint("ck_catalog_motor365_kind", "kind IN ('food-catalog', 'exercise-catalog')");
+
+                            t.HasCheckConstraint("ck_catalog_motor365_version", "version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("CoppAddresd.Infrastructure.Persistence.WellnessJourneyGeneration", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14958,6 +15002,14 @@ namespace CoppAddresd.Infrastructure.Migrations
                         .HasForeignKey("PersonId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Wellness365.MotorCatalogItem", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Entities.MediaItem", null)
+                        .WithMany()
+                        .HasForeignKey("MediaId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("CoppAddresd.Infrastructure.Persistence.WellnessJourneyGeneration", b =>
