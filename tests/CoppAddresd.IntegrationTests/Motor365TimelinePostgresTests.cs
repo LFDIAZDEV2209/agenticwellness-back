@@ -8,6 +8,7 @@ using CoppAddresd.Api.Configuration;
 using CoppAddresd.Api.Constants;
 using CoppAddresd.Api.Controllers;
 using CoppAddresd.Api.Middleware;
+using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Application.Services;
 using CoppAddresd.Domain.Wellness365;
@@ -22,6 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
+using NSubstitute;
 
 namespace CoppAddresd.IntegrationTests;
 
@@ -162,5 +164,107 @@ public sealed partial class NutritionPlanWorkflowTests
             Assert.False(json.GetProperty("hasNext").GetBoolean());
             Assert.Equal(5, json.GetProperty("events").GetArrayLength());
         }
+
+        var motor = new Motor365Store(db);
+        var parameters = await db.Motor365EngineParams.SingleAsync(x => x.Version == 2);
+        Motor365PauseDay Decision(int day, int version, bool safety, bool scheduled = false) => new()
+        {
+            PersonId = patient.Id, Day = day, Date = start.AddDays(day - 1), PlanVersion = version,
+            SafetyExercise = safety, Scheduled = scheduled,
+        };
+        var occurredAt = new DateTimeOffset(2026, 11, 22, 13, 44, 0, TimeSpan.Zero);
+        await motor.InTransactionAsync(true, async ct =>
+        {
+            await motor.SavePauseDaysAsync(patient.Id, [Decision(20, 3, false, scheduled: true),
+                Decision(21, 3, true, scheduled: true), Decision(22, 3, true)], parameters, occurredAt, ct);
+            return true;
+        }, default);
+        await motor.InTransactionAsync(true, async ct =>
+        {
+            await motor.SavePauseDaysAsync(patient.Id, [Decision(23, 4, false, scheduled: true)],
+                parameters, occurredAt.AddDays(1), ct);
+            // No hay un día previo observado que acredite esta transición.
+            await motor.SavePauseDaysAsync(patient.Id, [Decision(26, 4, true)],
+                parameters, occurredAt.AddDays(1), ct);
+            return true;
+        }, default);
+
+        using (var result = await Send(patient.Id, Token(), "?kind=pausa_ej&from=2026-11-22&to=2026-11-22"))
+        {
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            var json = await result.Content.ReadFromJsonAsync<JsonElement>();
+            var pause = Assert.Single(json.GetProperty("events").EnumerateArray());
+            Assert.Equal(21, pause.GetProperty("day").GetInt32());
+            Assert.Equal(3, pause.GetProperty("planVersion").GetInt32());
+            Assert.Equal(2, pause.GetProperty("parametersVersion").GetInt32());
+            Assert.Equal(occurredAt, pause.GetProperty("occurredAt").GetDateTimeOffset());
+        }
+        using (var result = await Send(patient.Id, Token(export: true), "?kind=reanudar_ej&lang=en", export: true))
+        {
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            var record = await result.Content.ReadAsStringAsync();
+            Assert.Contains("end of the safety-related exercise pause", record);
+            Assert.Contains("This does not indicate that a session is available.", record);
+        }
+
+        // Una corrección reemplaza la vista efectiva, pero conserva la evidencia anterior.
+        await motor.InTransactionAsync(true, async ct =>
+        {
+            await motor.SavePauseDaysAsync(patient.Id, [Decision(21, 5, false, scheduled: true),
+                Decision(22, 5, false), Decision(23, 5, false, scheduled: true)],
+                parameters, occurredAt.AddDays(2), ct);
+            return true;
+        }, default);
+        foreach (var kind in new[] { "pausa_ej", "reanudar_ej" })
+        {
+            using var result = await Send(patient.Id, Token(), $"?kind={kind}");
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            var json = await result.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Empty(json.GetProperty("events").EnumerateArray());
+            Assert.Equal(1, await db.Motor365EngineEvents.CountAsync(e => e.PersonId == patient.Id && e.Kind == kind));
+        }
+    }
+
+    [NutritionPostgresFact]
+    public async Task Motor365ClosuresRecordOnlyEffectiveExercisePauses()
+    {
+        await using var db = Context();
+        var patient = await PatientAsync(db);
+        var start = new DateOnly(2026, 11, 1);
+        db.Motor365People.Add(CreateYear365Person(patient.Id, start));
+        await db.SaveChangesAsync();
+        await SeedYear365MotorConsentAsync(db, patient);
+
+        var actor = Substitute.For<IMotor365Actor>();
+        var owner = patient.UserId!.Value;
+        actor.UserId.Returns(owner);
+        actor.IsApp.Returns(true);
+        var scope = Substitute.For<IPatientScopeGuard>();
+        scope.EnsureSelfAsync(owner, Arg.Any<CancellationToken>()).Returns(patient.Id);
+        var clock = new Year365TestClock();
+        var people = new MotorPeople(new Motor365Store(db), actor, scope, clock);
+        var timeline = new MotorTimelineStore(db);
+
+        async Task<int> Close(int day, int pain = 0)
+        {
+            clock.UtcNow = new DateTimeOffset(start.AddDays(day - 1).ToDateTime(new(15, 0)), TimeSpan.Zero);
+            return (await people.CloseDayAsync(new(patient.Id, day, new(.8m, 8, 3, pain, [], null, null, 0)), default)).Ver;
+        }
+
+        await Close(1, pain: 8);
+        Assert.Empty(await timeline.ReadForExportAsync(patient.Id, new(null, null, "pausa_ej"), default));
+        var pauseVersion = await Close(2);
+        Assert.Equal(pauseVersion, await Close(2));
+        await Close(3);
+        Assert.Empty(await timeline.ReadForExportAsync(patient.Id, new(null, null, "reanudar_ej"), default));
+        var resumeVersion = await Close(4);
+
+        var paused = Assert.Single(await timeline.ReadForExportAsync(patient.Id, new(null, null, "pausa_ej"), default));
+        Assert.Equal((2, pauseVersion, 1), (paused.Day, paused.PlanVersion, paused.ParametersVersion));
+        Assert.Equal(start.AddDays(1), DateOnly.FromDateTime(paused.OccurredAt.UtcDateTime));
+        var resumed = Assert.Single(await timeline.ReadForExportAsync(patient.Id, new(null, null, "reanudar_ej"), default));
+        Assert.Equal((4, resumeVersion, 1), (resumed.Day, resumed.PlanVersion, resumed.ParametersVersion));
+        Assert.Equal(2, await db.Motor365EngineEvents.CountAsync(e => e.PersonId == patient.Id &&
+            (e.Kind == "pausa_ej" || e.Kind == "reanudar_ej")));
     }
 }

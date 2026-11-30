@@ -30,6 +30,12 @@ public sealed class MotorTimelineStore(AppDbContext db) : IMotorTimelineStore
     private IQueryable<MotorTimelineEvent> Timeline(Guid patientId, MotorTimelineFilter filter)
     {
         var events = db.Motor365EngineEvents.AsNoTracking().Where(row => row.PersonId == patientId);
+        // La decisión efectiva de pausa se reemplaza al corregir un cierre. Un evento
+        // de una versión anterior se conserva para auditoría pero no integra la vista actual.
+        var currentPauses = db.Motor365PauseDays.AsNoTracking().Where(row => row.PersonId == patientId);
+        events = events.Where(row => (row.Kind != "pausa_ej" && row.Kind != "reanudar_ej") ||
+            currentPauses.Any(day => day.Day == row.Day && day.PlanVersion == row.PlanVersion));
+
         // Una revisión republica decisiones previas. Conservar una por familia y día;
         // "sin" y "ajuste" son dos resultados de la misma decisión semanal.
         var latest = events.Where(row => row.Id == events.Where(candidate => candidate.Day == row.Day &&

@@ -198,16 +198,36 @@ public sealed class Motor365Store(AppDbContext db, IOptionsMonitor<AccountLegalC
 
     public void AddEvents(IEnumerable<Motor365EngineEvent> events) => db.Motor365EngineEvents.AddRange(events);
 
-    public async Task SavePauseDaysAsync(Guid personId, IReadOnlyList<Motor365PauseDay> days, CancellationToken ct)
+    public async Task SavePauseDaysAsync(Guid personId, IReadOnlyList<Motor365PauseDay> days,
+        Motor365EngineParams parameters, DateTimeOffset occurredAt, CancellationToken ct)
     {
         if (days.Count == 0) return;
         var firstDay = days[0].Day;
         var lastDay = days[^1].Day;
         var previous = await db.Motor365PauseDays
-            .Where(x => x.PersonId == personId && x.Day >= firstDay && x.Day <= lastDay)
+            .Where(x => x.PersonId == personId && x.Day >= firstDay - 1 && x.Day <= lastDay)
             .ToDictionaryAsync(x => x.Day, ct);
+        var prior = previous.GetValueOrDefault(firstDay - 1);
         foreach (var day in days)
         {
+            // Registrar el cambio de seguridad, no un cambio de fase ni una proyección.
+            // Un hueco en el historial no demuestra una pausa ni una reanudación.
+            if (prior is not null && prior.Day == day.Day - 1 && prior.Date.DayNumber + 1 == day.Date.DayNumber &&
+                prior.SafetyExercise != day.SafetyExercise)
+            {
+                var paused = day.SafetyExercise;
+                db.Motor365EngineEvents.Add(new()
+                {
+                    PersonId = day.PersonId, Day = day.Day, PlanVersion = day.PlanVersion,
+                    ParamsVersion = parameters.Version, EngineVer = parameters.EngineVer, OccurredAt = occurredAt,
+                    Kind = paused ? "pausa_ej" : "reanudar_ej",
+                    MessageEs = paused ? "El motor registró una pausa de ejercicio por seguridad."
+                        : "El motor registró el fin de la pausa de ejercicio por seguridad. Esto no indica que haya una sesión disponible.",
+                    MessageEn = paused ? "The engine recorded a safety-related exercise pause."
+                        : "The engine recorded the end of the safety-related exercise pause. This does not indicate that a session is available.",
+                });
+            }
+
             if (previous.TryGetValue(day.Day, out var existing))
             {
                 existing.Scheduled = day.Scheduled;
@@ -216,6 +236,7 @@ public sealed class Motor365Store(AppDbContext db, IOptionsMonitor<AccountLegalC
             }
             else
                 db.Motor365PauseDays.Add(day);
+            prior = day;
         }
     }
 

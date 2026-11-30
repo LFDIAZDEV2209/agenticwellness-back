@@ -2,7 +2,7 @@ namespace CoppAddresd.Application.Features.Motor365;
 
 public sealed record MotorTimelineFilter(DateOnly? From, DateOnly? To, string? Kind)
 {
-    public bool IsValid => !(From > To) && Kind is null or "ajuste" or "sin" or "meta" or "modo";
+    public bool IsValid => !(From > To) && Kind is null or "ajuste" or "sin" or "meta" or "modo" or "pausa_ej" or "reanudar_ej";
 }
 
 public sealed record MotorTimelineEvent(Guid Id, int Day, string Kind, DateTimeOffset OccurredAt,

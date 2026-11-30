@@ -11952,7 +11952,7 @@ namespace CoppAddresd.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_motor365_engine_event_day", "day BETWEEN 1 AND 365");
 
-                            t.HasCheckConstraint("ck_motor365_engine_event_kind", "kind IN ('meta', 'modo', 'sin', 'ajuste')");
+                            t.HasCheckConstraint("ck_motor365_engine_event_kind", "kind IN ('meta', 'modo', 'sin', 'ajuste', 'pausa_ej', 'reanudar_ej')");
 
                             t.HasCheckConstraint("ck_motor365_engine_event_version", "plan_version > 0");
                         });
