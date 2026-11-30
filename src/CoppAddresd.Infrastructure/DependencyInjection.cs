@@ -1,5 +1,6 @@
 using CoppAddresd.Application.Features.Analytics;
 using CoppAddresd.Application.Features.Measurements.Wellness;
+using CoppAddresd.Application.Features.WellnessAssessments;
 using CoppAddresd.Application.Features.Wellness365;
 using CoppAddresd.Application.Common;
 using CoppAddresd.Application.Features.HealthTests.Notifications;
@@ -42,6 +43,7 @@ public static class DependencyInjection
             );
 
         services.AddScoped<IPatientScopeStore, PatientScopeStore>();
+        services.AddScoped<IWellnessAssessmentStore, WellnessAssessmentStore>();
         services.AddScoped<IPilotAnalyticsStore, PilotAnalyticsStore>();
         services.AddScoped<IPatientScopeGuard, PatientScopeGuard>();
         services.AddScoped<IWellnessPlanGate, WellnessPlanGate>();

@@ -11689,6 +11689,192 @@ namespace CoppAddresd.Infrastructure.Migrations
                     b.ToTable("welcome_email_finalizations", "erp");
                 });
 
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentAnswer", b =>
+                {
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<DateTimeOffset>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answered_at");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("channel");
+
+                    b.Property<string>("QuestionId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("question_id");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("value");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("PatientId", "OperationId");
+
+                    b.HasIndex("Version", "QuestionId");
+
+                    b.HasIndex("PatientId", "Version", "QuestionId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("ux_assessment_answers_revision");
+
+                    b.ToTable("answers", "wellness_assessment", t =>
+                        {
+                            t.HasCheckConstraint("ck_assessment_answers_channel", "channel IN ('manual', 'ia')");
+
+                            t.HasCheckConstraint("ck_assessment_answers_revision", "revision > 0");
+                        });
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentBattery", b =>
+                {
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("TitleEn")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("title_en");
+
+                    b.Property<string>("TitleEs")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("title_es");
+
+                    b.HasKey("Version", "Id");
+
+                    b.HasIndex("Version", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ux_assessment_batteries_position");
+
+                    b.ToTable("batteries", "wellness_assessment");
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentCatalog", b =>
+                {
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Version");
+
+                    b.ToTable("catalogs", "wellness_assessment");
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentPause", b =>
+                {
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<bool>("IsPaused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_paused");
+
+                    b.HasKey("PatientId", "Version");
+
+                    b.HasIndex("Version");
+
+                    b.ToTable("pauses", "wellness_assessment");
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentQuestion", b =>
+                {
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BatteryId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("battery_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("ScreeningKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("screening_key");
+
+                    b.Property<string>("TextEn")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("text_en");
+
+                    b.Property<string>("TextEs")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("text_es");
+
+                    b.HasKey("Version", "Id");
+
+                    b.HasIndex("Version", "ScreeningKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_assessment_questions_screening");
+
+                    b.HasIndex("Version", "BatteryId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ux_assessment_questions_position");
+
+                    b.ToTable("questions", "wellness_assessment", t =>
+                        {
+                            t.HasCheckConstraint("ck_assessment_questions_kind", "kind IN ('text', 'yes_no')");
+
+                            t.HasCheckConstraint("ck_assessment_questions_screening", "screening_key IS NULL OR kind = 'yes_no'");
+                        });
+                });
+
             modelBuilder.Entity("CoppAddresd.Domain.Wellness365.Motor365AiDecision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14595,6 +14781,54 @@ namespace CoppAddresd.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Patient");
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentAnswer", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Entities.PatientProfile", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentQuestion", null)
+                        .WithMany()
+                        .HasForeignKey("Version", "QuestionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentBattery", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentCatalog", null)
+                        .WithMany()
+                        .HasForeignKey("Version")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentPause", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Entities.PatientProfile", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentCatalog", null)
+                        .WithMany()
+                        .HasForeignKey("Version")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentQuestion", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Entities.WellnessAssessments.AssessmentBattery", null)
+                        .WithMany()
+                        .HasForeignKey("Version", "BatteryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CoppAddresd.Domain.Wellness365.Motor365AiDecision", b =>
