@@ -230,6 +230,50 @@ public sealed class AuthServicePatientAccessTests
         Assert.Equal("new-refresh-token", result.RefreshToken);
     }
 
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData("123456", false, false)]
+    [InlineData("123456", true, true)]
+    public async Task Kan155_AdminNecesitaSegundoFactorParaEmitirJwt(
+        string? code, bool authenticatorVerified, bool issued)
+    {
+        var seed = new Seed(withRefreshToken: true);
+        seed.App.Code = "erp";
+        await seed.Db.SaveChangesAsync();
+        var users = IdentityTestDoubles.CreateUserManager(seed.User);
+        users.FindByEmailAsync(seed.User.Email!).Returns(seed.User);
+        users.GetRolesAsync(seed.User).Returns(new List<string> { "Admin" });
+        users.GetTwoFactorEnabledAsync(seed.User).Returns(true);
+        users.VerifyTwoFactorTokenAsync(seed.User, TokenOptions.DefaultAuthenticatorProvider, "123456")
+            .Returns(authenticatorVerified);
+        users.SetAuthenticationTokenAsync(seed.User, "ErpMfa", "RecentCodes", Arg.Any<string>())
+            .Returns(IdentityResult.Success);
+        users.ResetAccessFailedCountAsync(seed.User).Returns(IdentityResult.Success);
+
+        var signIn = IdentityTestDoubles.CreateSignInManager(users);
+        signIn.CheckPasswordSignInAsync(seed.User, "Synthetic!Pass2026", true).Returns(SignInResult.Success);
+        var tokens = Substitute.For<ITokenService>();
+        tokens.GenerateAccessToken(seed.User, Arg.Any<IEnumerable<string>>(), "erp",
+            Arg.Any<IEnumerable<string>>(), 0, true).Returns("mfa-access");
+        var permissions = Substitute.For<IPermissionService>();
+        permissions.GetUserAllPermissionCodesAsync(seed.User.Id, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<string>());
+        var service = CreateAuthService(seed, Substitute.For<IPatientAccessGuard>(), users, signIn, tokens, permissions);
+
+        var result = await service.LoginAsync(new LoginRequest
+        {
+            Email = seed.User.Email,
+            Password = "Synthetic!Pass2026",
+            Application = "erp",
+            AuthenticatorCode = code,
+        });
+
+        Assert.Equal(issued ? "mfa-access" : null, result?.AccessToken);
+        Assert.Null(await service.RefreshAsync(RefreshTokenValue));
+        tokens.Received(issued ? 1 : 0).GenerateAccessToken(seed.User, Arg.Any<IEnumerable<string>>(),
+            "erp", Arg.Any<IEnumerable<string>>(), 0, true);
+    }
+
     [Fact]
     public async Task RefreshAsync_PacienteInactivo_NoRotaElTokenNiEmiteTokens()
     {

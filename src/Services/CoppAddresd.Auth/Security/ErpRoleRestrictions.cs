@@ -5,6 +5,8 @@ namespace CoppAddresd.Auth.Security;
 
 internal sealed record ErpRoleRestrictions(bool RequiresMfa, bool ReadOnly)
 {
+    internal const string MfaClaim = "erp_mfa";
+
     private static readonly string[] AdminRoles = ["Admin", "clinical_admin", "OrganizationAdmin", "ClinicAdmin"];
 
     public static async Task<ErpRoleRestrictions> ResolveAsync(

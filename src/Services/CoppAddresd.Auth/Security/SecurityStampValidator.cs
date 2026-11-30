@@ -65,7 +65,7 @@ public class SecurityStampValidator : ISecurityStampValidator
 
         var roles = await _userManager.GetRolesAsync(user);
         var restrictions = await ErpRoleRestrictions.ResolveAsync(_db, userId, roles, ct);
-        return (!restrictions.RequiresMfa || principal.HasClaim("amr", "mfa"))
+        return (!restrictions.RequiresMfa || principal.HasClaim(ErpRoleRestrictions.MfaClaim, "true"))
             && restrictions.ReadOnly == principal.IsInRole("Auditor");
     }
 }

@@ -371,6 +371,20 @@ app.UseHttpsRedirection();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (context, next) =>
+{
+    if (context.User.IsInRole("Auditor")
+        && !context.Request.Path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase)
+        && !context.Request.Path.Equals("/api/auth/refresh", StringComparison.OrdinalIgnoreCase)
+        && !HttpMethods.IsGet(context.Request.Method)
+        && !HttpMethods.IsHead(context.Request.Method) && !HttpMethods.IsOptions(context.Request.Method))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+
+    await next(context);
+});
 app.MapControllers();
 app.MapHealthChecks("/health");
 

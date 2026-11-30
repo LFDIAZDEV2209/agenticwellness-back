@@ -44,7 +44,7 @@ public class TokenService : ITokenService
         };
 
         if (mfa)
-            claims.Add(new Claim("amr", "mfa"));
+            claims.Add(new Claim(Security.ErpRoleRestrictions.MfaClaim, "true"));
 
         if (!string.IsNullOrWhiteSpace(user.Email))
             claims.Add(new Claim(ClaimTypes.Email, user.Email));

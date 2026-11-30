@@ -796,7 +796,7 @@ public sealed class OtpServiceTests
         public int RefreshTokenCalls { get; private set; }
 
         public string GenerateAccessToken(
-            ApplicationUser user, IEnumerable<string> roles, string audience, IEnumerable<string> permissions, long applicationSessionVersion = 0)
+            ApplicationUser user, IEnumerable<string> roles, string audience, IEnumerable<string> permissions, long applicationSessionVersion = 0, bool mfa = false)
         {
             AccessTokenCalls++;
             return "fake-access-token";

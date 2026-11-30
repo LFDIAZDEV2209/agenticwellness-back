@@ -26,7 +26,7 @@ public class InternalScopedAssignmentsController(IScopedPermissionService scoped
 
         return Ok(new
         {
-            roles = snapshot.Roles.Select(r => new { r.RoleId, r.RoleName, r.ScopeType, r.ScopeId }),
+            roles = snapshot.Roles.Select(r => new { r.RoleId, r.RoleName, r.ScopeType, r.ScopeId, r.IsActive }),
             permissions = snapshot.Permissions.Select(p => new
             {
                 p.PermissionId,
