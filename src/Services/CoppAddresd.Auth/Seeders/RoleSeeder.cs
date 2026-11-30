@@ -123,6 +123,9 @@ public static class RoleSeeder
         "CareCoordinator",
         "Finance",
         "Auditor",
+        "clinical_admin",
+        "coach",
+        "content_reviewer",
     ];
 
     public static async Task SeedAsync(
@@ -159,6 +162,11 @@ public static class RoleSeeder
             // La matriz es exacta en sus capacidades, también sobre roles ya sembrados.
             // El resto de permisos administrativos conserva su configuración existente.
             var codes = permissionCodes;
+            if (roleName == "Auditor")
+            {
+                await dbContext.RolePermissions.Where(rp => rp.RoleId == role.Id
+                    && !codes.Contains(rp.Permission.Code)).ExecuteDeleteAsync(ct);
+            }
             if (roleName is "ClinicalDirector" or "NutritionReviewer" or "CareCoordinator")
             {
                 codes = permissionCodes.Except(WellbeingRolePermissions.ManagedCodes)
@@ -412,6 +420,22 @@ public static class RoleSeeder
         string[] Permissions
     )[] DefaultRoles =
     [
+        ("clinical_admin", "Administraci?n cl?nica de bienestar",
+        [
+            PermissionCodes.PatientsView, PermissionCodes.PatientsDelete, PermissionCodes.PatientsExport,
+            PermissionCodes.WellnessView, PermissionCodes.WellnessManage,
+            PermissionCodes.WellnessParametersPublish, PermissionCodes.ProgramProfile360View,
+            "Program.Export",
+        ]),
+        ("coach", "Acompa?amiento y edici?n de planes en su alcance",
+        [
+            PermissionCodes.PatientsViewOwn, PermissionCodes.WellnessView, PermissionCodes.WellnessManage,
+            PermissionCodes.ProgramProfile360View,
+        ]),
+        ("content_reviewer", "Revisi?n y aprobaci?n editorial de bienestar",
+        [
+            PermissionCodes.WellnessView, PermissionCodes.WellnessContentApprove,
+        ]),
         (
             "NutritionReviewer",
             "Nutricionista revisor: valida y aprueba planes de las personas a su cargo",

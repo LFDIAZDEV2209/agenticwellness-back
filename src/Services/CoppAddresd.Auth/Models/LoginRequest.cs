@@ -42,4 +42,7 @@ public record LoginRequest
     /// True: cookie de refresh persistente (7 días). False: cookie de sesión (8 horas).
     /// </summary>
     public bool RememberMe { get; init; }
+
+    [RegularExpression("^[0-9]{6}$")]
+    public string? AuthenticatorCode { get; init; }
 }

@@ -182,6 +182,20 @@ public class AuthService : IAuthService
         }
 
         var roles = await _userManager.GetRolesAsync(user);
+        var mfa = false;
+        if (application.Code == "erp")
+        {
+            var restrictions = await Security.ErpRoleRestrictions.ResolveAsync(_dbContext, user.Id, roles, ct);
+            if (restrictions.ReadOnly && !roles.Contains("Auditor"))
+                roles.Add("Auditor");
+            if (restrictions.RequiresMfa)
+            {
+                if (!await VerifyAuthenticatorAsync(user, request.AuthenticatorCode))
+                    return null;
+                mfa = true;
+            }
+        }
+
         // Permisos actuales (directos + via rol) al momento del login: se emiten
         // como claims en el access token para que la autorización no consulte BD.
         var permissions = await _permissionService.GetUserAllPermissionCodesAsync(user.Id, ct);
@@ -190,7 +204,8 @@ public class AuthService : IAuthService
             roles,
             application.Code,
             permissions,
-            access.SessionVersion
+            access.SessionVersion,
+            mfa
         );
         var refreshToken = await _tokenService.GenerateRefreshTokenAsync(
             user.Id,
@@ -211,6 +226,33 @@ public class AuthService : IAuthService
             TokenType: "Bearer",
             ExpiresIn: _jwtSettings.AccessTokenExpirationMinutes * 60
         );
+    }
+
+    private async Task<bool> VerifyAuthenticatorAsync(ApplicationUser user, string? code)
+    {
+        if (!await _userManager.GetTwoFactorEnabledAsync(user) || code is null)
+            return false;
+
+        if (!await _userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, code))
+        {
+            await _userManager.AccessFailedAsync(user);
+            return false;
+        }
+
+        var previous = await _userManager.GetAuthenticationTokenAsync(user, "ErpMfa", "RecentCodes");
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var recent = (previous ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Where(entry => long.TryParse(entry.Split(':')[0], out var issued) && now - issued < 180)
+            .ToList();
+        if (recent.Any(entry => entry.EndsWith(":" + code, StringComparison.Ordinal)))
+            return false;
+
+        recent.Add($"{now}:{code}");
+        // El sello de concurrencia de Identity impide consumir el mismo código simultáneamente.
+        if (!(await _userManager.SetAuthenticationTokenAsync(user, "ErpMfa", "RecentCodes", string.Join(',', recent))).Succeeded)
+            return false;
+
+        return (await _userManager.ResetAccessFailedCountAsync(user)).Succeeded;
     }
 
     public async Task<TokenResult?> RefreshAsync(
@@ -291,6 +333,16 @@ public class AuthService : IAuthService
         )
             return null;
 
+        var roles = await _userManager.GetRolesAsync(storedToken.User);
+        if (storedToken.Application.Code == "erp")
+        {
+            var restrictions = await Security.ErpRoleRestrictions.ResolveAsync(_dbContext, storedToken.UserId, roles, ct);
+            if (restrictions.RequiresMfa)
+                return null;
+            if (restrictions.ReadOnly && !roles.Contains("Auditor"))
+                roles.Add("Auditor");
+        }
+
         // Reclamación ATÓMICA del token: un solo UPDATE condicional revoca el
         // token SI y SOLO SI aún no fue usado (REQ-REFRESH-01). Dos solicitudes
         // concurrentes con el mismo token compiten por este UPDATE: solo una
@@ -334,7 +386,6 @@ public class AuthService : IAuthService
 
         await _dbContext.SaveChangesAsync(ct);
 
-        var roles = await _userManager.GetRolesAsync(storedToken.User);
         // Re-cálculo de permisos en cada refresh: el nuevo access token refleja
         // el estado ACTUAL (no copia claims del token anterior).
         var permissions = await _permissionService.GetUserAllPermissionCodesAsync(
@@ -413,6 +464,13 @@ public class AuthService : IAuthService
         string? application = null
     )
     {
+        if (application is null or "erp")
+        {
+            await _dbContext.UserApplications
+                .Where(x => x.UserId == userId && x.Application.Code == "erp")
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.SessionVersion, x => x.SessionVersion + 1), ct);
+        }
+
         var activeTokens = await _dbContext
             .RefreshTokens.Where(rt =>
                 rt.UserId == userId

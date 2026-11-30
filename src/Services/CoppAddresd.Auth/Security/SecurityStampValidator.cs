@@ -59,8 +59,14 @@ public class SecurityStampValidator : ISecurityStampValidator
             .Where(x => x.UserId == userId && x.Application.Code == "erp")
             .Select(x => new { x.IsSuspended, x.SessionVersion, x.Application.IsActive })
             .SingleOrDefaultAsync(ct);
-        return access is not null && access.IsActive && !access.IsSuspended
-            && ErpSessionVersion.Matches(principal.FindFirst("application_session_version")?.Value, access.SessionVersion);
+        if (access is null || !access.IsActive || access.IsSuspended
+            || !ErpSessionVersion.Matches(principal.FindFirst("application_session_version")?.Value, access.SessionVersion))
+            return false;
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var restrictions = await ErpRoleRestrictions.ResolveAsync(_db, userId, roles, ct);
+        return (!restrictions.RequiresMfa || principal.HasClaim("amr", "mfa"))
+            && restrictions.ReadOnly == principal.IsInRole("Auditor");
     }
 }
 

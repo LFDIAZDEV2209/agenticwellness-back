@@ -724,6 +724,14 @@ public class OtpService : IOtpService
         if (access is null || access.IsSuspended)
             return null;
         var roles = await _userManager.GetRolesAsync(user);
+        if (application.Code == "erp")
+        {
+            var restrictions = await Security.ErpRoleRestrictions.ResolveAsync(_dbContext, user.Id, roles, ct);
+            if (restrictions.RequiresMfa)
+                return null;
+            if (restrictions.ReadOnly && !roles.Contains("Auditor"))
+                roles.Add("Auditor");
+        }
         var permissions = await _permissionService.GetUserAllPermissionCodesAsync(user.Id, ct);
         var accessToken = _tokenService.GenerateAccessToken(
             user,
