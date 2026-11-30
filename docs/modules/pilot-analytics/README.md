@@ -32,7 +32,7 @@ La API valida campos, claves duplicadas, dimensiones y fecha (desde 2020 hasta c
 
 La API deriva `subject` del identificador autenticado con HMAC-SHA-256. Configurar `PilotAnalytics__PseudonymKey` con 32 bytes aleatorios codificados en Base64 desde el gestor de secretos. Mantener la misma clave en todas las réplicas y durante el piloto para conservar la correlación y deduplicación de reintentos. El UUID del usuario no se almacena en este módulo. Los eventos se mantienen en PostgreSQL propio. El resumen entrega únicamente conteos y tasas a administradores ERP.
 
-Antes de desplegar, inyectar el mismo secreto en API y Auth y aplicar las migraciones de analítica. La API valida la clave al arrancar en `Production`. Si en ejecución la configuración falta o es inválida, la ingesta responde `503`. En otros entornos se puede arrancar sin clave.
+Antes de desplegar, inyectar el mismo secreto en API y Auth y aplicar las migraciones de analítica. Solo `Production` exige la clave al arrancar. Todo entorno comprueba el formato si se configura una clave. Si en ejecución la clave falta o es inválida, la ingesta responde `503`.
 
 ## Cola móvil y reintentos
 

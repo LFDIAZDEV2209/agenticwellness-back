@@ -4,6 +4,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using CoppAddresd.Api.Configuration;
 using CoppAddresd.Api.Controllers;
 using CoppAddresd.Application.Common.Behaviors;
@@ -13,11 +15,17 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Extensions;
 using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi.Validations;
 using NSubstitute;
+using Swashbuckle.AspNetCore.Swagger;
 
 namespace CoppAddresd.UnitTests.Wellness365;
 
@@ -31,13 +39,13 @@ public sealed class Motor365ApiContractTests
         { "/v1/people/{id}", "get", [200, 400, 401, 403, 404, 500, 503] },
         { "/v1/people/{id}", "put", [200, 400, 401, 403, 404, 409, 413, 415, 422, 500, 503] },
         { "/v1/people/{id}/plan", "get", [200, 400, 401, 403, 404, 409, 500, 503] },
-        { "/v1/people/{id}/plan/{day}", "get", [200, 400, 401, 403, 404, 409, 500, 503] },
+        { "/v1/people/{id}/plan/{day}", "get", [200, 400, 401, 403, 404, 409, 422, 500, 503] },
         { "/v1/people/{id}/logs/{day}", "put", [200, 400, 401, 403, 404, 409, 413, 415, 422, 500, 503] },
         { "/v1/people/{id}/events", "get", [200, 400, 401, 403, 404, 409, 500, 503] },
         { "/v1/engine/params", "get", [200, 401, 403, 500, 503] },
         { "/v1/engine/params", "put", [200, 400, 401, 403, 409, 413, 415, 422, 500, 503] },
-        { "/v1/catalog/foods", "get", [200, 401, 403, 500, 503] },
-        { "/v1/catalog/exercises", "get", [200, 401, 403, 500, 503] },
+        { "/v1/catalog/foods", "get", [200, 401, 403, 409, 500, 503] },
+        { "/v1/catalog/exercises", "get", [200, 401, 403, 409, 500, 503] },
         { "/v1/audit", "get", [200, 400, 401, 403, 500, 503] },
         { "/v1/health", "get", [200, 500, 503] },
     };
@@ -62,6 +70,7 @@ public sealed class Motor365ApiContractTests
             var operation = paths.GetProperty(path).GetProperty(method);
             Assert.StartsWith("Motor365", operation.GetProperty("operationId").GetString());
             var responses = operation.GetProperty("responses");
+            Assert.Equal(codes.Order(), responses.EnumerateObject().Select(r => int.Parse(r.Name)).Order());
             foreach (var code in codes)
             {
                 var definition = responses.GetProperty(code.ToString());
@@ -73,6 +82,73 @@ public sealed class Motor365ApiContractTests
             }
         }
         Assert.Empty(paths.GetProperty("/v1/health").GetProperty("get").GetProperty("security")[0].EnumerateObject());
+    }
+
+    [Fact]
+    public async Task OpenApi_publicado_es_valido_y_coincide_con_el_documento_versionado()
+    {
+        await using var entryPoint = new WebApplicationFactory<CoppAddresd.Api.ApiEntryPoint>();
+        await using var app = entryPoint.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            builder.UseSetting("SkipDatabaseInitialization", "true");
+            builder.UseSetting("Storage:SignatureKey", "synthetic-signature-only-for-motor365-contract");
+            builder.UseSetting("ConnectionStrings:DefaultConnection", "Host=127.0.0.1;Port=1;Database=unused;Username=unused");
+            builder.UseSetting("Jwt:Secret", "synthetic-jwt-secret-only-for-motor365-contract");
+            builder.UseSetting("Jwt:Issuer", "synthetic-motor365");
+            builder.UseSetting("PilotAnalytics:PseudonymKey", Convert.ToBase64String(new byte[32]));
+            builder.ConfigureServices(services => services.RemoveAll<IHostedService>());
+        });
+        using var client = app.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        var published = await client.GetStringAsync("/swagger/motor365/swagger.json");
+        var document = app.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("motor365");
+        Assert.Empty(document.Validate(ValidationRuleSet.GetDefaultRuleSet()));
+
+        var exportPath = Environment.GetEnvironmentVariable("COP_MOTOR365_OPENAPI_EXPORT");
+        if (!string.IsNullOrEmpty(exportPath))
+        {
+            await File.WriteAllTextAsync(exportPath, published + Environment.NewLine);
+            return;
+        }
+
+        var snapshot = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Wellness365", "openapi.json"));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(snapshot), JsonNode.Parse(published)),
+            "El OpenAPI publicado cambió. Si el cambio es intencional, actualiza docs/api/motor365/v1/openapi.json.");
+    }
+
+    [Theory]
+    [InlineData("foods", "es", "es")]
+    [InlineData("exercises", "en-US", "en")]
+    public async Task Catalogo_sin_revision_vigente_publica_el_codigo_que_devuelve(string catalog, string acceptLanguage, string language)
+    {
+        await using var app = await HostAsync(contentUnavailable: true);
+        using var client = app.GetTestClient();
+        Authenticate(client, "app", null);
+        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(acceptLanguage);
+        using var response = await client.GetAsync($"/v1/catalog/{catalog}");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var error = Assert.IsType<MotorApiError>(await response.Content.ReadFromJsonAsync<MotorApiError>());
+        Assert.Equal("plan_locked", error.Code);
+        Assert.Equal(language == "es" ? error.Messages.Es : error.Messages.En, error.Message);
+        Assert.Equal(language, Assert.Single(response.Content.Headers.ContentLanguage));
+        Assert.Equal("content_review_unavailable", error.Status?.Code);
+        Assert.Equal("plan_locked", app.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("motor365")
+            .Paths[$"/v1/catalog/{catalog}"].Operations[OperationType.Get].Responses["409"].Description);
+    }
+
+    [Fact]
+    public async Task Publicacion_previa_exige_revision_para_escribir_parametros()
+    {
+        await using var app = await HostAsync(contentUnavailable: true);
+        using var client = app.GetTestClient();
+        Authenticate(client, "erp", "clinical_admin");
+        using var response = await client.PutAsJsonAsync("/v1/engine/params", new { @params = new { } });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var error = Assert.IsType<MotorApiError>(await response.Content.ReadFromJsonAsync<MotorApiError>());
+        Assert.Equal("content_review_required", error.Code);
+        Assert.NotEqual(error.Messages.Es, error.Messages.En);
+        Assert.Contains(error.Code, app.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("motor365")
+            .Paths["/v1/engine/params"].Operations[OperationType.Put].Responses["409"].Description);
     }
 
     [Theory]
@@ -157,11 +233,12 @@ public sealed class Motor365ApiContractTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", new JwtSecurityTokenHandler().WriteToken(jwt));
     }
 
-    private static async Task<WebApplication> HostAsync()
+    private static async Task<WebApplication> HostAsync(bool contentUnavailable = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
-        builder.Services.AddControllers().AddApplicationPart(typeof(Motor365Controller).Assembly);
+        builder.Services.AddControllers().AddApplicationPart(typeof(Motor365Controller).Assembly)
+            .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {
@@ -179,9 +256,12 @@ public sealed class Motor365ApiContractTests
         store.ReadAuditAsync(1, 20, Arg.Any<CancellationToken>()).Returns(Array.Empty<MotorAuditEntry>());
         builder.Services.AddSingleton(store);
         var content = Substitute.For<IMotor365ContentStore>();
-        content.HasPublishedAsync(Arg.Any<CancellationToken>()).Returns(false);
+        content.HasPublishedAsync(Arg.Any<CancellationToken>()).Returns(contentUnavailable);
+        IReadOnlyList<Motor365ParameterDraft> releases = contentUnavailable
+            ? [new() { Area = "nutrition", EngineVersion = "previous", ParametersJson = "{}", Hash = "", Reason = "fixture" }]
+            : [];
         content.PublishedContentAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Array.Empty<Motor365ParameterDraft>());
+            .Returns(releases);
         builder.Services.AddSingleton(content);
         builder.Services.AddMediatR(cfg =>
         {

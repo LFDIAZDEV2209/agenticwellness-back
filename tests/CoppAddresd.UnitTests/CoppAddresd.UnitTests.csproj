@@ -42,6 +42,8 @@
 
   <ItemGroup>
     <None Update="Wellness365/Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/api/motor365/v1/openapi.json" Link="Wellness365/openapi.json"
+          CopyToOutputDirectory="PreserveNewest" />
     <None Update="Nutrition/Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Fuente versionada sin secretos: los tests nunca leen appsettings privados del entorno. -->
     <None Include="../../src/CoppAddresd.Api/appsettings.Example.json"
