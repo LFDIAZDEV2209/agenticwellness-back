@@ -25,16 +25,24 @@ public sealed class AgentPromptPublicationGate(IAgentPromptRejectionAudit audit)
 {
     public async Task EnsureAllowedAsync(AgentTypeVersion version, string operation, CancellationToken ct)
     {
+        var violations = await EvaluateAndAuditAsync(version, operation, ct);
+        if (violations.Count > 0)
+            throw new AgentPromptPolicyException(violations);
+    }
+
+    internal async Task<IReadOnlyList<AgentPromptPolicyViolation>> EvaluateAndAuditAsync(
+        AgentTypeVersion version, string operation, CancellationToken ct)
+    {
         ct.ThrowIfCancellationRequested();
         var violations = AgentPromptPolicy.Evaluate(version.Config, ct, out var prompts);
         if (violations.Count == 0)
-            return;
+            return violations;
 
         var hashes = prompts.ToDictionary(
             pair => pair.Key,
             pair => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(pair.Value))));
         var rules = violations.Select(violation => violation.Code).Distinct(StringComparer.Ordinal).ToArray();
         await audit.RecordAsync(version.AgentTypeId, version.Id, operation, rules, hashes, ct);
-        throw new AgentPromptPolicyException(violations);
+        return violations;
     }
 }

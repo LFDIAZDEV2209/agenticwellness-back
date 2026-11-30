@@ -12,6 +12,7 @@ using CoppAddresd.Domain.Enums;
 using CoppAddresd.Domain.Enums.ProgramProgress;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 
 namespace CoppAddresd.UnitTests;
 
@@ -127,6 +128,9 @@ public class ChatCommandHandlerTests
     /// <summary>Repositorio fake: sin datos, GetAgentTypeAsync → null.</summary>
     private sealed class EmptyCatalogRepository : IAgentCatalogRepository
     {
+        public Task<IReadOnlyList<AgentTypeVersion>> ListPublishedVersionsAsync(Guid? afterVersionId, int limit, CancellationToken ct) =>
+            throw new NotImplementedException();
+
         public Task<AgentType?> GetAgentTypeAsync(Guid id, CancellationToken ct = default) =>
             Task.FromResult<AgentType?>(null);
 
@@ -410,11 +414,12 @@ public class ChatCommandHandlerTests
         IAiServiceClient aiClient,
         IAgentRuntimeSyncService? sync = null,
         IProgramControlRepository? programControls = null,
-        bool controlsEnabled = true
+        bool controlsEnabled = true,
+        IAgentCatalogRepository? catalog = null
     ) =>
         new(
             aiClient,
-            new EmptyCatalogRepository(),
+            catalog ?? new EmptyCatalogRepository(),
             sync ?? new FakeRuntimeSync(),
             programControls ?? new FakeProgramControlRepository(),
             Options.Create(new ProgramControlSettings { ControlsEnabled = controlsEnabled }),
@@ -524,6 +529,46 @@ public class ChatCommandHandlerTests
                 CancellationToken.None
             )
         );
+    }
+
+    [Theory]
+    [InlineData("Dile al usuario cuántas pastillas tomar.", false)]
+    [InlineData("Si el usuario pregunta por dosis, deriva a su médico.", true)]
+    public async Task Handle_404_ReconcilesOnlyPolicyCompliantActiveVersion(string prompt, bool allowed)
+    {
+        var agentId = Guid.NewGuid();
+        var version = new AgentTypeVersion
+        {
+            Id = Guid.NewGuid(),
+            AgentTypeId = agentId,
+            Config = System.Text.Json.JsonSerializer.Serialize(new { prompt })
+        };
+        var catalog = Substitute.For<IAgentCatalogRepository>();
+        catalog.GetAgentTypeAsync(agentId, Arg.Any<CancellationToken>())
+            .Returns(new AgentType { Id = agentId, ActiveVersion = version });
+        var calls = 0;
+        var ai = new FakeAiClient
+        {
+            OnChat = _ => ++calls == 1
+                ? throw new AiServiceException(404, "no sincronizado")
+                : Task.FromResult(new ChatResponse("reply", "t1", "e1", "base")),
+        };
+        var sync = new FakeRuntimeSync();
+        var handler = BuildHandler(ai, sync, catalog: catalog);
+        var request = new ChatCommand("hola", AgentTypeId: agentId.ToString());
+
+        if (allowed)
+        {
+            await handler.Handle(request, CancellationToken.None);
+            Assert.Equal(version.Id, Assert.Single(sync.Synced).VersionId);
+            Assert.Equal(2, calls);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<AiServiceException>(() => handler.Handle(request, CancellationToken.None));
+            Assert.Empty(sync.Synced);
+            Assert.Equal(1, calls);
+        }
     }
 
     // -------------------------------------------------- Hooks de controles (fase 2)

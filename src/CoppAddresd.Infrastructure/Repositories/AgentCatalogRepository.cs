@@ -176,6 +176,25 @@ public sealed class AgentCatalogRepository(AppDbContext dbContext) : IAgentCatal
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.AgentTypeId == agentTypeId && x.IsActive, ct);
 
+    public async Task<IReadOnlyList<AgentTypeVersion>> ListPublishedVersionsAsync(
+        Guid? afterVersionId, int limit, CancellationToken ct)
+    {
+        var query = dbContext.AgentTypeVersions.AsNoTracking()
+            .Where(version => version.IsActive || version.AgentType!.ActiveVersionId == version.Id);
+        if (afterVersionId is { } cursor)
+            query = query.Where(version => version.Id.CompareTo(cursor) > 0);
+
+        return await query.OrderBy(version => version.Id)
+            .Take(limit)
+            .Select(version => new AgentTypeVersion
+            {
+                Id = version.Id,
+                AgentTypeId = version.AgentTypeId,
+                Config = version.Config,
+            })
+            .ToListAsync(ct);
+    }
+
     // --- Knowledge bases ---
 
     public async Task<KnowledgeBase?> GetKnowledgeBaseAsync(Guid id, CancellationToken ct = default)
