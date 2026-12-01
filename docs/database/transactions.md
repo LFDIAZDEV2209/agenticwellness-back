@@ -28,6 +28,14 @@ con `FOR SHARE` la cuenta original y verifica la audiencia, el usuario,
 el stamp y la versión de sesión de acceso a la app. Solo después vincula
 el pago y cancela los envíos pendientes. Un usuario ajeno no muta el estado.
 
+En `PaidActivationEmailWorker` el envío SMTP se realiza sin transacción
+abierta. Al terminar, la transacción corta Read Committed guarda el resultado
+observado y ajusta la cola únicamente si coinciden la revisión y el lease
+del intento. Una revisión posterior conserva su programación. El resultado
+se identifica por pago, revisión e intento, sin almacenar destinatarios ni
+cuerpo del correo en el historial de intentos. Un error de persistencia
+revierte ambas escrituras y no se presenta como entrega confirmada.
+
 `UserService.CreateCoreAsync` guarda cuenta Identity, estado inicial, roles
 globales/directos, acceso ERP explícito y eventual rol scoped en una transacción
 Read Committed. El CSV reutiliza esa unidad por fila; una fila inactiva nunca

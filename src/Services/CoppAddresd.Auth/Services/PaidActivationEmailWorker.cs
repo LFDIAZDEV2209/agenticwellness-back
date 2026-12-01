@@ -65,6 +65,7 @@ internal sealed class PaidActivationEmailWorker(
             return;
 
         DateTime? nextAttempt = null;
+        var outcome = "skipped";
         try
         {
             // Puede haber envíos pendientes cuando cambian los destinatarios del piloto.
@@ -81,6 +82,8 @@ internal sealed class PaidActivationEmailWorker(
                     new Dictionary<string, string?> { ["enlace_activacion"] = links.Issue(job) }
                 ), emailSettings.Value, stagingOrigin);
                 await sender.SendAsync(message, deadline.Token);
+                // El relay aceptó el mensaje. No es confirmación de llegada al buzón.
+                outcome = "accepted";
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -92,9 +95,14 @@ internal sealed class PaidActivationEmailWorker(
             logger.LogWarning("Falló el correo de activación de prueba ({ErrorType}).", error.GetType().Name);
             if (job.EmailAttempts < MaxAttempts)
                 nextAttempt = DateTime.UtcNow.AddSeconds(job.EmailAttempts == 1 ? 10 : 30);
+            outcome = nextAttempt.HasValue ? "retrying" : "failed";
         }
 
-        await db.PaidActivations
+        // La operación SMTP quedó fuera de la transacción. Guardamos el
+        // resultado y actualizamos la cola solo si este intento aún posee el lease.
+        var occurredAt = DateTime.UtcNow;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var updated = await db.PaidActivations
             .Where(activation =>
                 activation.PaymentId == paymentId
                 && activation.EmailRevision == job.EmailRevision
@@ -103,6 +111,17 @@ internal sealed class PaidActivationEmailWorker(
                 .SetProperty(activation => activation.NextEmailAttemptAt, nextAttempt)
                 .SetProperty(activation => activation.EmailLeaseUntil, (DateTime?)null),
                 ct);
+        if (updated == 0 && outcome == "retrying")
+            outcome = "failed";
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO auth."PaidActivationEmailAttempts"
+                ("PaymentId", "EmailRevision", "Attempt", "Outcome", "OccurredAt")
+            SELECT {paymentId}, {job.EmailRevision}, {job.EmailAttempts}, {outcome}, {occurredAt}
+            FROM auth."PaidActivations" WHERE "PaymentId" = {paymentId}
+            ON CONFLICT ("PaymentId", "EmailRevision", "Attempt") DO NOTHING
+            """, ct);
+        await tx.CommitAsync(ct);
     }
 
     private static IQueryable<PaidActivation> Due(AuthDbContext db, DateTime now) =>

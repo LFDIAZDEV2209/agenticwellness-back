@@ -14,6 +14,7 @@ public sealed class PaidActivation
     public int AmountCents { get; set; }
     public string Language { get; set; } = null!;
     public DateTime ConfirmedAt { get; set; }
+    public DateTime? TrialStartedAt { get; set; }
     public DateTime LastEmailRequestedAt { get; set; }
     public DateTime? NextEmailAttemptAt { get; set; }
     public DateTime? EmailLeaseUntil { get; set; }
@@ -42,5 +43,14 @@ public sealed class PaidMembershipDemoEvent
     public int Revision { get; set; }
     public string Kind { get; set; } = null!;
     public int AmountCents { get; set; }
+    public DateTime OccurredAt { get; set; }
+}
+
+public sealed class PaidActivationEmailAttempt
+{
+    public Guid PaymentId { get; set; }
+    public int EmailRevision { get; set; }
+    public int Attempt { get; set; }
+    public string Outcome { get; set; } = null!;
     public DateTime OccurredAt { get; set; }
 }

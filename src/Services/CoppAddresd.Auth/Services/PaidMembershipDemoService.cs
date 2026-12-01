@@ -57,6 +57,7 @@ public sealed class PaidMembershipDemoService(AuthDbContext db)
         switch (kind)
         {
             case "activate" when !payment.MembershipPaid:
+                payment.TrialStartedAt ??= payment.ConfirmedAt;
                 payment.MembershipState = "active";
                 payment.MembershipPaid = true;
                 payment.ConfirmedAt = now;

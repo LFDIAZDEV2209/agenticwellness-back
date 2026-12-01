@@ -115,13 +115,14 @@ public sealed class PaidActivationService(
         var expiresAt = trial ? now.AddDays(PaidMembershipDemoService.TrialDays)
             : PaidMembershipDemoService.AddPeriod(now, plan);
         DateTime? emailAttempt = trial ? null : now;
+        DateTime? trialStartedAt = trial ? now : null;
         // El registro original conserva el pagador y encarga el correo en la misma escritura.
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO auth."PaidActivations"
-                ("PaymentId", "Email", "Plan", "AmountCents", "Language", "ConfirmedAt", "LastEmailRequestedAt",
+                ("PaymentId", "Email", "Plan", "AmountCents", "Language", "ConfirmedAt", "TrialStartedAt", "LastEmailRequestedAt",
                  "NextEmailAttemptAt", "EmailRevision", "EmailAttempts", "MembershipState",
                  "MembershipExpiresAt", "MembershipPaid", "MembershipRevision", "CheckoutKeyHash")
-            VALUES ({paymentId}, {email}, {plan}, {amountCents}, {language}, {now}, {now}, {emailAttempt}, 1, 0,
+            VALUES ({paymentId}, {email}, {plan}, {amountCents}, {language}, {now}, {trialStartedAt}, {now}, {emailAttempt}, 1, 0,
                     {state}, {expiresAt}, {!trial}, 0, {hash})
             ON CONFLICT ("PaymentId") DO NOTHING
             """, ct);
