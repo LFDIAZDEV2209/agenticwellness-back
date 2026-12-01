@@ -1,4 +1,5 @@
 using CoppAddresd.Auth.Configuration;
+using CoppAddresd.Auth.Constants;
 using CoppAddresd.Auth.Data;
 using CoppAddresd.Auth.Entities;
 using Microsoft.AspNetCore.Identity;
@@ -91,10 +92,12 @@ public static class AdminSeeder
 
         // La matriz §10.1 reserva la edición de notas internas al nutricionista.
         // Admin conserva lectura y su excepción de alcance, no esta escritura.
+        string[] excluded = [PermissionCodes.NutritionNotesManage,
+            PermissionCodes.ProgramFollowUpView, PermissionCodes.ProgramFollowUpManage];
         await dbContext.RolePermissions.Where(rp => rp.RoleId == adminRole.Id
-            && rp.Permission.Code == "Nutrition.NotesManage").ExecuteDeleteAsync(ct);
+            && excluded.Contains(rp.Permission.Code)).ExecuteDeleteAsync(ct);
         var allPermissions = await dbContext.Permissions
-            .Where(p => p.Code != "Nutrition.NotesManage").ToListAsync(ct);
+            .Where(p => !excluded.Contains(p.Code)).ToListAsync(ct);
         var adminRolePermissions = await dbContext
             .RolePermissions.Where(rp => rp.RoleId == adminRole.Id)
             .Select(rp => rp.PermissionId)

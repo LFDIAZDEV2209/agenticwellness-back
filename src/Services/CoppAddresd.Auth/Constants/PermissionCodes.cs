@@ -137,6 +137,8 @@ public static class PermissionCodes
     public const string NutritionPlansApprove = "NutritionPlans.Approve";
     // Capacidades de Bienestar separadas de dashboards y de las escrituras.
     public const string ProgramProfile360View = "Program.Profile360View";
+    public const string ProgramFollowUpView = "Program.FollowUpView";
+    public const string ProgramFollowUpManage = "Program.FollowUpManage";
     public const string ProgramAiView = "Program.AiView";
     public const string ProgramAiManage = "Program.AiManage";
     public const string NutritionView = "Nutrition.View";
@@ -279,6 +281,8 @@ public static class PermissionCodes
         yield return WellnessContentApprove;
         yield return NutritionPlansApprove;
         yield return ProgramProfile360View;
+        yield return ProgramFollowUpView;
+        yield return ProgramFollowUpManage;
         yield return ProgramAiView;
         yield return ProgramAiManage;
         yield return NutritionView;

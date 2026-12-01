@@ -74,7 +74,10 @@ public sealed partial class NutritionPlanWorkflowTests
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
         {
             o.MapInboundClaims = false;
-            o.TokenValidationParameters = new() { IssuerSigningKey = key, ValidIssuer = "timeline-qa", ValidAudiences = ["app", "erp"] };
+            o.TokenValidationParameters = new()
+            {
+                IssuerSigningKey = key, ValidIssuer = "timeline-qa", ValidAudiences = ["app", "erp"], RoleClaimType = "role",
+            };
         });
         await using var app = builder.Build();
         app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -85,11 +88,15 @@ public sealed partial class NutritionPlanWorkflowTests
         using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
 
-        string Token(string audience = "erp", bool view = true, bool export = false)
+        string Token(string audience = "erp", bool view = true, bool export = false,
+            bool follow = false, bool manage = false, bool admin = false)
         {
             var claims = new List<Claim> { new("sub", user.ToString()), new("professional_id", professional.Id.ToString()) };
             if (view) claims.Add(new("permission", PermissionCodes.ProgramProfile360View));
             if (export) claims.Add(new("permission", PermissionCodes.ProgramExport));
+            if (follow) claims.Add(new("permission", MotorFollowUpAccess.View));
+            if (manage) claims.Add(new("permission", MotorFollowUpAccess.Manage));
+            if (admin) claims.Add(new("role", "Admin"));
             return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken("timeline-qa", audience,
                 claims, expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new(key, SecurityAlgorithms.HmacSha256)));
         }
@@ -148,6 +155,55 @@ public sealed partial class NutritionPlanWorkflowTests
         Assert.Equal(user, audit.ActorUserId);
         Assert.Equal("timeline.export", audit.Action);
         Assert.Equal(4, await db.Motor365EngineEvents.CountAsync());
+
+        // El contenido privado no se mezcla con la app, la bitácora exportable ni la auditoría.
+        var followUpKey = Guid.NewGuid();
+        const string note = "Seguimiento interno sintético.";
+        async Task<HttpResponseMessage> FollowUp(Guid patientId, string token, string? text = null)
+        {
+            using var request = new HttpRequestMessage(text is null ? HttpMethod.Get : HttpMethod.Post,
+                $"/api/v1/program/erp/patients/{patientId}/motor-timeline/follow-ups");
+            request.Headers.Authorization = new("Bearer", token);
+            if (text is not null)
+            {
+                request.Headers.Add("Idempotency-Key", followUpKey.ToString());
+                request.Content = JsonContent.Create(new { kind = "note", text });
+            }
+            return await http.SendAsync(request);
+        }
+        using (var result = await FollowUp(patient.Id, Token("app", follow: true, manage: true)))
+            Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        using (var result = await FollowUp(patient.Id, Token(admin: true, export: true)))
+            Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        using (var result = await FollowUp(patient.Id, Token(follow: true), note))
+            Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        using (var result = await FollowUp(foreign.Id, Token(follow: true, manage: true, admin: true), note))
+            Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+        var writer = Token(follow: true, manage: true);
+        using (var result = await FollowUp(patient.Id, writer, note))
+        {
+            Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+            Assert.NotNull(result.Headers.Location);
+            Assert.True(result.Headers.CacheControl?.NoStore);
+        }
+        using (var result = await FollowUp(patient.Id, writer, note))
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        using (var result = await FollowUp(patient.Id, writer, "Otro texto para la misma solicitud."))
+            Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+        using (var result = await FollowUp(patient.Id, Token(follow: true)))
+        {
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            var json = await result.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(note, Assert.Single(json.GetProperty("items").EnumerateArray()).GetProperty("text").GetString());
+        }
+        using (var result = await Send(patient.Id, Token(export: true), export: true))
+        {
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            Assert.DoesNotContain(note, await result.Content.ReadAsStringAsync());
+        }
+        var followUpAudit = Assert.Single(await db.Motor365AuditLog.AsNoTracking()
+            .Where(x => x.PersonId == patient.Id && x.Action == "timeline.follow-up.create").ToArrayAsync());
+        Assert.Equal(user, followUpAudit.ActorUserId);
 
         db.Motor365EngineEvents.AddRange(Enumerable.Range(31, 43)
             .Select(day => Item(patient.Id, day, 2, 2, "modo", 14, "Decisión paginada")));

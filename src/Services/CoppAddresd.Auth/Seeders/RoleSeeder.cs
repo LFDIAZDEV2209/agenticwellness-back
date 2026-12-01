@@ -176,6 +176,13 @@ public static class RoleSeeder
                     && !codes.Contains(rp.Permission.Code)).ExecuteDeleteAsync(ct);
             }
 
+            codes = roleName switch
+            {
+                "Professional" or "Nurse" => [.. codes, PermissionCodes.ProgramFollowUpView, PermissionCodes.ProgramFollowUpManage],
+                "ClinicalDirector" => [.. codes, PermissionCodes.ProgramFollowUpView],
+                _ => codes,
+            };
+
             // Permisos por defecto (idempotente): solo agrega los que faltan.
             var assignedIds = await dbContext
                 .RolePermissions.Where(rp => rp.RoleId == role.Id)
