@@ -18,9 +18,11 @@ Un rol `Auditor` activo hace que la cuenta ERP completa sea de solo lectura incl
 
 ## MFA y sesiones
 
-El login ERP de `Admin`, `clinical_admin`, `OrganizationAdmin` y `ClinicAdmin` requiere contraseña y un TOTP de ASP.NET Identity en el campo `authenticatorCode`. La comprobación abarca las asignaciones con scope. Auth firma `erp_mfa` en el JWT y el ERP comprueba la vigencia del token en Auth en cada solicitud. Cerrar la sesión ERP cambia su versión y revoca los refresh tokens. Las cuentas administrativas vuelven a presentar TOTP al vencer el access token. Las demás conservan la rotación de refresh.
+La opción de Auth `Auth:Mfa:EnforceAdministrative` tiene valor predeterminado `false`. En ese estado, las cuentas administrativas pueden iniciar sesión con contraseña y conservar la rotación de refresh existente. Pueden enviar `authenticatorCode` para obtener un JWT con `erp_mfa` tras validar el TOTP. La publicación de parámetros sigue exigiendo esa prueba.
 
-Para enrolar una cuenta, define `AUTH_ERP_MFA_USER_ID` con su UUID y `AUTH_ERP_MFA_KEY_FILE` con una ruta nueva en un directorio accesible solo al operador. Ejecuta el binario de Auth con `--enroll-erp-mfa`. Identity genera la clave TOTP e invalida el sello de seguridad. Transfiere la clave por el canal seguro de enrolamiento y retira el archivo privado. El cliente ERP deberá enviar `authenticatorCode` en `POST /api/auth/login` con `application: "erp"`.
+Con `true` (variable de entorno `Auth__Mfa__EnforceAdministrative`), `Admin`, `clinical_admin`, `OrganizationAdmin` y `ClinicAdmin` requieren contraseña y TOTP para el login ERP, incluidas las asignaciones con scope. Los tokens administrativos sin `erp_mfa` dejan de ser válidos. Al vencer el access token de un administrador, se requiere otro login con TOTP. El ERP comprueba la vigencia del token en Auth en cada solicitud. Cerrar la sesión ERP cambia su versión y revoca los refresh tokens.
+
+Para enrolar una cuenta, define `AUTH_ERP_MFA_USER_ID` con su UUID y `AUTH_ERP_MFA_KEY_FILE` con una ruta nueva en un directorio accesible solo al operador. Ejecuta el binario de Auth con `--enroll-erp-mfa`. Identity genera la clave TOTP e invalida el sello de seguridad. Transfiere la clave por el canal seguro de enrolamiento y retira el archivo privado. Antes de activar el flag, enrola las cuentas administrativas y asegura que el cliente ERP envíe `authenticatorCode` en `POST /api/auth/login` con `application: "erp"`.
 
 ## PostgreSQL y auditoría
 
