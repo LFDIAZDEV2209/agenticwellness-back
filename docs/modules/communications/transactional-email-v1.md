@@ -184,6 +184,11 @@ normal sigue sin enviar datos al servidor. No se cambia el entorno de ECS a
   Comparte el enlace privado `/membresia#checkout-test=<código>` únicamente
   con quien ejecutará la comprobación. El código jamás se incluye en el
   correo, no se versiona y no se utiliza para reclamar un pago real.
+- Para permitir cualquier destinatario con una dirección válida en esa
+  comprobación, configura `PaidActivationDemo__ProductionAllowAllRecipients=true`.
+  El valor predeterminado es `false`. El acceso sigue requiriendo el código
+  privado, un comprobante y una ventana vigente. La opción no afecta a
+  Staging ni habilita envíos desde el checkout público.
 - Genera una clave dedicada con
   `dotnet run --project tools/PaidWelcomeKeyRing -- /ruta/privada/key.xml`.
   Inyecta su XML como `PaidActivationDemo__ProductionKeyXml` desde el mismo

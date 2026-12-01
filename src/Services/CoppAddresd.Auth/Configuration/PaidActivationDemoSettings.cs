@@ -13,13 +13,15 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
     private IReadOnlySet<string>? RestrictedRecipients { get; init; }
     private byte[]? ProductionAccessHash { get; init; }
     private DateTimeOffset? ProductionWindowEnd { get; init; }
+    private bool AllowAllProductionRecipients { get; init; }
     public bool IsProductionTest => ProductionAccessHash is not null;
     public bool RequiresCheckoutKey => RestrictedRecipients is not null;
     public Uri? PublicLinkOrigin => RequiresCheckoutKey ? WebOrigin : null;
     public bool NativeSetupEnabled => !IsProductionTest
         || LegalDocumentsFor("es") is not null || LegalDocumentsFor("en") is not null;
     private bool WindowOpen => ProductionWindowEnd is null || ProductionWindowEnd > DateTimeOffset.UtcNow;
-    public bool AllowsRecipient(string email) => WindowOpen && (RestrictedRecipients?.Contains(email) ?? true);
+    public bool AllowsRecipient(string email) =>
+        WindowOpen && (AllowAllProductionRecipients || (RestrictedRecipients?.Contains(email) ?? true));
 
     public bool AllowsCheckoutCode(string? code) => !IsProductionTest || WindowOpen
         && code?.Length == 43 && CryptographicOperations.FixedTimeEquals(
@@ -71,6 +73,8 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
             windowEnd = configuredEnd;
         }
 
+        var allowAllProductionRecipients = production
+            && configuration.GetValue<bool>("PaidActivationDemo:ProductionAllowAllRecipients");
         IReadOnlySet<string>? recipients = null;
         var smtpHost = configuration["Email:SmtpHost"];
         var loopback = environment.IsDevelopment() && IsLoopbackSmtp(smtpHost) && origin.IsLoopback;
@@ -83,7 +87,7 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
             var configured = configuration.GetSection("PaidActivationDemo:AllowedEmails").Get<string[]>() ?? [];
             recipients = configured.Select(email => email?.Trim() ?? "").Where(IsExactEmail)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (recipients.Count == 0)
+            if (recipients.Count == 0 && !allowAllProductionRecipients)
                 return disabled;
         }
 
@@ -99,6 +103,7 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
             RestrictedRecipients = recipients,
             ProductionAccessHash = accessHash,
             ProductionWindowEnd = windowEnd,
+            AllowAllProductionRecipients = allowAllProductionRecipients,
         };
         var documents = configuration.GetSection("AccountLegalConsents:Documents");
         // Production nunca usa los documentos de consentimiento sembrados por el demo.

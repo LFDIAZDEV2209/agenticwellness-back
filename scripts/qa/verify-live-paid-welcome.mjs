@@ -18,7 +18,8 @@ const inbox = loopback("PAID_WELCOME_E2E_INBOX");
 const otherReplica = loopback("PAID_WELCOME_E2E_SECOND_AUTH");
 const key = process.env.PAID_WELCOME_E2E_CHECKOUT_CODE;
 assert.match(key, /^[A-Za-z0-9_-]{43}$/);
-const recipient = "paid-production-e2e@example.test";
+const allowAll = process.env.PAID_WELCOME_E2E_ALLOW_ALL === "true";
+const recipient = allowAll ? "other-production-e2e@example.test" : "paid-production-e2e@example.test";
 const path = "/api/auth/paid-activation/demo";
 const welcomeOrigin = "https://paid-welcome.example.test";
 const post = (base, suffix, data, accessCode) => fetch(base + path + suffix, {
@@ -37,15 +38,27 @@ const checkout = {
 const noCode = { ...checkout, paymentId: randomUUID() };
 assert.equal((await post(auth, "/confirm", noCode)).status, 404);
 assert.equal((await fetch(auth + path + "/receipt/" + noCode.paymentId)).status, 404);
+const wrongCode = key.replace(/^./, key[0] === "A" ? "B" : "A");
+assert.equal((await post(auth, "/confirm", noCode, wrongCode)).status, 404);
+
+const invalidAddress = { ...checkout, paymentId: randomUUID(), email: "not-an-email" };
+assert.equal((await post(auth, "/confirm", invalidAddress, key)).status, 400);
+assert.equal((await fetch(auth + path + "/receipt/" + invalidAddress.paymentId)).status, 404);
+const noCheckoutKey = { ...checkout, paymentId: randomUUID(), checkoutKey: null };
+assert.equal((await post(auth, "/confirm", noCheckoutKey, key)).status, 400);
 
 const confirmed = await post(auth, "/confirm", checkout, key);
-assert.equal(confirmed.status, 202, "Production with explicit configuration must accept the authorized mock checkout");
+assert.equal(confirmed.status, 202, allowAll
+  ? "Private Production checkout with allow-all enabled must accept an address outside the configured list"
+  : "Production with explicit configuration must accept the authorized mock checkout");
 assert.equal((await confirmed.json()).paymentId, checkout.paymentId);
 assert.equal((await post(auth, "/confirm", checkout, key)).status, 202);
 
-const notAllowed = { ...checkout, paymentId: randomUUID(), email: "no-welcome@example.test" };
-assert.equal((await post(auth, "/confirm", notAllowed, key)).status, 403);
-assert.equal((await fetch(auth + path + "/receipt/" + notAllowed.paymentId)).status, 404);
+if (!allowAll) {
+  const notAllowed = { ...checkout, paymentId: randomUUID(), email: "no-welcome@example.test" };
+  assert.equal((await post(auth, "/confirm", notAllowed, key)).status, 403);
+  assert.equal((await fetch(auth + path + "/receipt/" + notAllowed.paymentId)).status, 404);
+}
 
 let mail = null;
 const deadline = Date.now() + 10000;
@@ -79,4 +92,5 @@ const body = await setup.json();
 assert.equal(body.email, recipient);
 assert.equal(body.status, "setup_required");
 assert.equal(body.documents.length, 2);
-console.log("PASS Production: puerta privada, destinatario exacto, idempotencia, SMTP y enlace verificable en otra réplica.");
+console.log("PASS Production: puerta privada, " + (allowAll ? "cualquier correo válido" : "destinatario exacto")
+  + ", idempotencia, SMTP y enlace verificable en otra réplica.");
