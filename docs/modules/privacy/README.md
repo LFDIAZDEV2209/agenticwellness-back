@@ -230,14 +230,18 @@ En el worktree de la app ejecutar `npm run dev -- --host 127.0.0.1 --port 5187`.
 Luego ejecutar `COP_PRIVACY_QA_SECRET_FILE=/ruta/privada node e2e/privacy-requests.mjs`.
 Para incluir la descarga, habilitar también `PrivacyRequests__DownloadEnabled=true`,
 aplicar `scripts/qa/kan-170/synthetic-export.sql` una vez en esa base descartable
-y añadir `COP_PRIVACY_QA_EXPORT=1` al comando de Playwright. Para publicación y
+antes de `synthetic-accounts.sql` y añadir `COP_PRIVACY_QA_EXPORT=1` a Playwright.
+Esta proyección es para el entorno donde solo corre Auth. No aplicarla si la
+API de App ya migró el esquema `app`. Para publicación y
 entrega integral, configurar también `PrivacyRequests__FulfillmentEnabled=true`,
 una clave de QA separada, habilitar la audiencia `erp` y pasar
 `COP_PRIVACY_QA_FULFILLMENT=1`. El fixture asigna ERP al segundo usuario
 sintético; Playwright firma el token de QA con el permiso de publicación.
 Para verificar borrado acotado, habilitar `PrivacyRequests__DeletionEnabled=true`
 y pasar `COP_PRIVACY_QA_DELETION=1`. El fixture también carga una fila de
-preferencias para cada titular.
+preferencias para cada titular. Con la proyección de App cargada, añadir
+`COP_PRIVACY_QA_COVERAGE=1` para comprobar borrado de tokens, evidencias por
+fuente y las condiciones de cierre con datos sintéticos.
 
 Playwright sustituye los endpoints no relacionados con el ticket. Los endpoints
 de solicitudes, firma JWT, aislamiento y persistencia usan Auth y PostgreSQL
