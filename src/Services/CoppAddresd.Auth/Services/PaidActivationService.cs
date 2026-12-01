@@ -98,6 +98,14 @@ public enum PaidActivationState
 
 public sealed record PaidActivationResult(PaidActivationState State, string? Email = null);
 
+public enum PaidWelcomeResendOutcome
+{
+    Queued,
+    NotFound,
+    NotEligible,
+    EmailUnavailable,
+}
+
 public sealed class PaidActivationService(
     AuthDbContext db,
     UserManager<ApplicationUser> users,
@@ -196,14 +204,43 @@ public sealed class PaidActivationService(
                 return;
         }
 
+        await QueueResendAsync(paymentId, requireIdle: false, ct);
+    }
+
+    public async Task<PaidWelcomeResendOutcome> ResendFromErpAsync(Guid paymentId, CancellationToken ct)
+    {
+        if (settings.WebOrigin is null)
+            return PaidWelcomeResendOutcome.EmailUnavailable;
+
+        // El destinatario lo fija el recibo original; el operador no proporciona correo ni clave.
+        var email = await db.PaidActivations.AsNoTracking()
+            .Where(activation => activation.PaymentId == paymentId)
+            .Select(activation => activation.Email)
+            .SingleOrDefaultAsync(ct);
+        if (email is null)
+            return PaidWelcomeResendOutcome.NotFound;
+        if (!settings.AllowsRecipient(email))
+            return PaidWelcomeResendOutcome.NotEligible;
+
+        return await QueueResendAsync(paymentId, requireIdle: true, ct) == 1
+            ? PaidWelcomeResendOutcome.Queued
+            : PaidWelcomeResendOutcome.NotEligible;
+    }
+
+    private Task<int> QueueResendAsync(Guid paymentId, bool requireIdle, CancellationToken ct)
+    {
         var now = DateTime.UtcNow;
         var eligibleSince = now.AddSeconds(-5);
-        await db.PaidActivations
+        // Una sola actualización condicional evita reabrir una cuenta vinculada o duplicar la cola.
+        return db.PaidActivations
             .Where(activation =>
                 activation.PaymentId == paymentId && activation.MembershipPaid && activation.MembershipState == "active"
                 && (activation.MembershipExpiresAt ?? activation.ConfirmedAt.AddMonths(activation.Plan == "annual" ? 12 : 1)) > now
                 && (activation.RedeemedAt == null
                     || activation.LinkedUserId == null && activation.SetupSessionExpiresAt <= now)
+                && (!requireIdle || activation.LinkedUserId == null
+                    && activation.NextEmailAttemptAt == null
+                    && (activation.EmailLeaseUntil == null || activation.EmailLeaseUntil <= now))
                 && activation.LastEmailRequestedAt <= eligibleSince)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(activation => activation.LastEmailRequestedAt, now)

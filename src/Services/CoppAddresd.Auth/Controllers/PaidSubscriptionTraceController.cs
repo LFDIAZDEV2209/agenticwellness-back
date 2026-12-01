@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Security.Claims;
 using CoppAddresd.Auth.Authorization;
 using CoppAddresd.Auth.Constants;
 using CoppAddresd.Auth.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace CoppAddresd.Auth.Controllers;
 
@@ -13,7 +15,10 @@ namespace CoppAddresd.Auth.Controllers;
 [RequireErpAudience]
 [RequirePermission(PermissionCodes.SystemAdminSettings)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class PaidSubscriptionTraceController(PaidSubscriptionTraceService subscriptions) : ControllerBase
+public sealed class PaidSubscriptionTraceController(
+    PaidSubscriptionTraceService subscriptions,
+    PaidActivationService activations,
+    ILogger<PaidSubscriptionTraceController> logger) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<PaidSubscriptionTracePage>> List(
@@ -43,6 +48,26 @@ public sealed class PaidSubscriptionTraceController(PaidSubscriptionTraceService
         if (result is null)
             return NotFound();
         return result;
+    }
+
+    [HttpPost("{paymentId:guid}/resend-email")]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> ResendEmail(Guid paymentId, CancellationToken ct)
+    {
+        var outcome = await activations.ResendFromErpAsync(paymentId, ct);
+        if (outcome == PaidWelcomeResendOutcome.Queued)
+        {
+            logger.LogInformation("ERP queued membership welcome email for payment {PaymentId} by {ActorId}.",
+                paymentId, User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"));
+            return Accepted(new { status = "queued" });
+        }
+        return outcome switch
+        {
+            PaidWelcomeResendOutcome.NotFound => NotFound(),
+            PaidWelcomeResendOutcome.EmailUnavailable =>
+                StatusCode(StatusCodes.Status503ServiceUnavailable, new { code = "welcome_email_unavailable" }),
+            _ => Conflict(new { code = "welcome_resend_not_eligible" }),
+        };
     }
 
     private static bool TryDate(string? input, out DateOnly? result)
