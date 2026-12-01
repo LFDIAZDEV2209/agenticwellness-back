@@ -73,14 +73,14 @@ internal sealed class PaidActivationEmailWorker(
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 deadline.CancelAfter(TimeSpan.FromSeconds(15));
-                var stagingOrigin = settings.StagingLinkOrigin;
+                var publicOrigin = settings.PublicLinkOrigin;
                 var message = TransactionalEmailTemplate.Build(new(
-                    stagingOrigin is null ? TransactionalEmailTemplate.PaidActivationDemoCode
+                    publicOrigin is null ? TransactionalEmailTemplate.PaidActivationDemoCode
                         : TransactionalEmailTemplate.PaidActivationAppDemoCode,
                     job.Email,
                     job.Language,
                     new Dictionary<string, string?> { ["enlace_activacion"] = links.Issue(job) }
-                ), emailSettings.Value, stagingOrigin);
+                ), emailSettings.Value, publicOrigin);
                 await sender.SendAsync(message, deadline.Token);
                 // El relay aceptó el mensaje. No es confirmación de llegada al buzón.
                 outcome = "accepted";
@@ -122,6 +122,9 @@ internal sealed class PaidActivationEmailWorker(
             ON CONFLICT ("PaymentId", "EmailRevision", "Attempt") DO NOTHING
             """, ct);
         await tx.CommitAsync(ct);
+        if (settings.IsProductionTest)
+            logger.LogInformation("Correo de bienvenida simulado {PaymentId}: resultado SMTP {Outcome}.",
+                paymentId, outcome);
     }
 
     private static IQueryable<PaidActivation> Due(AuthDbContext db, DateTime now) =>

@@ -165,6 +165,44 @@ vigente, sin duplicar cuentas ni consentimientos. `GET /app/status` comprueba
 si la cuenta autenticada tiene un pago vinculado. La API de bienestar valida
 aparte la membresía activa, el perfil apto y los consentimientos vigentes.
 
+### Comprobación privada en Agentic Wellness de producción
+
+El mismo sitio y el mismo servicio Auth admiten una comprobación de **correo
+de bienvenida con pago simulado**. No hace cargos, no habilita la compra
+pública ni convierte la fila de trazabilidad en un pago real. El checkout
+normal sigue sin enviar datos al servidor. No se cambia el entorno de ECS a
+`Staging` ni se aprovisiona otro backend.
+
+- Configura `PaidActivationDemo__Enabled=true`,
+  `PaidActivationDemo__ProductionTestEnabled=true`, el origen público real en
+  `PaidActivationDemo__WebBaseUrl` y una fecha UTC de cierre en
+  `PaidActivationDemo__ProductionTestUntil`. El SMTP existente debe usar TLS.
+- Genera un código aleatorio de 32 bytes (base64url sin relleno). En un
+  secreto cifrado de ECS inyecta solo el SHA-256 hexadecimal del **texto**
+  del código en `PaidActivationDemo__ProductionAccessCodeSha256` y la dirección
+  exacta del destinatario aprobado en `PaidActivationDemo__AllowedEmails__0`.
+  Comparte el enlace privado `/membresia#checkout-test=<código>` únicamente
+  con quien ejecutará la comprobación. El código jamás se incluye en el
+  correo, no se versiona y no se utiliza para reclamar un pago real.
+- Genera una clave dedicada con
+  `dotnet run --project tools/PaidWelcomeKeyRing -- /ruta/privada/key.xml`.
+  Inyecta su XML como `PaidActivationDemo__ProductionKeyXml` desde el mismo
+  secreto de ECS. Todas las réplicas usan la misma clave de solo lectura. No
+  cambies la clave durante la vigencia de los enlaces ni la reutilices para
+  otros flujos de Auth. La comprobación se deshabilita al vencer su ventana,
+  sin modificar los demás correos de producción.
+- El relay aceptado es un estado de trazabilidad, no una confirmación de
+  buzón. Corrobora la llegada con el destinatario. Para deshabilitar la
+  comprobación de inmediato, devuelve Auth a su revisión anterior o quita
+  sus variables de la definición de tarea.
+
+La apertura real en un teléfono también requiere un build firmado de Agentic
+Wellness y asociaciones nativas del mismo dominio. No apuntes al destino
+legacy de Copp Adresd. Para habilitar el alta, publica el mapa de Términos y
+Privacidad aprobados en ambos servicios y verifica el cuestionario contra
+la integración real de producción. Esta comprobación de correo no habilita
+el generador de demostración en producción.
+
 ## Previsualización y pruebas
 
 ```sh

@@ -25,7 +25,7 @@ public sealed class PaidActivationAppController(
     [HttpPost("prepare")]
     public async Task<IActionResult> Prepare(PaidActivationWelcomeLink request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null)
+        if (settings.WebOrigin is null || !settings.NativeSetupEnabled)
             return NotFound();
 
         var proof = await activations.PrepareAppAsync(request.PaymentId, request.Token, ct);
@@ -45,7 +45,7 @@ public sealed class PaidActivationAppController(
     [HttpPost("complete")]
     public async Task<IActionResult> Complete(CompleteAppSetup request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null)
+        if (settings.WebOrigin is null || !settings.NativeSetupEnabled)
             return NotFound();
         if (links.ReadAppSetup(request.SetupTicket) is not { } proof)
             return InvalidLink();
@@ -68,7 +68,7 @@ public sealed class PaidActivationAppController(
     [HttpPost("redeem")]
     public async Task<IActionResult> Redeem(AppSetupTicket request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null)
+        if (settings.WebOrigin is null || !settings.NativeSetupEnabled)
             return NotFound();
         if (!User.HasClaim("aud", ApplicationCodes.App))
             return Forbid();
@@ -81,7 +81,7 @@ public sealed class PaidActivationAppController(
     [HttpGet("status")]
     public async Task<IActionResult> Status(CancellationToken ct)
     {
-        if (settings.WebOrigin is null)
+        if (settings.WebOrigin is null || !settings.NativeSetupEnabled)
             return NotFound();
         if (!User.HasClaim("aud", ApplicationCodes.App)
             || !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor))

@@ -108,10 +108,16 @@ var keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
 var hasPersistentKeyRing = !string.IsNullOrWhiteSpace(keyRingPath)
     && Path.IsPathFullyQualified(keyRingPath)
     && Directory.Exists(keyRingPath);
+var productionPaidProtection = builder.Environment.IsProduction()
+    && builder.Configuration.GetValue<bool>("PaidActivationDemo:ProductionTestEnabled")
+    ? PaidActivationProductionKeyRing.TryOpen(builder.Configuration["PaidActivationDemo:ProductionKeyXml"])
+    : null;
 var paidActivationDemo = PaidActivationDemoSettings.Read(
-    builder.Configuration, builder.Environment, emailProvider, hasPersistentKeyRing);
+    builder.Configuration, builder.Environment, emailProvider,
+    builder.Environment.IsProduction() ? productionPaidProtection is not null : hasPersistentKeyRing);
 builder.Services.AddSingleton(paidActivationDemo);
-builder.Services.AddSingleton<PaidActivationLinks>();
+builder.Services.AddSingleton(sp => new PaidActivationLinks(
+    productionPaidProtection ?? sp.GetRequiredService<IDataProtectionProvider>(), paidActivationDemo));
 builder.Services.AddScoped<PaidActivationService>();
 builder.Services.AddScoped<PaidMembershipDemoService>();
 builder.Services.AddScoped<PaidSubscriptionTraceService>();
@@ -128,7 +134,8 @@ if (!builder.Environment.IsDevelopment()
 {
     passwordResetDestination = null;
 }
-if ((passwordResetDestination is not null || paidActivationDemo.WebOrigin is not null) && hasPersistentKeyRing)
+if ((passwordResetDestination is not null || paidActivationDemo.WebOrigin is not null && !paidActivationDemo.IsProductionTest)
+    && hasPersistentKeyRing)
 {
     builder.Services.AddDataProtection()
         .SetApplicationName("CoppAddresd.Auth")
@@ -264,8 +271,9 @@ builder
 
 var app = builder.Build();
 
-if (app.Environment.IsStaging() && builder.Configuration.GetValue<bool>("PaidActivationDemo:Enabled")
-    && paidActivationDemo.WebOrigin is null)
+if ((app.Environment.IsStaging() || app.Environment.IsProduction()
+        && builder.Configuration.GetValue<bool>("PaidActivationDemo:ProductionTestEnabled"))
+    && builder.Configuration.GetValue<bool>("PaidActivationDemo:Enabled") && paidActivationDemo.WebOrigin is null)
     app.Logger.LogWarning("La activación de prueba está deshabilitada. Revisa el origen HTTPS, SMTP con TLS, los destinatarios de prueba y el anillo de claves persistente.");
 
 if (args.Contains("--enroll-erp-mfa"))
