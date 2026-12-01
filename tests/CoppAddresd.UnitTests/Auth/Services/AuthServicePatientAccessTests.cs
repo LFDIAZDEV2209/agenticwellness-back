@@ -297,7 +297,7 @@ public sealed class AuthServicePatientAccessTests
         await seed.Db.SaveChangesAsync();
         var users = IdentityTestDoubles.CreateUserManager(seed.User);
         users.GetRolesAsync(seed.User).Returns(new List<string> { "Admin" });
-        var validator = new SecurityStampValidator(users, NullLogger<SecurityStampValidator>.Instance, seed.Db,
+        var validator = new CoppAddresd.Auth.Security.SecurityStampValidator(users, NullLogger<CoppAddresd.Auth.Security.SecurityStampValidator>.Instance, seed.Db,
             Options.Create(new AuthSettings { Mfa = new() { EnforceAdministrative = enforce } }));
         var identity = new ClaimsIdentity(
             [new(ClaimTypes.NameIdentifier, seed.User.Id.ToString()), new("security_stamp", "session-stamp")], "test");
