@@ -41,6 +41,10 @@ public class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole,
     {
         base.OnModelCreating(builder);
 
+        var isPostgres = Database.IsNpgsql();
+        if (isPostgres)
+            builder.HasSequence<long>("PaidActivationSupportReference", "auth").StartsAt(100000);
+
         builder.Entity<PaidActivation>(b =>
         {
             b.ToTable("PaidActivations", "auth");
@@ -49,11 +53,18 @@ public class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole,
             b.Property(x => x.MembershipPaid).HasDefaultValue(true);
             b.Property(x => x.MembershipRevision).HasDefaultValue(0);
             b.Property(x => x.PaymentId).ValueGeneratedNever();
+            b.Property(x => x.SupportReference).HasMaxLength(32)
+                .HasDefaultValueSql(isPostgres
+                    ? """'AW-' || nextval('auth."PaidActivationSupportReference"'::regclass)::text"""
+                    // Las pruebas de Identity usan SQLite, que no soporta secuencias.
+                    : "'AW-' || (abs(random() % 999999999999) + 100000)");
+            b.HasIndex(x => x.SupportReference).IsUnique();
+            b.Property(x => x.MemberName).HasMaxLength(120);
             b.Property(x => x.Email).HasMaxLength(254).IsRequired();
             b.Property(x => x.Plan).HasMaxLength(7).IsRequired();
             b.Property(x => x.Language).HasMaxLength(2).IsRequired();
             b.HasIndex(x => x.NextEmailAttemptAt).HasFilter("\"NextEmailAttemptAt\" IS NOT NULL");
-            b.HasOne<ApplicationUser>().WithMany()
+            b.HasOne(x => x.LinkedUser).WithMany()
                 .HasForeignKey(x => x.LinkedUserId).OnDelete(DeleteBehavior.SetNull);
         });
 
