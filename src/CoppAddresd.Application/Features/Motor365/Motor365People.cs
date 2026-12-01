@@ -286,6 +286,23 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             computation.Result.Days[(day ?? view.Day) - 1], historyDays, includeMenu),
             ct, day, "Program.Profile360View", includeProjections: false);
 
+    public Task<StaffExerciseDay> ReadStaffExerciseDayAsync(Guid id, int? day, CancellationToken ct) =>
+        CalculateAsync(id, (view, computation) =>
+        {
+            var value = computation.Result.Days[(day ?? view.Day) - 1];
+            var recorded = view.Logs.SingleOrDefault(log => log.Day == value.Day);
+            var projected = ProjectCalendarDay(view, computation, value, historyDays: null, includeMenu: false);
+            var exercise = projected.Exercise is { Items.Count: > 0 } session
+                ? new StaffExercisePrescription(session.Minutes,
+                    session.Items.Select(x => new StaffExerciseItem(x.Id, x.Minutes, x.Description)).ToArray())
+                : null;
+            var appLog = recorded is null ? null
+                : new StaffExerciseAppLog(recorded.CompletedExercise, recorded.Adherence, recorded.Symptoms);
+            // Mismo día y fecha nominal que el cierre de Motor 365. No se modifica ningún cierre.
+            return new StaffExerciseDay(value.Day, view.Day,
+                recorded?.LogDate ?? view.Person.StartDate.AddDays(value.Day - 1), view.Person.Ver, exercise, appLog);
+        }, ct, day, "Program.Profile360View", includeProjections: false);
+
     public Task<(MotorCalendarDay Day, MotorPlanOverview Overview)> ReadOverviewAsync(Guid id, CancellationToken ct) =>
         CalculateAsync(id, (view, calculation) =>
         {
