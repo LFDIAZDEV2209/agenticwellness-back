@@ -71,6 +71,22 @@ Las fechas y búsquedas parciales se evalúan en PostgreSQL sobre el conjunto
 de pruebas, sin un índice de texto nuevo. El detalle y la lectura del último
 intento usan la clave por referencia y revisión.
 
+## Checkout público de demostración
+
+`POST /api/auth/paid-activation/demo/confirm-public` usa los mismos
+registros y el mismo trabajador SMTP que la prueba privada. Se habilita
+con `PaidActivationDemo__PublicCheckoutEnabled=true` junto con la
+configuración de SMTP y bienvenida de demostración. Requiere el origen
+web configurado y aplica límites por IP y destinatario. La ventana y
+el código de la prueba privada no cambian. Desactiva el flag público
+cuando dejen de ofrecerse suscripciones simuladas en la web.
+
+La página confirma que solicitó un correo, no que se entregó. El ERP
+muestra el estado `simulated`, el plan, el importe de prueba, correo,
+fechas, vínculo de cuenta, actividad de la suscripción y resultados SMTP.
+No se guardan ni se envían el nombre del titular, el número de tarjeta,
+el vencimiento ni el CVC. No se requiere una migración nueva.
+
 ## Verificación y pendientes de lanzamiento
 
 Para preparar Staging y el enlace móvil, consulta [la configuración del

@@ -105,6 +105,30 @@ public sealed class PaidActivationService(
     PaidActivationLinks links,
     PaidActivationDemoSettings settings)
 {
+    public async Task<PaidActivationReceipt?> ConfirmPublicAsync(
+        Guid paymentId, string email, string plan, string language, Guid checkoutKey, CancellationToken ct)
+    {
+        // La exclusión por destinatario se comparte entre réplicas. Reintentar el
+        // mismo pago sigue siendo idempotente y no vuelve a encolar el correo.
+        var normalizedEmail = email.ToLowerInvariant();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({normalizedEmail}, 116))", ct);
+
+        var existing = await ReceiptAsync(paymentId, ct);
+        if (existing is not null)
+            return existing;
+
+        var recent = DateTime.UtcNow.AddMinutes(-1);
+        if (await db.PaidActivations.AnyAsync(x => x.Email.ToLower() == normalizedEmail
+            && x.MembershipPaid && x.LastEmailRequestedAt > recent, ct))
+            return null;
+
+        var receipt = await ConfirmAsync(paymentId, email, plan, language, false, checkoutKey, ct);
+        await transaction.CommitAsync(ct);
+        return receipt;
+    }
+
     public async Task<PaidActivationReceipt> ConfirmAsync(
         Guid paymentId, string email, string plan, string language, bool trial, Guid? checkoutKey, CancellationToken ct)
     {

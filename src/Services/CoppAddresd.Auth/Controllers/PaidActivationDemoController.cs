@@ -30,10 +30,25 @@ public sealed class PaidActivationDemoController(
             || !settings.AllowsCheckoutCode(Request.Headers["X-Wellness-Checkout-Test"].ToString()))
             return NotFound();
 
+        return await ConfirmCore(request, publicCheckout: false, ct);
+    }
+
+    [HttpPost("confirm-public")]
+    [EnableRateLimiting("paid-public-demo")]
+    public async Task<IActionResult> ConfirmPublic(ConfirmPayment request, CancellationToken ct)
+    {
+        if (!settings.AllowsPublicCheckout(Request.Headers.Origin.ToString()))
+            return NotFound();
+
+        return await ConfirmCore(request, publicCheckout: true, ct);
+    }
+
+    private async Task<IActionResult> ConfirmCore(ConfirmPayment request, bool publicCheckout, CancellationToken ct)
+    {
         var email = request.Email.Trim();
         if (request.PaymentId == Guid.Empty || request.CheckoutKey == Guid.Empty
-            || settings.IsProductionTest && request.Trial
-            || (request.Trial || settings.RequiresCheckoutKey) && request.CheckoutKey is null
+            || (settings.IsProductionTest || publicCheckout) && request.Trial
+            || (request.Trial || settings.RequiresCheckoutKey || publicCheckout) && request.CheckoutKey is null
             || !MailAddress.TryCreate(email, out var parsed)
             || parsed.Address != email
             || request.Plan is not ("monthly" or "annual")
@@ -43,6 +58,15 @@ public sealed class PaidActivationDemoController(
         }
         if (!settings.AllowsRecipient(email))
             return StatusCode(StatusCodes.Status403Forbidden, new { code = "demo_recipient_not_enabled" });
+
+        if (publicCheckout)
+        {
+            var receipt = await activations.ConfirmPublicAsync(
+                request.PaymentId, email, request.Plan, request.Language, request.CheckoutKey!.Value, ct);
+            return receipt is null
+                ? StatusCode(StatusCodes.Status429TooManyRequests, new { code = "demo_checkout_cooldown" })
+                : Accepted(receipt);
+        }
 
         return Accepted(await activations.ConfirmAsync(
             request.PaymentId, email, request.Plan, request.Language, request.Trial, request.CheckoutKey, ct));
