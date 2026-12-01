@@ -26,11 +26,13 @@ public sealed class PaidActivationDemoController(
     [HttpPost("confirm")]
     public async Task<IActionResult> Confirm(ConfirmPayment request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null)
+        if (settings.WebOrigin is null
+            || !settings.AllowsCheckoutCode(Request.Headers["X-Wellness-Checkout-Test"].ToString()))
             return NotFound();
 
         var email = request.Email.Trim();
         if (request.PaymentId == Guid.Empty || request.CheckoutKey == Guid.Empty
+            || settings.IsProductionTest && request.Trial
             || (request.Trial || settings.RequiresCheckoutKey) && request.CheckoutKey is null
             || !MailAddress.TryCreate(email, out var parsed)
             || parsed.Address != email
@@ -89,7 +91,7 @@ public sealed class PaidActivationDemoController(
     [HttpPost("prepare")]
     public async Task<IActionResult> Prepare(PaidActivationWelcomeLink request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null || settings.StagingLinkOrigin is not null)
+        if (settings.WebOrigin is null || settings.PublicLinkOrigin is not null)
             return NotFound();
         if (!IsWebRequest())
             return Forbid();
@@ -111,7 +113,7 @@ public sealed class PaidActivationDemoController(
     [HttpGet("setup")]
     public async Task<IActionResult> Setup(CancellationToken ct)
     {
-        if (settings.WebOrigin is null || settings.StagingLinkOrigin is not null || ReadSetup() is not { } proof)
+        if (settings.WebOrigin is null || settings.PublicLinkOrigin is not null || ReadSetup() is not { } proof)
             return NotFound();
         var view = await signup.GetAsync(proof, ct);
         if (view?.Status == "setup_required" && view.Documents?.Count != 2)
@@ -122,7 +124,7 @@ public sealed class PaidActivationDemoController(
     [HttpPost("redeem")]
     public async Task<IActionResult> Redeem(RedeemWelcomeLink request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null || settings.StagingLinkOrigin is not null)
+        if (settings.WebOrigin is null || settings.PublicLinkOrigin is not null)
             return NotFound();
 
         var proof = request.Token is null ? ReadSetup() : null;
@@ -141,7 +143,7 @@ public sealed class PaidActivationDemoController(
     [HttpPost("complete")]
     public async Task<IActionResult> Complete(CompleteSetup request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null || settings.StagingLinkOrigin is not null || ReadSetup() is not { } proof)
+        if (settings.WebOrigin is null || settings.PublicLinkOrigin is not null || ReadSetup() is not { } proof)
             return NotFound();
         if (!IsWebRequest())
             return Forbid();

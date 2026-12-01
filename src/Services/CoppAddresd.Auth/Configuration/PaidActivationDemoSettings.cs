@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Mail;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace CoppAddresd.Auth.Configuration;
 
@@ -7,10 +10,21 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
 {
     public Uri? AppOrigin { get; init; }
     public string? AppUrl => AppOrigin is null ? null : new Uri(AppOrigin, "/?wellnessJourney=1").ToString();
-    private IReadOnlySet<string>? StagingRecipients { get; init; }
-    public bool RequiresCheckoutKey => StagingRecipients is not null;
-    public Uri? StagingLinkOrigin => RequiresCheckoutKey ? WebOrigin : null;
-    public bool AllowsRecipient(string email) => StagingRecipients?.Contains(email) ?? true;
+    private IReadOnlySet<string>? RestrictedRecipients { get; init; }
+    private byte[]? ProductionAccessHash { get; init; }
+    private DateTimeOffset? ProductionWindowEnd { get; init; }
+    public bool IsProductionTest => ProductionAccessHash is not null;
+    public bool RequiresCheckoutKey => RestrictedRecipients is not null;
+    public Uri? PublicLinkOrigin => RequiresCheckoutKey ? WebOrigin : null;
+    public bool NativeSetupEnabled => !IsProductionTest
+        || LegalDocumentsFor("es") is not null || LegalDocumentsFor("en") is not null;
+    private bool WindowOpen => ProductionWindowEnd is null || ProductionWindowEnd > DateTimeOffset.UtcNow;
+    public bool AllowsRecipient(string email) => WindowOpen && (RestrictedRecipients?.Contains(email) ?? true);
+
+    public bool AllowsCheckoutCode(string? code) => !IsProductionTest || WindowOpen
+        && code?.Length == 43 && CryptographicOperations.FixedTimeEquals(
+            ProductionAccessHash!, SHA256.HashData(Encoding.UTF8.GetBytes(code)));
+
     internal static string WelcomePath(bool english) => english ? "/activate-membership" : "/activar-membresia";
 
     public IReadOnlyDictionary<string, PaidAccountLegalDocumentCodes> AccountDocuments { get; init; }
@@ -42,12 +56,27 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
             || GetOrigin(configuration["PaidActivationDemo:WebBaseUrl"]) is not { } origin)
             return disabled;
 
+        var production = environment.IsProduction();
+        byte[]? accessHash = null;
+        DateTimeOffset? windowEnd = null;
+        if (production)
+        {
+            if (!configuration.GetValue<bool>("PaidActivationDemo:ProductionTestEnabled")
+                || ReadAccessHash(configuration["PaidActivationDemo:ProductionAccessCodeSha256"]) is not { } configuredHash
+                || !DateTimeOffset.TryParse(configuration["PaidActivationDemo:ProductionTestUntil"],
+                    CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var configuredEnd)
+                || configuredEnd <= DateTimeOffset.UtcNow)
+                return disabled;
+            accessHash = configuredHash;
+            windowEnd = configuredEnd;
+        }
+
         IReadOnlySet<string>? recipients = null;
         var smtpHost = configuration["Email:SmtpHost"];
         var loopback = environment.IsDevelopment() && IsLoopbackSmtp(smtpHost) && origin.IsLoopback;
         if (!loopback)
         {
-            if (!environment.IsStaging() || !hasPersistentKeyRing || !IsPublicHttps(origin)
+            if ((!environment.IsStaging() && !production) || !hasPersistentKeyRing || !IsPublicHttps(origin)
                 || string.IsNullOrWhiteSpace(smtpHost) || !configuration.GetValue("Email:SmtpUseSsl", true))
                 return disabled;
 
@@ -63,9 +92,17 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
             && app.Scheme == origin.Scheme && app.Host == origin.Host
             ? app
             : null;
-        var settings = disabled with { WebOrigin = origin, AppOrigin = appOrigin, StagingRecipients = recipients };
+        var settings = disabled with
+        {
+            WebOrigin = origin,
+            AppOrigin = appOrigin,
+            RestrictedRecipients = recipients,
+            ProductionAccessHash = accessHash,
+            ProductionWindowEnd = windowEnd,
+        };
         var documents = configuration.GetSection("AccountLegalConsents:Documents");
-        if (documents.Exists() || configuration.GetValue<bool>("AccountLegalConsents:EnforcementEnabled"))
+        // Production nunca usa los documentos de consentimiento sembrados por el demo.
+        if (production || documents.Exists() || configuration.GetValue<bool>("AccountLegalConsents:EnforcementEnabled"))
         {
             return settings with
             {
@@ -73,6 +110,14 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
             };
         }
         return settings;
+    }
+
+    private static byte[]? ReadAccessHash(string? value)
+    {
+        if (value?.Length != 64)
+            return null;
+        try { return Convert.FromHexString(value); }
+        catch (FormatException) { return null; }
     }
 
     private static Uri? GetOrigin(string? value) =>
