@@ -3,13 +3,15 @@ using CoppAddresd.Api.Context;
 using CoppAddresd.Application.Common.Storage;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Domain.Entities;
+using CoppAddresd.Infrastructure.Persistence;
 
 namespace CoppAddresd.Api.Security;
 
 /// <summary>Frontera de lectura del archivo de laboratorio nuevo. No cambia las
 /// claves planas de documentos ERP ni los demás espacios del storage.</summary>
 public sealed class ArchivedDocumentAccess(
-    IDocumentRepository documents, IPatientRepository patients, ICurrentContext context)
+    IDocumentRepository documents, IPatientRepository patients, ICurrentContext context,
+    HealthTenantContext? tenant = null)
 {
     public static bool IsArchiveKey(string key)
         => CoppAddresd.Application.Common.Storage.DocumentArchiveStorageKeys.IsProtected(key);
@@ -25,6 +27,8 @@ public sealed class ArchivedDocumentAccess(
                 || !Guid.TryParseExact(parts[2], "D", out documentId)
                 || string.IsNullOrWhiteSpace(parts[3])) return null;
         }
+        if (hasReadCapability && tenant is not null)
+            tenant.SignedRead = true;
         var document = await documents.GetByIdAsync(documentId, ct);
         if (document is null || document.DeletedAt is not null || document.PatientId != patientId
             || document.Patient?.DeletedAt is not null || document.Status is not ("Ready" or "Archived")) return null;

@@ -132,6 +132,8 @@ public static class PermissionCodes
     // Wellness
     public const string WellnessView = "Wellness.View";
     public const string WellnessManage = "Wellness.Manage";
+    public const string WellnessParametersPublish = "Wellness.Parameters.Publish";
+    public const string WellnessContentApprove = "Wellness.Content.Approve";
     public const string NutritionPlansApprove = "NutritionPlans.Approve";
     // Capacidades de Bienestar separadas de dashboards y de las escrituras.
     public const string ProgramProfile360View = "Program.Profile360View";
@@ -273,6 +275,8 @@ public static class PermissionCodes
         yield return CommunityManage;
         yield return WellnessView;
         yield return WellnessManage;
+        yield return WellnessParametersPublish;
+        yield return WellnessContentApprove;
         yield return NutritionPlansApprove;
         yield return ProgramProfile360View;
         yield return ProgramAiView;

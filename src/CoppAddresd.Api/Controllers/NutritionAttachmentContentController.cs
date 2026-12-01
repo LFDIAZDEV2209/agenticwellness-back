@@ -1,4 +1,5 @@
 using CoppAddresd.Api.Security;
+using CoppAddresd.Infrastructure.Persistence;
 using CoppAddresd.Application.Features.Nutrition.Commands;
 using CoppAddresd.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -10,13 +11,15 @@ namespace CoppAddresd.Api.Controllers;
 [ApiController]
 [Route("api/v1/nutrition/attachments")]
 public sealed class NutritionAttachmentContentController(StorageSignatureService signatures, INutritionCycleReviewStore store,
-    IObjectStorageService storage, TimeProvider clock) : ControllerBase
+    IObjectStorageService storage, TimeProvider clock, HealthTenantContext? tenant = null) : ControllerBase
 {
     [HttpGet("{id:guid}/content")]
     [AllowAnonymous]
     public async Task<IActionResult> Download(Guid id, [FromQuery] string? sig, [FromQuery] string? exp, CancellationToken ct)
     {
         if (!signatures.ValidateNutritionAttachment(id, sig, exp, clock.GetUtcNow())) return Unauthorized();
+        if (tenant is not null)
+            tenant.SignedRead = true;
         var file = await store.AttachmentAsync(id, ct);
         if (file is null) return NotFound();
         CoppAddresd.Application.Common.Storage.DocumentArchiveStorageKeys.RequireArchiveKey(file.Attachment.StorageKey);

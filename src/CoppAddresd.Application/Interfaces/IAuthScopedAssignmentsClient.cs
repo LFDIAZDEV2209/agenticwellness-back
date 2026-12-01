@@ -7,7 +7,10 @@ public record ScopedRoleAssignmentInput(Guid RoleId, string ScopeType, Guid? Sco
 public record ScopedPermissionAssignmentInput(Guid PermissionId, string ScopeType, Guid? ScopeId, string Effect);
 
 /// <summary>Asignación scoped actual de un rol.</summary>
-public record ScopedRoleAssignmentView(Guid RoleId, string RoleName, string ScopeType, Guid? ScopeId);
+public record ScopedRoleAssignmentView(Guid RoleId, string RoleName, string ScopeType, Guid? ScopeId)
+{
+    public bool IsActive { get; init; }
+}
 
 /// <summary>Override scoped actual de un permiso.</summary>
 public record ScopedPermissionAssignmentView(

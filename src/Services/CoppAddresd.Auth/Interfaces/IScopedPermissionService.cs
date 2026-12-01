@@ -87,7 +87,10 @@ public record ScopedAssignmentsSnapshot(
     IReadOnlyList<ScopedPermissionView> Permissions);
 
 /// <summary>Rol scoped con nombre (para la UI de gestión).</summary>
-public record ScopedRoleView(Guid RoleId, string RoleName, string ScopeType, Guid? ScopeId);
+public record ScopedRoleView(Guid RoleId, string RoleName, string ScopeType, Guid? ScopeId)
+{
+    public bool IsActive { get; init; }
+}
 
 /// <summary>Override scoped con código de permiso (para la UI de gestión).</summary>
 public record ScopedPermissionView(Guid PermissionId, string PermissionCode, string ScopeType, Guid? ScopeId, string Effect);

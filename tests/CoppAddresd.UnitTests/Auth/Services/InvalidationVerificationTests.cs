@@ -390,7 +390,8 @@ public sealed class InvalidationVerificationTests
             seed.Db,
             Options.Create(new JwtSettings { AccessTokenExpirationMinutes = 15 }),
             Options.Create(new AccountDeletionSettings()),
-            NullLogger<AuthService>.Instance
+            NullLogger<AuthService>.Instance,
+            Options.Create(new AuthSettings())
         );
 
         // Act

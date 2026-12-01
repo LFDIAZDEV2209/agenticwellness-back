@@ -58,6 +58,7 @@ public class OtpService : IOtpService
     private readonly JwtSettings _jwtSettings;
     private readonly IHostEnvironment _environment;
     private readonly ILogger<OtpService> _logger;
+    private readonly IOptions<AuthSettings> _authSettings;
 
     public OtpService(
         IPatientLookupService patientLookup,
@@ -71,7 +72,8 @@ public class OtpService : IOtpService
         IHttpContextAccessor httpContextAccessor,
         IOptions<JwtSettings> jwtSettings,
         IHostEnvironment environment,
-        ILogger<OtpService> logger
+        ILogger<OtpService> logger,
+        IOptions<AuthSettings> authSettings
     )
     {
         _patientLookup = patientLookup;
@@ -86,6 +88,7 @@ public class OtpService : IOtpService
         _jwtSettings = jwtSettings.Value;
         _environment = environment;
         _logger = logger;
+        _authSettings = authSettings;
     }
 
     public async Task<IdLookupResponse?> LookupByIdAsync(
@@ -724,6 +727,14 @@ public class OtpService : IOtpService
         if (access is null || access.IsSuspended)
             return null;
         var roles = await _userManager.GetRolesAsync(user);
+        if (application.Code == "erp")
+        {
+            var restrictions = await Security.ErpRoleRestrictions.ResolveAsync(_dbContext, user.Id, roles, ct);
+            if (restrictions.RequiresMfa(_authSettings.Value))
+                return null;
+            if (restrictions.ReadOnly && !roles.Contains("Auditor"))
+                roles.Add("Auditor");
+        }
         var permissions = await _permissionService.GetUserAllPermissionCodesAsync(user.Id, ct);
         var accessToken = _tokenService.GenerateAccessToken(
             user,

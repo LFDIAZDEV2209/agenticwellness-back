@@ -13,7 +13,8 @@ namespace CoppAddresd.Infrastructure.Services;
 /// </summary>
 public sealed class HttpAuditActorContext(IHttpContextAccessor httpContextAccessor) : IAuditActorContext
 {
-    private ClaimsPrincipal? User => httpContextAccessor.HttpContext?.User;
+    private ClaimsPrincipal? User =>
+        httpContextAccessor.HttpContext?.User is { Identity.IsAuthenticated: true } user ? user : null;
 
     public AuditActorType ActorType =>
         CoppAddresd.Application.Features.Nutrition.Cases.NutritionSystemActor.IsActive ? AuditActorType.System
@@ -21,9 +22,9 @@ public sealed class HttpAuditActorContext(IHttpContextAccessor httpContextAccess
 
     public Guid? UserId =>
         CoppAddresd.Application.Features.Nutrition.Cases.NutritionSystemActor.IsActive ? null
-            : Guid.TryParse(User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+            : Guid.TryParse(User?.FindFirstValue(ClaimTypes.NameIdentifier) ?? User?.FindFirstValue("sub"), out var id) ? id : null;
 
-    public string? UserEmail => CoppAddresd.Application.Features.Nutrition.Cases.NutritionSystemActor.IsActive ? null : User?.FindFirstValue(ClaimTypes.Email);
+    public string? UserEmail => CoppAddresd.Application.Features.Nutrition.Cases.NutritionSystemActor.IsActive ? null : (User?.FindFirstValue(ClaimTypes.Email) ?? User?.FindFirstValue("email"));
 
     public string? UserRole => CoppAddresd.Application.Features.Nutrition.Cases.NutritionSystemActor.IsActive
         ? CoppAddresd.Application.Features.Nutrition.Cases.NutritionSystemActor.Name : User?.FindFirstValue(ClaimTypes.Role);

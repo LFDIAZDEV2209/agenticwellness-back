@@ -463,3 +463,8 @@ validaciones eficientes al consultar o borrar los registros referenciados.
 para la última decisión y el histórico paginado con cursor. El índice único de
 `reverts` impide revertir dos veces la misma decisión. Ambos se crean con la
 tabla vacía, sin construir índices sobre tablas pobladas.
+
+
+## Auditoría por organización
+
+`audit.ix_activity_logs_tenant_time` indexa `metadata->>'tenant_id'`, `occurred_at DESC` e `id DESC` para la consulta en el ámbito de una organización. El predicado parcial excluye los eventos sin tenant. La migración KAN-155 crea el índice de forma concurrente. La pertenencia clínica reutiliza las PK de `erp.clinics`, `app.patient_profiles` y de cada padre, y el índice `ix_patient_profiles_clinic_id`.

@@ -15,7 +15,7 @@ public sealed class AuditController(IMediator mediator) : ControllerBase
 {
     /// <summary>Lista actividad de todos los esquemas con paginación y filtros opcionales.</summary>
     [HttpGet("activity-log")]
-    [RequirePermission(PermissionCodes.AuditView)]
+    [RequireContextPermission(PermissionCodes.AuditView)]
     public async Task<ActionResult<PaginatedAuditActivityLogResult>> GetActivityLog(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,

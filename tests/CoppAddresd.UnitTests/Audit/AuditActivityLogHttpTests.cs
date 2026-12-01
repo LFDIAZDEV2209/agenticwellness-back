@@ -4,6 +4,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using CoppAddresd.Api.Authorization;
 using CoppAddresd.Api.Controllers;
+using CoppAddresd.Api.Context;
+using Microsoft.AspNetCore.Http;
 using CoppAddresd.Api.Middleware;
 using CoppAddresd.Application.Common.Behaviors;
 using CoppAddresd.Application.Features.Audit;
@@ -45,6 +47,15 @@ public sealed class AuditActivityLogHttpTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(repository);
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<ICurrentContext>(services =>
+        {
+            var current = Substitute.For<ICurrentContext>();
+            var http = services.GetRequiredService<IHttpContextAccessor>();
+            current.HasPermissionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(call => http.HttpContext?.User.HasClaim("permission", call.ArgAt<string>(0)) == true);
+            return current;
+        });
         builder.Services.AddMediatR(configuration =>
         {
             configuration.RegisterServicesFromAssembly(typeof(ListAuditActivityLogQuery).Assembly);

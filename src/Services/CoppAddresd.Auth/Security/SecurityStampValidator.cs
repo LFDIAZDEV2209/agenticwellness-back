@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
+using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,15 +12,18 @@ public class SecurityStampValidator : ISecurityStampValidator
     private readonly UserManager<Entities.ApplicationUser> _userManager;
     private readonly ILogger<SecurityStampValidator> _logger;
     private readonly AuthDbContext _db;
+    private readonly IOptions<AuthSettings> _authSettings;
 
     public SecurityStampValidator(
         UserManager<Entities.ApplicationUser> userManager,
         ILogger<SecurityStampValidator> logger,
-        AuthDbContext db)
+        AuthDbContext db,
+        IOptions<AuthSettings> authSettings)
     {
         _userManager = userManager;
         _logger = logger;
         _db = db;
+        _authSettings = authSettings;
     }
 
     public async Task<bool> ValidateAsync(ClaimsPrincipal principal, CancellationToken ct = default)
@@ -59,8 +63,14 @@ public class SecurityStampValidator : ISecurityStampValidator
             .Where(x => x.UserId == userId && x.Application.Code == "erp")
             .Select(x => new { x.IsSuspended, x.SessionVersion, x.Application.IsActive })
             .SingleOrDefaultAsync(ct);
-        return access is not null && access.IsActive && !access.IsSuspended
-            && ErpSessionVersion.Matches(principal.FindFirst("application_session_version")?.Value, access.SessionVersion);
+        if (access is null || !access.IsActive || access.IsSuspended
+            || !ErpSessionVersion.Matches(principal.FindFirst("application_session_version")?.Value, access.SessionVersion))
+            return false;
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var restrictions = await ErpRoleRestrictions.ResolveAsync(_db, userId, roles, ct);
+        return (!restrictions.RequiresMfa(_authSettings.Value) || principal.HasClaim(ErpRoleRestrictions.MfaClaim, "true"))
+            && restrictions.ReadOnly == principal.IsInRole("Auditor");
     }
 }
 

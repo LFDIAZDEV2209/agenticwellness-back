@@ -1,9 +1,12 @@
+using System.Security.Claims;
 using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Data;
 using CoppAddresd.Auth.Entities;
 using CoppAddresd.Auth.Interfaces;
 using CoppAddresd.Auth.Models;
 using CoppAddresd.Auth.Services;
+using CoppAddresd.Auth.Security;
+using Microsoft.EntityFrameworkCore;
 using CoppAddresd.UnitTests.Auth.TestDoubles;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
@@ -31,9 +34,9 @@ public sealed class AuthServicePatientAccessTests
         public AuthApplication App { get; }
         public RefreshToken? StoredToken { get; }
 
-        public Seed(bool withRefreshToken = false)
+        public Seed(bool withRefreshToken = false, AuthDbContext? db = null)
         {
-            Db = IdentityTestDoubles.CreateInMemoryDbContext();
+            Db = db ?? IdentityTestDoubles.CreateInMemoryDbContext();
 
             User = new ApplicationUser
             {
@@ -94,7 +97,8 @@ public sealed class AuthServicePatientAccessTests
         SignInManager<ApplicationUser> signInManager,
         ITokenService tokenService,
         IPermissionService permissionService,
-        ILogger<AuthService>? logger = null
+        ILogger<AuthService>? logger = null,
+        AuthSettings? authSettings = null
     ) =>
         new(
             userManager,
@@ -106,7 +110,8 @@ public sealed class AuthServicePatientAccessTests
             seed.Db,
             Options.Create(new JwtSettings { AccessTokenExpirationMinutes = 15 }),
             Options.Create(new AccountDeletionSettings()),
-            logger ?? NullLogger<AuthService>.Instance
+            logger ?? NullLogger<AuthService>.Instance,
+            Options.Create(authSettings ?? new AuthSettings())
         );
 
     [Theory]
@@ -228,6 +233,111 @@ public sealed class AuthServicePatientAccessTests
         Assert.NotNull(result);
         Assert.Equal("access-token", result!.AccessToken);
         Assert.Equal("new-refresh-token", result.RefreshToken);
+    }
+
+    [Theory]
+    [InlineData(null, null, false, "access")]
+    [InlineData(false, null, false, "access")]
+    [InlineData(false, "123456", true, "mfa-access")]
+    [InlineData(true, null, false, null)]
+    [InlineData(true, "123456", false, null)]
+    [InlineData(true, "123456", true, "mfa-access")]
+    public async Task Kan155_LoginAdminRespetaConfiguracionMfa(
+        bool? enforce, string? code, bool authenticatorVerified, string? expectedToken)
+    {
+        var seed = new Seed();
+        seed.App.Code = "erp";
+        await seed.Db.SaveChangesAsync();
+        var users = IdentityTestDoubles.CreateUserManager(seed.User);
+        users.FindByEmailAsync(seed.User.Email!).Returns(seed.User);
+        users.GetRolesAsync(seed.User).Returns(new List<string> { "Admin" });
+        users.GetTwoFactorEnabledAsync(seed.User).Returns(true);
+        users.VerifyTwoFactorTokenAsync(seed.User, TokenOptions.DefaultAuthenticatorProvider, "123456")
+            .Returns(authenticatorVerified);
+        users.SetAuthenticationTokenAsync(seed.User, "ErpMfa", "RecentCodes", Arg.Any<string>())
+            .Returns(IdentityResult.Success);
+        users.ResetAccessFailedCountAsync(seed.User).Returns(IdentityResult.Success);
+
+        var signIn = IdentityTestDoubles.CreateSignInManager(users);
+        signIn.CheckPasswordSignInAsync(seed.User, "Synthetic!Pass2026", true).Returns(SignInResult.Success);
+        var tokens = Substitute.For<ITokenService>();
+        tokens.GenerateAccessToken(seed.User, Arg.Any<IEnumerable<string>>(), "erp",
+            Arg.Any<IEnumerable<string>>(), 0, Arg.Any<bool>()).Returns(call => call.Arg<bool>() ? "mfa-access" : "access");
+        var permissions = Substitute.For<IPermissionService>();
+        permissions.GetUserAllPermissionCodesAsync(seed.User.Id, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<string>());
+        var authSettings = enforce is { } enabled
+            ? new AuthSettings { Mfa = new() { EnforceAdministrative = enabled } }
+            : null;
+        var service = CreateAuthService(seed, Substitute.For<IPatientAccessGuard>(), users, signIn, tokens, permissions,
+            authSettings: authSettings);
+
+        var result = await service.LoginAsync(new LoginRequest
+        {
+            Email = seed.User.Email,
+            Password = "Synthetic!Pass2026",
+            Application = "erp",
+            AuthenticatorCode = code,
+        });
+
+        Assert.Equal(expectedToken, result?.AccessToken);
+        tokens.Received(expectedToken is null ? 0 : 1).GenerateAccessToken(seed.User,
+            Arg.Any<IEnumerable<string>>(), "erp", Arg.Any<IEnumerable<string>>(), 0, Arg.Any<bool>());
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task Kan155_ValidacionDeSesionAplicaFlagMfa(bool enforce, bool verified, bool expected)
+    {
+        var seed = new Seed();
+        seed.App.Code = "erp";
+        seed.User.SecurityStamp = "session-stamp";
+        await seed.Db.SaveChangesAsync();
+        var users = IdentityTestDoubles.CreateUserManager(seed.User);
+        users.GetRolesAsync(seed.User).Returns(new List<string> { "Admin" });
+        var validator = new CoppAddresd.Auth.Security.SecurityStampValidator(users, NullLogger<CoppAddresd.Auth.Security.SecurityStampValidator>.Instance, seed.Db,
+            Options.Create(new AuthSettings { Mfa = new() { EnforceAdministrative = enforce } }));
+        var identity = new ClaimsIdentity(
+            [new(ClaimTypes.NameIdentifier, seed.User.Id.ToString()), new("security_stamp", "session-stamp")], "test");
+        if (verified)
+            identity.AddClaim(new Claim("erp_mfa", "true"));
+
+        Assert.Equal(expected, await validator.ValidateAsync(new ClaimsPrincipal(identity)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Kan155_RefreshAdminSoloSeBloqueaAlExigirMfa(bool enforce)
+    {
+        var (db, connection) = IdentityTestDoubles.CreateSqliteDbContext();
+        await using var connectionLifetime = connection;
+        await using var dbLifetime = db;
+        await db.Database.EnsureCreatedAsync();
+        var seed = new Seed(withRefreshToken: true, db: db);
+        seed.App.Code = "erp";
+        await db.SaveChangesAsync();
+        var users = IdentityTestDoubles.CreateUserManager(seed.User);
+        users.GetRolesAsync(seed.User).Returns(new List<string> { "Admin" });
+        var tokens = Substitute.For<ITokenService>();
+        tokens.GenerateRefreshTokenAsync(seed.User.Id, seed.App.Id, Arg.Any<CancellationToken>(), 0)
+            .Returns("rotated");
+        tokens.GenerateAccessToken(seed.User, Arg.Any<IEnumerable<string>>(), "erp",
+            Arg.Any<IEnumerable<string>>(), 0, false).Returns("access");
+        var permissions = Substitute.For<IPermissionService>();
+        permissions.GetUserAllPermissionCodesAsync(seed.User.Id, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<string>());
+        var service = CreateAuthService(seed, Substitute.For<IPatientAccessGuard>(), users,
+            IdentityTestDoubles.CreateSignInManager(users), tokens, permissions,
+            authSettings: new AuthSettings { Mfa = new() { EnforceAdministrative = enforce } });
+
+        var result = await service.RefreshAsync(RefreshTokenValue);
+
+        Assert.Equal(enforce ? null : "access", result?.AccessToken);
+        Assert.Equal(enforce ? null : "rotated", result?.RefreshToken);
+        Assert.Equal(!enforce, seed.StoredToken!.RevokedAt.HasValue);
     }
 
     [Fact]

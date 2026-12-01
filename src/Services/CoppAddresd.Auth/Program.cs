@@ -267,6 +267,28 @@ if (app.Environment.IsStaging() && builder.Configuration.GetValue<bool>("PaidAct
     && paidActivationDemo.WebOrigin is null)
     app.Logger.LogWarning("La activación de prueba está deshabilitada. Revisa el origen HTTPS, SMTP con TLS, los destinatarios de prueba y el anillo de claves persistente.");
 
+if (args.Contains("--enroll-erp-mfa"))
+{
+    using var scope = app.Services.CreateScope();
+    var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+    if (!Guid.TryParse(Environment.GetEnvironmentVariable("AUTH_ERP_MFA_USER_ID"), out var userId)
+        || await users.FindByIdAsync(userId.ToString()) is not { IsActive: true } user)
+        throw new InvalidOperationException("Indica un usuario activo en AUTH_ERP_MFA_USER_ID.");
+
+    var output = Environment.GetEnvironmentVariable("AUTH_ERP_MFA_KEY_FILE")
+        ?? throw new InvalidOperationException("Indica un archivo privado en AUTH_ERP_MFA_KEY_FILE.");
+    await using var file = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    if (!(await users.ResetAuthenticatorKeyAsync(user)).Succeeded
+        || !(await users.SetTwoFactorEnabledAsync(user, true)).Succeeded
+        || !(await users.UpdateSecurityStampAsync(user)).Succeeded)
+        throw new InvalidOperationException("Identity no pudo completar el enrolamiento MFA.");
+
+    await using var writer = new StreamWriter(file);
+    await writer.WriteLineAsync(await users.GetAuthenticatorKeyAsync(user));
+    return;
+}
+
+
 // Actualización de binarios sobre una BD ya preparada, sin migraciones ni seeders.
 if (!builder.Configuration.GetValue<bool>("SkipDatabaseInitialization"))
     using (var scope = app.Services.CreateScope())
@@ -349,6 +371,20 @@ app.UseHttpsRedirection();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (context, next) =>
+{
+    if (context.User.IsInRole("Auditor")
+        && !context.Request.Path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase)
+        && !context.Request.Path.Equals("/api/auth/refresh", StringComparison.OrdinalIgnoreCase)
+        && !HttpMethods.IsGet(context.Request.Method)
+        && !HttpMethods.IsHead(context.Request.Method) && !HttpMethods.IsOptions(context.Request.Method))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+
+    await next(context);
+});
 app.MapControllers();
 app.MapHealthChecks("/health");
 

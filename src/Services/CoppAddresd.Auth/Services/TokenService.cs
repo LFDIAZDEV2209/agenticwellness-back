@@ -33,7 +33,7 @@ public class TokenService : ITokenService
         IEnumerable<string> roles,
         string audience,
         IEnumerable<string> permissions,
-        long applicationSessionVersion = 0)
+        long applicationSessionVersion = 0, bool mfa = false)
     {
         var claims = new List<Claim>
         {
@@ -42,6 +42,9 @@ public class TokenService : ITokenService
             new("security_stamp", user.SecurityStamp ?? string.Empty),
             new("application_session_version", applicationSessionVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
         };
+
+        if (mfa)
+            claims.Add(new Claim(Security.ErpRoleRestrictions.MfaClaim, "true"));
 
         if (!string.IsNullOrWhiteSpace(user.Email))
             claims.Add(new Claim(ClaimTypes.Email, user.Email));

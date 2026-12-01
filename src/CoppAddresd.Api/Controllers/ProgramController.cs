@@ -1875,7 +1875,7 @@ public sealed class ProgramController(
     /// Exporte CSV de biometría de pacientes (text/csv con headers).
     /// </summary>
     [HttpGet("erp/biometria/export/csv")]
-    [RequirePermission("Program.View")]
+    [RequireContextPermission("Patients.Export")]
     public async Task<IActionResult> ExportBiometriaCsv(
         [FromQuery] string? search = null,
         [FromQuery] string? gender = null,

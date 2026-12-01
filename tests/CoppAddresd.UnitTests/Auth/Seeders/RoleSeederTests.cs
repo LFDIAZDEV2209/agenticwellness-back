@@ -60,6 +60,25 @@ public class RoleSeederTests
         Assert.Equal(permissions.Count, permissions.Distinct().Count());
     }
 
+    [Theory]
+    [InlineData("coach", "Wellness.Manage", "Wellness.Parameters.Publish", "Wellness.Content.Approve", "Patients.Export", "Patients.Delete")]
+    [InlineData("clinical_admin", "Wellness.Parameters.Publish", "Wellness.Content.Approve", null, null, null)]
+    [InlineData("content_reviewer", "Wellness.Content.Approve", "Wellness.Parameters.Publish", "Wellness.Manage", "Patients.Export", "Patients.Delete")]
+    [InlineData("Auditor", "Patients.View", "Wellness.Parameters.Publish", "Wellness.Manage", "Patients.Export", "Patients.Delete")]
+    public async Task MatrizDeBienestar_ConservaSeparacionDeCapacidades(
+        string role, string allowed, string denied, string? denied2, string? denied3, string? denied4)
+    {
+        using var h = new Harness();
+        await SeedAsync(h);
+        await SeedAsync(h);
+
+        var codes = await GetRolePermissionCodesAsync(h, role);
+        Assert.Contains(allowed, codes);
+        foreach (var code in new[] { denied, denied2, denied3, denied4 }.OfType<string>())
+            Assert.DoesNotContain(code, codes);
+        Assert.Equal(codes.Count, codes.Distinct().Count());
+    }
+
     [Fact]
     public async Task Seed_ProduceRolesConsolidadosYFuncionales()
     {
@@ -316,13 +335,15 @@ public class RoleSeederTests
     {
         using var h = new Harness();
         await SeedAsync(h);
+        var initialRoles = await h.Db.Roles.CountAsync();
+        var initialAssignments = await h.Db.RolePermissions.CountAsync();
         await SeedAsync(h);
 
         var totalRoles = await h.Db.Roles.CountAsync();
         var totalAssignments = await h.Db.RolePermissions.CountAsync();
 
-        Assert.Equal(10, totalRoles); // Incluye NutritionReviewer; Admin lo crea AdminSeeder.
-        Assert.True(totalAssignments > 0);
+        Assert.Equal(initialRoles, totalRoles);
+        Assert.Equal(initialAssignments, totalAssignments);
 
         // Los roles legado no deben existir.
         var names = await h.Db.Roles.AsNoTracking().Select(r => r.Name).ToListAsync();
