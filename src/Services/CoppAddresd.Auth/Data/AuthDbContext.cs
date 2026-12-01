@@ -30,6 +30,7 @@ public class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole,
     public DbSet<PaidActivation> PaidActivations => Set<PaidActivation>();
 
     public DbSet<PaidMembershipDemoEvent> PaidMembershipDemoEvents => Set<PaidMembershipDemoEvent>();
+    public DbSet<PaidActivationEmailAttempt> PaidActivationEmailAttempts => Set<PaidActivationEmailAttempt>();
 
     public DbSet<PrivacyExportArtifact> PrivacyExportArtifacts => Set<PrivacyExportArtifact>();
     public DbSet<PrivacyDispositionEvidence> PrivacyDispositionEvidence => Set<PrivacyDispositionEvidence>();
@@ -62,6 +63,15 @@ public class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole,
             b.HasKey(x => new { x.PaymentId, x.EventId });
             b.HasIndex(x => new { x.PaymentId, x.Revision }).IsUnique();
             b.Property(x => x.Kind).HasMaxLength(8).IsRequired();
+            b.HasOne<PaidActivation>().WithMany().HasForeignKey(x => x.PaymentId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PaidActivationEmailAttempt>(b =>
+        {
+            b.ToTable("PaidActivationEmailAttempts", "auth");
+            b.HasKey(x => new { x.PaymentId, x.EmailRevision, x.Attempt });
+            b.Property(x => x.Outcome).HasMaxLength(8).IsRequired();
             b.HasOne<PaidActivation>().WithMany().HasForeignKey(x => x.PaymentId)
                 .OnDelete(DeleteBehavior.Cascade);
         });

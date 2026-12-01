@@ -4,8 +4,9 @@
 del recorrido de bienestar después del pago. El checkout conectado se activa
 explícitamente en Development con un buzón SMTP local, o en un Staging aislado
 con SMTP real y destinatarios de prueba autorizados. La interfaz muestra el
-modo demo y no recoge medios de pago. El modo local del sitio sin backend
-sigue siendo una simulación independiente.
+modo demo y usa solo datos de tarjeta sintéticos, sin transmitirlos ni
+guardarlos. El modo local del sitio sin backend sigue siendo una
+simulación independiente y no solicita ningún correo.
 
 ## Ciclo y acceso
 
@@ -42,6 +43,33 @@ Este control no redefine permisos de otras funciones de la app.
   si hubo confirmación directa, más los eventos `activate` o `renew`. En
   una prueba que pasa a paga, el primer importe está registrado como
   `activate` y no se suma otra vez como recibo inicial. Nunca son cargos reales.
+
+## Consulta de trazabilidad en ERP
+
+[KAN-189](https://diomedescerda.atlassian.net/browse/KAN-189) expone lecturas
+sin caché bajo `/api/auth/erp/subscriptions`, solo para una sesión con
+audiencia ERP y permiso `System.AdminSettings`. Todos los registros se
+identifican como `simulated`. No existe cobro ni integración de pagos reales.
+
+- `GET /api/auth/erp/subscriptions` busca por referencia o correo (`q`),
+  filtra por estado (`trial`, `active`, `expired`, `canceled`) y por fechas
+  de confirmación UTC (`from`, `to`, ambas inclusivas, `YYYY-MM-DD`).
+  Ordena por confirmación y referencia descendentes. `page` empieza en 1
+  y `pageSize` admite de 1 a 100, por defecto 25.
+- `GET /api/auth/erp/subscriptions/{paymentId}` devuelve el recibo, el estado
+  de vinculación y la secuencia cronológica de eventos de membresía y correo.
+  Un identificador inexistente devuelve 404. La lectura no altera la
+  suscripción ni expone claves, enlaces de activación o datos de tarjeta.
+- Cada resultado SMTP observado se guarda en
+  `auth."PaidActivationEmailAttempts"` con referencia, revisión, intento,
+  fecha y estado. `accepted` significa que el relay aceptó el mensaje,
+  **no** que llegó al buzón final. La revisión vigente indica si quedó
+  pendiente, se reintentará, falló o se omitió. Los envíos anteriores sin
+  resultado registrado se muestran como `unknown`, no como entregados.
+
+Las fechas y búsquedas parciales se evalúan en PostgreSQL sobre el conjunto
+de pruebas, sin un índice de texto nuevo. El detalle y la lectura del último
+intento usan la clave por referencia y revisión.
 
 ## Verificación y pendientes de lanzamiento
 

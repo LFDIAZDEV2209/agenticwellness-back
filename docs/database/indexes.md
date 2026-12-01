@@ -25,6 +25,7 @@ Aplicar y revertir con un ejecutor sin transacción externa.
 | `PK_PaidActivations` | `auth."PaidActivations"` | `PaymentId` | B-tree único | Repetir confirmación conserva el pago original. Busca la redención y el reenvío por recibo. | Una entrada por pago simulado. |
 | `IX_PaidActivations_LinkedUserId` | `auth."PaidActivations"` | `LinkedUserId` | B-tree | FK a la cuenta existente y reconciliación por usuario. | Se actualiza al vincular la cuenta. |
 | `IX_PaidActivations_NextEmailAttemptAt` | `auth."PaidActivations"` | `NextEmailAttemptAt` | B-tree parcial no nulo | Lee los envíos vencidos ordenados por su siguiente intento. | Excluye los envíos finalizados. |
+| `PK_PaidActivationEmailAttempts` | `auth."PaidActivationEmailAttempts"` | `PaymentId, EmailRevision, Attempt` | B-tree único | Deduplica el registro del resultado y consulta el último intento para la revisión vigente. El prefijo `PaymentId` cubre la FK y el historial. | Una entrada por resultado observado. |
 
 ## Generación de bienestar en demostración
 

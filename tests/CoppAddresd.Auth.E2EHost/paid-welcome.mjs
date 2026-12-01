@@ -33,6 +33,10 @@ async function checkout(page, email, expectedStatus = 202) {
   await page.locator('label.m-plan:has(input[value="monthly"])').click();
   await page.getByRole("button", { name: "Continuar a la demostración" }).click();
   await page.getByRole("textbox", { name: "Correo electrónico", exact: true }).fill(email);
+  await page.locator("#m-card").fill("4242 4242 4242 4242");
+  await page.locator("#m-ccname").fill("Persona de Prueba");
+  await page.locator("#m-exp").fill("12/34");
+  await page.locator("#m-csc").fill("123");
   const pending = page.waitForResponse((response) =>
     new URL(response.url()).pathname === `${base}/confirm` && response.request().method() === "POST");
   await page.getByRole("button", { name: "Confirmar pago simulado" }).click();

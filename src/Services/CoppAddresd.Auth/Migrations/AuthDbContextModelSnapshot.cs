@@ -496,6 +496,9 @@ namespace CoppAddresd.Auth.Migrations
                     b.Property<Guid?>("SetupSessionId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("TrialStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("PaymentId");
 
                     b.HasIndex("LinkedUserId");
@@ -504,6 +507,30 @@ namespace CoppAddresd.Auth.Migrations
                         .HasFilter("\"NextEmailAttemptAt\" IS NOT NULL");
 
                     b.ToTable("PaidActivations", "auth");
+                });
+
+            modelBuilder.Entity("CoppAddresd.Auth.Entities.PaidActivationEmailAttempt", b =>
+                {
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("EmailRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.HasKey("PaymentId", "EmailRevision", "Attempt");
+
+                    b.ToTable("PaidActivationEmailAttempts", "auth");
                 });
 
             modelBuilder.Entity("CoppAddresd.Auth.Entities.PaidMembershipDemoEvent", b =>
@@ -1223,6 +1250,15 @@ namespace CoppAddresd.Auth.Migrations
                         .WithMany()
                         .HasForeignKey("LinkedUserId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("CoppAddresd.Auth.Entities.PaidActivationEmailAttempt", b =>
+                {
+                    b.HasOne("CoppAddresd.Auth.Entities.PaidActivation", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CoppAddresd.Auth.Entities.PaidMembershipDemoEvent", b =>
