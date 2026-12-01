@@ -12843,6 +12843,91 @@ namespace CoppAddresd.Infrastructure.Migrations
                     b.ToTable("motor_follow_up", "app");
                 });
 
+            modelBuilder.Entity("CoppAddresd.Domain.Wellness365.MotorStaffExerciseSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("Day")
+                        .HasColumnType("integer")
+                        .HasColumnName("day");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_minutes");
+
+                    b.PrimitiveCollection<string[]>("ExerciseIds")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("exercise_ids");
+
+                    b.Property<DateOnly>("LocalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("local_date");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<int>("PlanVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("plan_version");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.PrimitiveCollection<string[]>("Symptoms")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("symptoms");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PersonId", "ActorUserId", "RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("PersonId", "CreatedAt", "Id")
+                        .IsDescending(false, true, true);
+
+                    b.HasIndex("PersonId", "Day", "Revision")
+                        .IsUnique()
+                        .IsDescending(false, false, true);
+
+                    b.ToTable("motor_staff_exercise_session", "app", t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_exercise_day", "day BETWEEN 1 AND 365");
+
+                            t.HasCheckConstraint("ck_staff_exercise_duration", "duration_minutes BETWEEN 1 AND 1440");
+
+                            t.HasCheckConstraint("ck_staff_exercise_items", "cardinality(exercise_ids) BETWEEN 1 AND 60");
+
+                            t.HasCheckConstraint("ck_staff_exercise_reason", "(revision = 1 AND reason IS NULL) OR (revision > 1 AND NULLIF(btrim(reason), '') IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_staff_exercise_revision", "revision > 0 AND plan_version > 0");
+
+                            t.HasCheckConstraint("ck_staff_exercise_symptoms", "symptoms <@ ARRAY['mareo','hambre','fatiga','insomnio','nauseas']::text[]");
+                        });
+                });
+
             modelBuilder.Entity("CoppAddresd.Infrastructure.Persistence.WellnessJourneyGeneration", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15069,6 +15154,15 @@ namespace CoppAddresd.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("CoppAddresd.Domain.Wellness365.MotorFollowUp", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Wellness365.Motor365Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Wellness365.MotorStaffExerciseSession", b =>
                 {
                     b.HasOne("CoppAddresd.Domain.Wellness365.Motor365Person", null)
                         .WithMany()

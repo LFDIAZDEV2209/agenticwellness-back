@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
@@ -43,6 +44,11 @@ public sealed partial class NutritionPlanWorkflowTests
             new() { PatientId = noProgram.Id, ProfessionalId = professional.Id });
         var start = new DateOnly(2026, 11, 1);
         db.Motor365People.AddRange(CreateYear365Person(patient.Id, start), CreateYear365Person(foreign.Id, start));
+        db.Set<Motor365DailyLog>().Add(new()
+        {
+            PersonId = patient.Id, Day = 14, LogDate = start.AddDays(13), Adherence = 0.75m,
+            SleepHours = 8, Energy = 3, Pain = 0, CompletedExercise = false, Symptoms = ["fatiga"],
+        });
         for (var version = 1; version <= 2; version++)
             db.Motor365EngineParams.Add(new() { Version = version, ParametersJson = "{}", ChangedBy = patient.UserId!.Value, Reason = "Fixture" });
         Motor365EngineEvent Item(Guid owner, int day, int version, int parameters, string kind, int date, string text) => new()
@@ -68,9 +74,20 @@ public sealed partial class NutritionPlanWorkflowTests
         builder.Services.AddScoped<IPatientScopeActor, UsageHttpActor>();
         builder.Services.AddScoped<IPatientScopeStore, PatientScopeStore>();
         builder.Services.AddScoped<IPatientScopeGuard, PatientScopeGuard>();
-        builder.Services.AddScoped(_ => Context());
+        builder.Services.AddScoped(_ => new CoppAddresd.Infrastructure.Persistence.AppDbContext(
+            new DbContextOptionsBuilder<CoppAddresd.Infrastructure.Persistence.AppDbContext>()
+                .UseNpgsql(connection, cfg => cfg.EnableRetryOnFailure()).Options));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddMotor365Api();
+        var exerciseDayReader = Substitute.For<IStaffExerciseDayReader>();
+        exerciseDayReader.ReadAsync(patient.Id, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var requested = call.ArgAt<int?>(1) ?? 14;
+            return Task.FromResult<StaffExerciseDay?>(new(requested, 14, start.AddDays(requested - 1), 1,
+                requested == 14 ? new(20, [new("walk", 20, new("Caminata", "Walk"))]) : null,
+                requested == 14 ? new(false, 0.75m, ["fatiga"]) : null));
+        });
+        builder.Services.AddSingleton(exerciseDayReader);
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
         {
             o.MapInboundClaims = false;
@@ -89,7 +106,7 @@ public sealed partial class NutritionPlanWorkflowTests
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
 
         string Token(string audience = "erp", bool view = true, bool export = false,
-            bool follow = false, bool manage = false, bool admin = false)
+            bool follow = false, bool manage = false, bool admin = false, bool sessions = false, bool editSessions = false)
         {
             var claims = new List<Claim> { new("sub", user.ToString()), new("professional_id", professional.Id.ToString()) };
             if (view) claims.Add(new("permission", PermissionCodes.ProgramProfile360View));
@@ -97,6 +114,8 @@ public sealed partial class NutritionPlanWorkflowTests
             if (follow) claims.Add(new("permission", MotorFollowUpAccess.View));
             if (manage) claims.Add(new("permission", MotorFollowUpAccess.Manage));
             if (admin) claims.Add(new("role", "Admin"));
+            if (sessions) claims.Add(new("permission", "Program.ExerciseSessionView"));
+            if (editSessions) claims.Add(new("permission", "Program.ExerciseSessionManage"));
             return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken("timeline-qa", audience,
                 claims, expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new(key, SecurityAlgorithms.HmacSha256)));
         }
@@ -205,6 +224,85 @@ public sealed partial class NutritionPlanWorkflowTests
             .Where(x => x.PersonId == patient.Id && x.Action == "timeline.follow-up.create").ToArrayAsync());
         Assert.Equal(user, followUpAudit.ActorUserId);
 
+        async Task<HttpResponseMessage> Session(Guid person, string token, string path = "", object? body = null, Guid? requestId = null)
+        {
+            using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post,
+                $"/api/v1/program/erp/patients/{person}/motor-timeline/sessions{path}");
+            request.Headers.Authorization = new("Bearer", token);
+            if (body is not null)
+            {
+                request.Headers.Add("Idempotency-Key", (requestId ?? Guid.NewGuid()).ToString());
+                request.Content = JsonContent.Create(body);
+            }
+            return await http.SendAsync(request);
+        }
+
+        using (var result = await Session(patient.Id, Token(sessions: true)))
+        {
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            var data = await result.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Empty(data.GetProperty("items").EnumerateArray());
+        }
+        using (var result = await Session(foreign.Id, Token(sessions: true, admin: true)))
+            Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+        using (var result = await Session(patient.Id, Token("app", sessions: true, editSessions: true)))
+            Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        using (var result = await Session(patient.Id, Token(follow: true, manage: true)))
+            Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+
+        var exerciseWriter = Token(sessions: true, editSessions: true);
+        var exerciseReader = Token(sessions: true);
+        using (var result = await Session(patient.Id, exerciseReader, "/day?day=14"))
+        {
+            var payload = await result.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            Assert.Equal("2026-11-14", payload.GetProperty("localDate").GetString());
+            Assert.False(payload.GetProperty("appLog").GetProperty("completedExercise").GetBoolean());
+            Assert.Equal("walk", payload.GetProperty("exercise").GetProperty("items")[0].GetProperty("id").GetString());
+        }
+        var recordedSet = new StaffExerciseInput(["walk"], 17, [], 1, 0, null);
+        using (var result = await Session(patient.Id, exerciseReader, "/14", recordedSet))
+            Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        using (var result = await Session(patient.Id, exerciseWriter, "/15", recordedSet))
+            Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+        using (var result = await Session(patient.Id, exerciseWriter, "/14", recordedSet with { ExerciseIds = ["unassigned"] }))
+            Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        using (var result = await Session(patient.Id, exerciseWriter, "/14", recordedSet with { PlanVersion = 2 }))
+            Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+
+        var sessionRequest = Guid.NewGuid();
+        using (var result = await Session(patient.Id, exerciseWriter, "/14", recordedSet, sessionRequest))
+            Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+        using (var result = await Session(patient.Id, exerciseWriter, "/14", recordedSet, sessionRequest))
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        using (var result = await Session(patient.Id, exerciseWriter, "/14", recordedSet))
+            Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+        var corrected = recordedSet with { ExpectedRevision = 1, DurationMinutes = 18, Reason = "Minuto omitido", Symptoms = ["fatiga"] };
+        using (var result = await Session(patient.Id, exerciseWriter, "/14", corrected))
+            Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+        using (var result = await Session(patient.Id, exerciseWriter, "/14", corrected))
+            Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+        using (var result = await Session(patient.Id, exerciseReader, "/day?day=14"))
+        {
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            var payload = await result.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(18, payload.GetProperty("session").GetProperty("durationMinutes").GetInt32());
+            Assert.Equal(new[] { 2, 1 }, payload.GetProperty("history").EnumerateArray().Select(x => x.GetProperty("revision").GetInt32()).ToArray());
+        }
+        using (var result = await Session(patient.Id, exerciseReader, $"?from={DateTime.UtcNow:yyyy-MM-dd}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            var payload = await result.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Single(payload.GetProperty("items").EnumerateArray());
+        }
+        var appClose = await db.Set<Motor365DailyLog>().AsNoTracking().SingleAsync(x => x.PersonId == patient.Id && x.Day == 14);
+        Assert.False(appClose.CompletedExercise);
+        Assert.Equal(0.75m, appClose.Adherence);
+        Assert.Equal(new[] { "fatiga" }, appClose.Symptoms);
+        Assert.Equal(2, await db.Motor365AuditLog.AsNoTracking().CountAsync(
+            x => x.PersonId == patient.Id && x.Action.StartsWith("timeline.exercise-session.")));
+        Assert.Equal(4, await db.Motor365EngineEvents.CountAsync());
+
         db.Motor365EngineEvents.AddRange(Enumerable.Range(31, 43)
             .Select(day => Item(patient.Id, day, 2, 2, "modo", 14, "Decisión paginada")));
         await db.SaveChangesAsync();
@@ -279,6 +377,35 @@ public sealed partial class NutritionPlanWorkflowTests
             Assert.Empty(json.GetProperty("events").EnumerateArray());
             Assert.Equal(1, await db.Motor365EngineEvents.CountAsync(e => e.PersonId == patient.Id && e.Kind == kind));
         }
+
+        if (Environment.GetEnvironmentVariable("COP_KAN151_ERP_DIR") is { Length: > 0 } erp)
+        {
+            var tool = new ProcessStartInfo("node")
+            {
+                WorkingDirectory = Path.GetFullPath(erp), UseShellExecute = false,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            foreach (var argument in new[] { "node_modules/@playwright/test/cli.js", "test", "--config",
+                         "playwright.motor-timeline.config.ts", "--grep", "@real-session" })
+                tool.ArgumentList.Add(argument);
+            tool.Environment["COP_KAN151_SESSIONS_API"] = http.BaseAddress!.GetLeftPart(UriPartial.Authority);
+            tool.Environment["COP_KAN151_SESSIONS_PATIENT"] = patient.Id.ToString();
+            tool.Environment["COP_KAN151_SESSIONS_TOKEN"] = exerciseWriter;
+            using var browser = Process.Start(tool) ?? throw new InvalidOperationException("Playwright no pudo iniciar.");
+            var output = browser.StandardOutput.ReadToEndAsync();
+            var errors = browser.StandardError.ReadToEndAsync();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            try { await browser.WaitForExitAsync(deadline.Token); }
+            catch (OperationCanceledException)
+            {
+                if (!browser.HasExited) browser.Kill(entireProcessTree: true);
+                throw;
+            }
+            Assert.True(browser.ExitCode == 0, await output + "\n" + await errors);
+            var persisted = await db.Set<MotorStaffExerciseSession>().AsNoTracking()
+                .SingleAsync(row => row.PersonId == patient.Id && row.Day == 14 && row.Revision == 3);
+            Assert.Equal(19, persisted.DurationMinutes);
+        }
     }
 
     [NutritionPostgresFact]
@@ -314,6 +441,14 @@ public sealed partial class NutritionPlanWorkflowTests
         await Close(3);
         Assert.Empty(await timeline.ReadForExportAsync(patient.Id, new(null, null, "reanudar_ej"), default));
         var resumeVersion = await Close(4);
+
+        var pausedDay = await people.ReadStaffExerciseDayAsync(patient.Id, 2, default);
+        Assert.Null(pausedDay.Exercise);
+        Assert.Equal(start.AddDays(1), pausedDay.LocalDate);
+        var resumedDay = await people.ReadStaffExerciseDayAsync(patient.Id, 4, default);
+        Assert.Equal(4, resumedDay.Today);
+        Assert.NotNull(resumedDay.Exercise);
+        Assert.False(resumedDay.AppLog!.CompletedExercise);
 
         var paused = Assert.Single(await timeline.ReadForExportAsync(patient.Id, new(null, null, "pausa_ej"), default));
         Assert.Equal((2, pauseVersion, 1), (paused.Day, paused.PlanVersion, paused.ParametersVersion));

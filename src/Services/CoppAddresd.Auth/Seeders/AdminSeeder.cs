@@ -93,7 +93,8 @@ public static class AdminSeeder
         // La matriz §10.1 reserva la edición de notas internas al nutricionista.
         // Admin conserva lectura y su excepción de alcance, no esta escritura.
         string[] excluded = [PermissionCodes.NutritionNotesManage,
-            PermissionCodes.ProgramFollowUpView, PermissionCodes.ProgramFollowUpManage];
+            PermissionCodes.ProgramFollowUpView, PermissionCodes.ProgramFollowUpManage,
+            PermissionCodes.ProgramExerciseSessionView, PermissionCodes.ProgramExerciseSessionManage];
         await dbContext.RolePermissions.Where(rp => rp.RoleId == adminRole.Id
             && excluded.Contains(rp.Permission.Code)).ExecuteDeleteAsync(ct);
         var allPermissions = await dbContext.Permissions

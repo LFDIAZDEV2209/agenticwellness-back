@@ -139,6 +139,8 @@ public static class PermissionCodes
     public const string ProgramProfile360View = "Program.Profile360View";
     public const string ProgramFollowUpView = "Program.FollowUpView";
     public const string ProgramFollowUpManage = "Program.FollowUpManage";
+    public const string ProgramExerciseSessionView = "Program.ExerciseSessionView";
+    public const string ProgramExerciseSessionManage = "Program.ExerciseSessionManage";
     public const string ProgramAiView = "Program.AiView";
     public const string ProgramAiManage = "Program.AiManage";
     public const string NutritionView = "Nutrition.View";
@@ -283,6 +285,8 @@ public static class PermissionCodes
         yield return ProgramProfile360View;
         yield return ProgramFollowUpView;
         yield return ProgramFollowUpManage;
+        yield return ProgramExerciseSessionView;
+        yield return ProgramExerciseSessionManage;
         yield return ProgramAiView;
         yield return ProgramAiManage;
         yield return NutritionView;

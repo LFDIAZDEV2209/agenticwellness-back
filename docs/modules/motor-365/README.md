@@ -62,15 +62,36 @@ Aplicar la migración y desplegar Auth/API antes del ERP. Si se revierte la
 aplicación, conservar la tabla y sus registros, sin ejecutar el Down
 destructivo con datos. Incluir la tabla en el inventario de custodia de KAN-170.
 
-Todavía queda el registro de sesiones de KAN-151. Para registrar sesiones sin
-duplicarlas, comprobar primero que app y ERP usan el mismo identificador de
-sesión, que una repetición no sobrescribe el cierre del paciente y que la
-duración registrada no se reemplaza con la duración prescrita. El cierre Motor
-365 actual guarda un indicador diario de ejercicio completado, no el detalle
-de una sesión; la instantánea de rutina del protocolo anterior no acredita
-una correspondencia entre ambos registros. La corrección versionada y la
-visualización conjunta de sesiones y seguimiento siguen en el diseño de
-seguimiento de KAN-151.
+### Sesiones registradas por el equipo
+
+`/api/v1/program/erp/patients/{patientId}/motor-timeline/sessions` usa la
+misma identidad de persona y día nominal que `app.daily_log`. El cierre de
+la app sigue siendo de solo lectura, y las observaciones del equipo no
+recalculan el motor, no duplican el cierre y no se exportan en el CSV.
+El ERP muestra por separado fecha local del día y hora UTC del registro.
+
+`Program.ExerciseSessionView` y `Program.ExerciseSessionManage` tienen
+la misma distribución por roles que el seguimiento, sin concesión a Admin
+por defecto y siempre con Perfil 360 y asignación activa. La lista
+pagina la última revisión de cada día y admite límites de fecha UTC.
+`GET /day` devuelve el día, la prescripción efectiva, el cierre si existe
+y las últimas 50 revisiones. `POST /{day}` solo registra ejercicios
+prescritos, duración real entera y síntomas declarados. No permite días
+futuros ni un día con ejercicio no disponible.
+
+La primera inserción usa `expectedRevision: 0`. Una corrección requiere la
+revisión actual y motivo. Se añade una fila, no se sobrescribe la anterior.
+`Idempotency-Key` permite repetir el mismo envío sin duplicar la auditoría.
+Si cambió el plan, el cierre o la revisión, la API devuelve conflicto y
+el ERP preserva el borrador. La duración se escribe por separado y nunca
+se rellena con lo prescrito.
+
+El ensayo HTTP de `Motor365TimelinePostgresTests` usa PostgreSQL descartable.
+Para incluir el navegador, iniciar una instancia local del ERP en el puerto
+3061 y pasar `COP_KAN151_ERP_DIR` con el checkout que contiene el caso
+`@real-session`. La prescripción del fixture HTTP es sintética. La prueba
+de cierres valida por separado la lectura del Motor real con pausa y
+reanudación. El test no contacta ningún entorno compartido.
 
 ## Historial de parámetros en el ERP (KAN-148)
 

@@ -178,8 +178,9 @@ public static class RoleSeeder
 
             codes = roleName switch
             {
-                "Professional" or "Nurse" => [.. codes, PermissionCodes.ProgramFollowUpView, PermissionCodes.ProgramFollowUpManage],
-                "ClinicalDirector" => [.. codes, PermissionCodes.ProgramFollowUpView],
+                "Professional" or "Nurse" => [.. codes, PermissionCodes.ProgramFollowUpView, PermissionCodes.ProgramFollowUpManage,
+                    PermissionCodes.ProgramExerciseSessionView, PermissionCodes.ProgramExerciseSessionManage],
+                "ClinicalDirector" => [.. codes, PermissionCodes.ProgramFollowUpView, PermissionCodes.ProgramExerciseSessionView],
                 _ => codes,
             };
 

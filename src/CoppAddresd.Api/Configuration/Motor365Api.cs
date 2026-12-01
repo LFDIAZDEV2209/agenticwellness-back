@@ -43,6 +43,8 @@ public static class Motor365Api
         services.AddScoped<IMotorTimelineStore, MotorTimelineStore>();
         services.AddScoped<MotorFollowUpAccess>();
         services.AddScoped<IMotorFollowUpStore, MotorFollowUpStore>();
+        services.AddScoped<IStaffExerciseDayReader, StaffExerciseDayReader>();
+        services.AddScoped<IStaffExerciseSessionStore, MotorStaffExerciseSessionStore>();
         services.AddScoped<IMotorParameterVersionStore, MotorParameterVersionStore>();
         services.AddScoped<MotorParameterHistory>();
         services.AddOptions<Motor365ContentReviewOptions>().BindConfiguration("Motor365ContentReview");

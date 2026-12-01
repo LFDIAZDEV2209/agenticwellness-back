@@ -31,14 +31,22 @@ public sealed class MotorFollowUpAccess(IPatientScopeActor actor, IPatientScopeS
 {
     public const string View = "Program.FollowUpView";
     public const string Manage = "Program.FollowUpManage";
+    public const string ExerciseView = "Program.ExerciseSessionView";
+    public const string ExerciseManage = "Program.ExerciseSessionManage";
 
-    public async Task<Guid> EnsureAssignedAsync(Guid patientId, bool writing, CancellationToken ct)
+    public Task<Guid> EnsureAssignedAsync(Guid patientId, bool writing, CancellationToken ct) =>
+        EnsureAsync(patientId, View, writing ? Manage : null, ct);
+
+    public Task<Guid> EnsureExerciseSessionAsync(Guid patientId, bool writing, CancellationToken ct) =>
+        EnsureAsync(patientId, ExerciseView, writing ? ExerciseManage : null, ct);
+
+    private async Task<Guid> EnsureAsync(Guid patientId, string read, string? write, CancellationToken ct)
     {
         if (actor.UserId is not { } actorId ||
             !await actor.HasPermissionAsync("Program.Profile360View", ct) ||
-            !await actor.HasPermissionAsync(View, ct) ||
-            (writing && !await actor.HasPermissionAsync(Manage, ct)))
-            throw new ForbiddenException("No tienes acceso al seguimiento privado.");
+            !await actor.HasPermissionAsync(read, ct) ||
+            (write is not null && !await actor.HasPermissionAsync(write, ct)))
+            throw new ForbiddenException("No tienes acceso a este registro del equipo.");
 
         // No usar la excepción global de Admin que aplica a otros datos del Perfil 360.
         var professional = await actor.ProfessionalIdAsync(ct);
