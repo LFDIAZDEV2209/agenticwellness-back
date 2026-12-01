@@ -14,18 +14,30 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
     private byte[]? ProductionAccessHash { get; init; }
     private DateTimeOffset? ProductionWindowEnd { get; init; }
     private bool AllowAllProductionRecipients { get; init; }
-    public bool IsProductionTest => ProductionAccessHash is not null;
+    private bool AllowPublicCheckout { get; init; }
+    public bool IsProductionTest { get; private init; }
     public bool RequiresCheckoutKey => RestrictedRecipients is not null;
     public Uri? PublicLinkOrigin => RequiresCheckoutKey ? WebOrigin : null;
     public bool NativeSetupEnabled => !IsProductionTest
         || LegalDocumentsFor("es") is not null || LegalDocumentsFor("en") is not null;
     private bool WindowOpen => ProductionWindowEnd is null || ProductionWindowEnd > DateTimeOffset.UtcNow;
     public bool AllowsRecipient(string email) =>
-        WindowOpen && (AllowAllProductionRecipients || (RestrictedRecipients?.Contains(email) ?? true));
+        (AllowPublicCheckout || WindowOpen)
+        && (AllowAllProductionRecipients || (RestrictedRecipients?.Contains(email) ?? true));
 
     public bool AllowsCheckoutCode(string? code) => !IsProductionTest || WindowOpen
+        && ProductionAccessHash is { } accessHash
         && code?.Length == 43 && CryptographicOperations.FixedTimeEquals(
-            ProductionAccessHash!, SHA256.HashData(Encoding.UTF8.GetBytes(code)));
+            accessHash, SHA256.HashData(Encoding.UTF8.GetBytes(code)));
+
+    public bool AllowsPublicCheckout(string? origin)
+    {
+        if (!AllowPublicCheckout || WebOrigin is null)
+            return false;
+        return string.Equals(origin, WebOrigin.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)
+            || WebOrigin is { Scheme: "https", Host: "agenticwellness.ai" }
+                && string.Equals(origin, "https://www.agenticwellness.ai", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static string WelcomePath(bool english) => english ? "/activate-membership" : "/activar-membresia";
 
@@ -59,18 +71,22 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
             return disabled;
 
         var production = environment.IsProduction();
+        var publicCheckoutEnabled = configuration.GetValue<bool>("PaidActivationDemo:PublicCheckoutEnabled");
         byte[]? accessHash = null;
         DateTimeOffset? windowEnd = null;
         if (production)
         {
-            if (!configuration.GetValue<bool>("PaidActivationDemo:ProductionTestEnabled")
-                || ReadAccessHash(configuration["PaidActivationDemo:ProductionAccessCodeSha256"]) is not { } configuredHash
-                || !DateTimeOffset.TryParse(configuration["PaidActivationDemo:ProductionTestUntil"],
-                    CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var configuredEnd)
-                || configuredEnd <= DateTimeOffset.UtcNow)
+            if (!configuration.GetValue<bool>("PaidActivationDemo:ProductionTestEnabled"))
                 return disabled;
-            accessHash = configuredHash;
-            windowEnd = configuredEnd;
+            if (ReadAccessHash(configuration["PaidActivationDemo:ProductionAccessCodeSha256"]) is { } configuredHash
+                && DateTimeOffset.TryParse(configuration["PaidActivationDemo:ProductionTestUntil"],
+                    CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var configuredEnd))
+            {
+                accessHash = configuredHash;
+                windowEnd = configuredEnd;
+            }
+            if (!publicCheckoutEnabled && (accessHash is null || windowEnd <= DateTimeOffset.UtcNow))
+                return disabled;
         }
 
         var allowAllProductionRecipients = production
@@ -104,6 +120,8 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
             ProductionAccessHash = accessHash,
             ProductionWindowEnd = windowEnd,
             AllowAllProductionRecipients = allowAllProductionRecipients,
+            AllowPublicCheckout = publicCheckoutEnabled,
+            IsProductionTest = production,
         };
         var documents = configuration.GetSection("AccountLegalConsents:Documents");
         // Production nunca usa los documentos de consentimiento sembrados por el demo.

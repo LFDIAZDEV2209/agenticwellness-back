@@ -264,12 +264,21 @@ jobs:
         env:
           DEMO_REMINDERS_ONLY: ${{ vars.MEDICATION_DEMO_REMINDERS_ONLY_DEV || 'false' }}
           AUTH_ORDINARY_LOGS_ENABLED: ${{ vars.AUTH_ORDINARY_LOGS_ENABLED_DEV || 'true' }}
+          PAID_PUBLIC_DEMO_CHECKOUT: ${{ vars.PAID_PUBLIC_DEMO_CHECKOUT || 'false' }}
         run: |
           TD_NAME="agenticwellness-${{ matrix.service }}"
           TASK_DEF_JSON=$(aws ecs describe-task-definition --task-definition "$TD_NAME" --region "${{ env.AWS_REGION }}" --query "taskDefinition" --output json)
           NEW_IMAGE="${{ env.ECR_REGISTRY }}/${{ steps.svc.outputs.ecr }}:${{ github.sha }}"
           EXTRA_ENV='${{ steps.svc.outputs.extra_env }}'
           EXTRA_SECRETS='${{ steps.svc.outputs.extra_secrets }}'
+          if [ "${{ matrix.service }}" = "auth" ]; then
+            case "$PAID_PUBLIC_DEMO_CHECKOUT" in
+              true|false) ;;
+              *) echo "::error::PAID_PUBLIC_DEMO_CHECKOUT debe ser true o false"; exit 1 ;;
+            esac
+            EXTRA_ENV=$(jq --arg enabled "$PAID_PUBLIC_DEMO_CHECKOUT" \
+              '. + [{name:"PaidActivationDemo__PublicCheckoutEnabled",value:$enabled}]' <<< "$EXTRA_ENV")
+          fi
           if [ "${{ matrix.service }}" = "api" ]; then
             # Referencias al secret; nunca leer valores en el runner ni en sus logs.
             WA_ENABLED="${{ vars.WHATSAPP_ENABLED_DEV || '0' }}"

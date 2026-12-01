@@ -9,6 +9,8 @@ public sealed class PaidActivation
     public byte[]? CheckoutKeyHash { get; set; }
 
     public Guid PaymentId { get; set; }
+    public string SupportReference { get; set; } = null!;
+    public string? MemberName { get; set; }
     public string Email { get; set; } = null!;
     public string Plan { get; set; } = null!;
     public int AmountCents { get; set; }
@@ -22,6 +24,7 @@ public sealed class PaidActivation
     public int EmailAttempts { get; set; }
     public DateTime? RedeemedAt { get; set; }
     public Guid? LinkedUserId { get; set; }
+    public ApplicationUser? LinkedUser { get; set; }
     public Guid? SetupSessionId { get; set; }
     public DateTime? SetupSessionExpiresAt { get; set; }
 

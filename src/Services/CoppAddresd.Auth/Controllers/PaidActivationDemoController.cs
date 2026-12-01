@@ -30,12 +30,29 @@ public sealed class PaidActivationDemoController(
             || !settings.AllowsCheckoutCode(Request.Headers["X-Wellness-Checkout-Test"].ToString()))
             return NotFound();
 
+        return await ConfirmCore(request, publicCheckout: false, ct);
+    }
+
+    [HttpPost("confirm-public")]
+    [EnableRateLimiting("paid-public-demo")]
+    public async Task<IActionResult> ConfirmPublic(ConfirmPayment request, CancellationToken ct)
+    {
+        if (!settings.AllowsPublicCheckout(Request.Headers.Origin.ToString()))
+            return NotFound();
+
+        return await ConfirmCore(request, publicCheckout: true, ct);
+    }
+
+    private async Task<IActionResult> ConfirmCore(ConfirmPayment request, bool publicCheckout, CancellationToken ct)
+    {
         var email = request.Email.Trim();
+        var memberName = string.IsNullOrWhiteSpace(request.MemberName) ? null : request.MemberName.Trim();
         if (request.PaymentId == Guid.Empty || request.CheckoutKey == Guid.Empty
-            || settings.IsProductionTest && request.Trial
-            || (request.Trial || settings.RequiresCheckoutKey) && request.CheckoutKey is null
+            || (settings.IsProductionTest || publicCheckout) && request.Trial
+            || (request.Trial || settings.RequiresCheckoutKey || publicCheckout) && request.CheckoutKey is null
             || !MailAddress.TryCreate(email, out var parsed)
             || parsed.Address != email
+            || memberName is not null && (memberName.Length < 2 || memberName.Any(char.IsControl))
             || request.Plan is not ("monthly" or "annual")
             || request.Language is not ("es" or "en"))
         {
@@ -44,8 +61,17 @@ public sealed class PaidActivationDemoController(
         if (!settings.AllowsRecipient(email))
             return StatusCode(StatusCodes.Status403Forbidden, new { code = "demo_recipient_not_enabled" });
 
+        if (publicCheckout)
+        {
+            var receipt = await activations.ConfirmPublicAsync(
+                request.PaymentId, email, memberName, request.Plan, request.Language, request.CheckoutKey!.Value, ct);
+            return receipt is null
+                ? StatusCode(StatusCodes.Status429TooManyRequests, new { code = "demo_checkout_cooldown" })
+                : Accepted(receipt);
+        }
+
         return Accepted(await activations.ConfirmAsync(
-            request.PaymentId, email, request.Plan, request.Language, request.Trial, request.CheckoutKey, ct));
+            request.PaymentId, email, memberName, request.Plan, request.Language, request.Trial, request.CheckoutKey, ct));
     }
 
     [HttpGet("receipt/{paymentId:guid}")]
@@ -176,7 +202,8 @@ public sealed class PaidActivationDemoController(
         [Required, MaxLength(7)] string Plan,
         [Required, MaxLength(2)] string Language,
         bool Trial = false,
-        Guid? CheckoutKey = null);
+        Guid? CheckoutKey = null,
+        [MaxLength(120)] string? MemberName = null);
 
     public sealed record MembershipEvent(Guid PaymentId, Guid EventId, Guid CheckoutKey,
         int ExpectedRevision, [Required, MaxLength(8)] string Kind);

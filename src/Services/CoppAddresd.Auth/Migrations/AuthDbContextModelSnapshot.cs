@@ -22,6 +22,9 @@ namespace CoppAddresd.Auth.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("PaidActivationSupportReference", "auth")
+                .StartsAt(100000L);
+
             modelBuilder.Entity("CoppAddresd.Auth.Entities.AccountDeletionHandoff", b =>
                 {
                     b.Property<Guid>("Id")
@@ -459,6 +462,10 @@ namespace CoppAddresd.Auth.Migrations
                     b.Property<Guid?>("LinkedUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("MemberName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<DateTime?>("MembershipExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -496,6 +503,13 @@ namespace CoppAddresd.Auth.Migrations
                     b.Property<Guid?>("SetupSessionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("SupportReference")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValueSql("'AW-' || nextval('auth.\"PaidActivationSupportReference\"'::regclass)::text");
+
                     b.Property<DateTime?>("TrialStartedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -505,6 +519,9 @@ namespace CoppAddresd.Auth.Migrations
 
                     b.HasIndex("NextEmailAttemptAt")
                         .HasFilter("\"NextEmailAttemptAt\" IS NOT NULL");
+
+                    b.HasIndex("SupportReference")
+                        .IsUnique();
 
                     b.ToTable("PaidActivations", "auth");
                 });
@@ -1246,10 +1263,12 @@ namespace CoppAddresd.Auth.Migrations
 
             modelBuilder.Entity("CoppAddresd.Auth.Entities.PaidActivation", b =>
                 {
-                    b.HasOne("CoppAddresd.Auth.Entities.ApplicationUser", null)
+                    b.HasOne("CoppAddresd.Auth.Entities.ApplicationUser", "LinkedUser")
                         .WithMany()
                         .HasForeignKey("LinkedUserId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("LinkedUser");
                 });
 
             modelBuilder.Entity("CoppAddresd.Auth.Entities.PaidActivationEmailAttempt", b =>

@@ -30,7 +30,7 @@ public sealed class PaidMembershipDemoService(AuthDbContext db)
 
     internal static PaidActivationReceipt Receipt(PaidActivation payment, DateTime now) =>
         new(payment.PaymentId, payment.Plan, payment.AmountCents, "USD", State(payment, now),
-            ExpiresAt(payment), payment.MembershipRevision, payment.MembershipPaid);
+            ExpiresAt(payment), payment.MembershipRevision, payment.MembershipPaid, payment.SupportReference);
 
     public async Task<PaidMembershipDemoResult> ApplyAsync(
         Guid paymentId, Guid eventId, Guid checkoutKey, int expectedRevision, string kind, CancellationToken ct)

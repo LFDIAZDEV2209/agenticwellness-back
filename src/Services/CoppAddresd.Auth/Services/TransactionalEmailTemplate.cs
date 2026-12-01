@@ -54,6 +54,8 @@ public static partial class TransactionalEmailTemplate
             ["marca"] = ShortText(EmailSettings.ResolveBrandName(brand.Name), 64) ?? EmailSettings.DefaultBrandName,
             ["nombre"] = ShortText(values.GetValueOrDefault("nombre"), 80) ?? (english ? "there" : "paciente"),
             ["correo_pago"] = paymentEmail,
+            ["referencia_soporte"] = ShortText(values.GetValueOrDefault("referencia_soporte"), 32)
+                ?? (english ? "Not available" : "No disponible"),
             ["soporte_whatsapp"] = support ?? "",
             ["soporte"] = english
                 ? support is null ? "Reply to this email and we’ll help." : $"Reply to this email or contact us on WhatsApp at {support}."

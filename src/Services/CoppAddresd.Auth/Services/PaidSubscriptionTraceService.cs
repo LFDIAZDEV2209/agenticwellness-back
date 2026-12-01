@@ -5,7 +5,8 @@ namespace CoppAddresd.Auth.Services;
 
 public sealed record PaidSubscriptionTraceItem(
     Guid PaymentId, string Email, string Plan, int AmountCents, string Currency, string Mode,
-    string Status, DateTime ConfirmedAt, DateTime ExpiresAt, string EmailStatus);
+    string Status, DateTime ConfirmedAt, DateTime ExpiresAt, string EmailStatus,
+    string SupportReference, string? MemberName);
 
 public sealed record PaidSubscriptionTracePage(
     IReadOnlyList<PaidSubscriptionTraceItem> Items, int Total, int Page, int PageSize);
@@ -32,10 +33,25 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
         {
             var escaped = search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
             var pattern = $"%{escaped}%";
-            rows = Guid.TryParse(search, out var paymentId)
-                ? rows.Where(x => x.PaymentId == paymentId || EF.Functions.ILike(x.Email, pattern, "\\"))
-                : rows.Where(x => EF.Functions.ILike(x.Email, pattern, "\\")
-                    || EF.Functions.ILike(x.PaymentId.ToString(), pattern, "\\"));
+            var reference = search.ToUpperInvariant();
+            if (reference.Length >= 9 && reference.StartsWith("AW-", StringComparison.Ordinal)
+                && reference[3..].All(char.IsAsciiDigit))
+            {
+                rows = rows.Where(x => x.SupportReference == reference);
+            }
+            else if (Guid.TryParse(search, out var paymentId))
+            {
+                rows = rows.Where(x => x.PaymentId == paymentId);
+            }
+            else
+            {
+                rows = rows.Where(x => EF.Functions.ILike(x.Email, pattern, "\\")
+                    || EF.Functions.ILike(x.SupportReference, pattern, "\\")
+                    || EF.Functions.ILike(x.PaymentId.ToString(), pattern, "\\")
+                    || x.MemberName != null && EF.Functions.ILike(x.MemberName, pattern, "\\")
+                    || x.MemberName == null && x.LinkedUser != null
+                        && EF.Functions.ILike((x.LinkedUser.FirstName + " " + x.LinkedUser.LastName).Trim(), pattern, "\\"));
+            }
         }
         if (fromUtc.HasValue)
             rows = rows.Where(x => x.ConfirmedAt >= fromUtc);
@@ -65,6 +81,8 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
         var pageRows = await matching.Select(x => new
         {
             x.PaymentId, x.Email, x.Plan, x.AmountCents, x.MembershipPaid, x.MembershipState,
+            x.SupportReference,
+            MemberName = x.MemberName ?? (x.LinkedUser == null ? null : (x.LinkedUser.FirstName + " " + x.LinkedUser.LastName).Trim()),
             x.ConfirmedAt, x.MembershipExpiresAt, x.NextEmailAttemptAt,
             LastOutcome = db.PaidActivationEmailAttempts
                 .Where(attempt => attempt.PaymentId == x.PaymentId && attempt.EmailRevision == x.EmailRevision)
@@ -72,7 +90,7 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
         }).ToListAsync(ct);
         var items = pageRows.Select(x => MakeItem(x.PaymentId, x.Email, x.Plan, x.AmountCents, x.MembershipState,
             x.ConfirmedAt, x.MembershipExpiresAt, now,
-            EmailStatus(x.MembershipPaid, x.NextEmailAttemptAt, x.LastOutcome))).ToArray();
+            EmailStatus(x.MembershipPaid, x.NextEmailAttemptAt, x.LastOutcome), x.SupportReference, x.MemberName)).ToArray();
         return new(items, total, page, pageSize);
     }
 
@@ -82,6 +100,8 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
             .Select(x => new
             {
                 x.PaymentId, x.Email, x.Plan, x.AmountCents, x.MembershipPaid, x.MembershipState,
+                x.SupportReference,
+                MemberName = x.MemberName ?? (x.LinkedUser == null ? null : (x.LinkedUser.FirstName + " " + x.LinkedUser.LastName).Trim()),
                 x.ConfirmedAt, x.MembershipExpiresAt, x.MembershipRevision, x.TrialStartedAt,
                 x.LastEmailRequestedAt, x.NextEmailAttemptAt, x.EmailRevision, x.EmailAttempts,
                 x.RedeemedAt, AccountLinked = x.LinkedUserId != null
@@ -130,19 +150,22 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
             events.Add(new("link_redeemed", redeemedAt));
 
         var subscription = MakeItem(payment.PaymentId, payment.Email, payment.Plan, payment.AmountCents,
-            payment.MembershipState, payment.ConfirmedAt, payment.MembershipExpiresAt, DateTime.UtcNow, emailStatus);
+            payment.MembershipState, payment.ConfirmedAt, payment.MembershipExpiresAt, DateTime.UtcNow, emailStatus,
+            payment.SupportReference, payment.MemberName);
         return new(subscription, payment.AccountLinked, payment.RedeemedAt, email,
             events.OrderBy(x => x.OccurredAt).ToArray());
     }
 
     private static PaidSubscriptionTraceItem MakeItem(
         Guid paymentId, string email, string plan, int amountCents, string membershipState,
-        DateTime confirmedAt, DateTime? membershipExpiresAt, DateTime now, string emailStatus)
+        DateTime confirmedAt, DateTime? membershipExpiresAt, DateTime now, string emailStatus,
+        string supportReference, string? memberName)
     {
         var expiresAt = membershipExpiresAt ?? PaidMembershipDemoService.AddPeriod(confirmedAt, plan);
         var status = membershipState == "canceled" ? "canceled" : expiresAt <= now ? "expired" : membershipState;
         // La fuente actual solo contiene pagos de demostración, nunca cobros.
-        return new(paymentId, email, plan, amountCents, "USD", "simulated", status, confirmedAt, expiresAt, emailStatus);
+        return new(paymentId, email, plan, amountCents, "USD", "simulated", status, confirmedAt, expiresAt,
+            emailStatus, supportReference, memberName);
     }
 
     private static string EmailStatus(bool paid, DateTime? nextAttempt, string? latest)

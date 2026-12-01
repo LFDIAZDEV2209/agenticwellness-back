@@ -51,7 +51,10 @@ sin caché bajo `/api/auth/erp/subscriptions`, solo para una sesión con
 audiencia ERP y permiso `System.AdminSettings`. Todos los registros se
 identifican como `simulated`. No existe cobro ni integración de pagos reales.
 
-- `GET /api/auth/erp/subscriptions` busca por referencia o correo (`q`),
+- `GET /api/auth/erp/subscriptions` busca (`q`) por referencia de soporte
+  (`AW-100000`), UUID de pago, nombre de contacto o correo. Si un
+  registro anterior no tiene nombre de contacto, usa el de la cuenta
+  vinculada cuando existe. También
   filtra por estado (`trial`, `active`, `expired`, `canceled`) y por fechas
   de confirmación UTC (`from`, `to`, ambas inclusivas, `YYYY-MM-DD`).
   Ordena por confirmación y referencia descendentes. `page` empieza en 1
@@ -70,6 +73,28 @@ identifican como `simulated`. No existe cobro ni integración de pagos reales.
 Las fechas y búsquedas parciales se evalúan en PostgreSQL sobre el conjunto
 de pruebas, sin un índice de texto nuevo. El detalle y la lectura del último
 intento usan la clave por referencia y revisión.
+
+## Checkout público de demostración
+
+`POST /api/auth/paid-activation/demo/confirm-public` usa los mismos
+registros y el mismo trabajador SMTP que la prueba privada. Se habilita
+con `PaidActivationDemo__PublicCheckoutEnabled=true` junto con la
+configuración de SMTP y bienvenida de demostración. Requiere el origen
+web configurado y aplica límites por IP y destinatario. La ventana y
+el código de la prueba privada no cambian. Desactiva el flag público
+cuando dejen de ofrecerse suscripciones simuladas en la web.
+
+La página confirma que solicitó un correo, no que se entregó. La
+confirmación y el correo comparten la referencia de soporte única
+guardada en `auth."PaidActivations"."SupportReference"`. PostgreSQL
+asigna la referencia tanto a compras nuevas como a las existentes
+durante la migración. El reintento no cambia la referencia.
+El ERP
+muestra el estado `simulated`, el plan, el importe de prueba, correo,
+fechas, vínculo de cuenta, actividad de la suscripción y resultados SMTP.
+Se guarda el nombre de contacto enviado con el checkout, separado del
+nombre del titular de la tarjeta. No se guardan ni se envían datos de
+tarjeta, incluido el nombre del titular, número, vencimiento y CVC.
 
 ## Verificación y pendientes de lanzamiento
 

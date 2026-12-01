@@ -86,7 +86,7 @@ public sealed record PaidSetupProof(Guid PaymentId, Guid SessionId, int Revision
 }
 
 public sealed record PaidActivationReceipt(Guid PaymentId, string Plan, int AmountCents, string Currency,
-    string MembershipStatus, DateTime ExpiresAt, int MembershipRevision, bool MembershipPaid);
+    string MembershipStatus, DateTime ExpiresAt, int MembershipRevision, bool MembershipPaid, string SupportReference);
 
 public enum PaidActivationState
 {
@@ -105,8 +105,32 @@ public sealed class PaidActivationService(
     PaidActivationLinks links,
     PaidActivationDemoSettings settings)
 {
+    public async Task<PaidActivationReceipt?> ConfirmPublicAsync(
+        Guid paymentId, string email, string? memberName, string plan, string language, Guid checkoutKey, CancellationToken ct)
+    {
+        // La exclusión por destinatario se comparte entre réplicas. Reintentar el
+        // mismo pago sigue siendo idempotente y no vuelve a encolar el correo.
+        var normalizedEmail = email.ToLowerInvariant();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({normalizedEmail}, 116))", ct);
+
+        var existing = await ReceiptAsync(paymentId, ct);
+        if (existing is not null)
+            return existing;
+
+        var recent = DateTime.UtcNow.AddMinutes(-1);
+        if (await db.PaidActivations.AnyAsync(x => x.Email.ToLower() == normalizedEmail
+            && x.MembershipPaid && x.LastEmailRequestedAt > recent, ct))
+            return null;
+
+        var receipt = await ConfirmAsync(paymentId, email, memberName, plan, language, false, checkoutKey, ct);
+        await transaction.CommitAsync(ct);
+        return receipt;
+    }
+
     public async Task<PaidActivationReceipt> ConfirmAsync(
-        Guid paymentId, string email, string plan, string language, bool trial, Guid? checkoutKey, CancellationToken ct)
+        Guid paymentId, string email, string? memberName, string plan, string language, bool trial, Guid? checkoutKey, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var amountCents = plan == "annual" ? 11976 : 1996;
@@ -119,10 +143,10 @@ public sealed class PaidActivationService(
         // El registro original conserva el pagador y encarga el correo en la misma escritura.
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO auth."PaidActivations"
-                ("PaymentId", "Email", "Plan", "AmountCents", "Language", "ConfirmedAt", "TrialStartedAt", "LastEmailRequestedAt",
+                ("PaymentId", "Email", "MemberName", "Plan", "AmountCents", "Language", "ConfirmedAt", "TrialStartedAt", "LastEmailRequestedAt",
                  "NextEmailAttemptAt", "EmailRevision", "EmailAttempts", "MembershipState",
                  "MembershipExpiresAt", "MembershipPaid", "MembershipRevision", "CheckoutKeyHash")
-            VALUES ({paymentId}, {email}, {plan}, {amountCents}, {language}, {now}, {trialStartedAt}, {now}, {emailAttempt}, 1, 0,
+            VALUES ({paymentId}, {email}, {memberName}, {plan}, {amountCents}, {language}, {now}, {trialStartedAt}, {now}, {emailAttempt}, 1, 0,
                     {state}, {expiresAt}, {!trial}, 0, {hash})
             ON CONFLICT ("PaymentId") DO NOTHING
             """, ct);

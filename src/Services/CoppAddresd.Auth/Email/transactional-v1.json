@@ -42,6 +42,7 @@
       "title": "Bienvenido a {{marca}}",
       "button": "Activa tu membresía",
       "intro": "Tu pago simulado se confirmó. Usa el botón para continuar con la activación de tu membresía de prueba.",
+      "items": ["Referencia de soporte: {{referencia_soporte}}"],
       "callout": "Este enlace es personal y de un solo uso. Si vence, solicita otro correo desde la confirmación de tu membresía.",
       "closing": "Si no solicitaste esta activación, puedes ignorar este correo."
     },
@@ -51,6 +52,7 @@
       "title": "Welcome to {{marca}}",
       "button": "Activate your membership",
       "intro": "Your simulated payment was confirmed. Use the button to continue activating your demo membership.",
+      "items": ["Support reference: {{referencia_soporte}}"],
       "callout": "This link is for you and can only be used once. If it expires, request another email from your membership confirmation page.",
       "closing": "If you didn’t request this activation, you can ignore this email."
     }
@@ -63,6 +65,7 @@
       "title": "Te damos la bienvenida a {{marca}}",
       "button": "Abrir la app",
       "intro": "Confirmamos tu pago de prueba. No se hizo ningún cargo. Abre la app para configurar tu cuenta y elegir tu objetivo.",
+      "items": ["Referencia de soporte: {{referencia_soporte}}"],
       "callout": "¿Aún no tienes la app? Instálala y vuelve a este correo para tocar «Abrir la app». El enlace es personal y solo se usa una vez.",
       "closing": "Si vence, pide otro correo desde la confirmación de tu pago de prueba."
     },
@@ -72,6 +75,7 @@
       "title": "Welcome to {{marca}}",
       "button": "Open the app",
       "intro": "We confirmed your test payment. You weren't charged. Open the app to set up your account and choose your goal.",
+      "items": ["Support reference: {{referencia_soporte}}"],
       "callout": "Don't have the app yet? Install it, then come back to this email and tap “Open the app”. This link is for you and can only be used once.",
       "closing": "If it expires, request a new email from your test payment confirmation."
     }

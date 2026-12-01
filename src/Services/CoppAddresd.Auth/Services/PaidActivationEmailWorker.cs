@@ -79,7 +79,11 @@ internal sealed class PaidActivationEmailWorker(
                         : TransactionalEmailTemplate.PaidActivationAppDemoCode,
                     job.Email,
                     job.Language,
-                    new Dictionary<string, string?> { ["enlace_activacion"] = links.Issue(job) }
+                    new Dictionary<string, string?>
+                    {
+                        ["enlace_activacion"] = links.Issue(job),
+                        ["referencia_soporte"] = job.SupportReference,
+                    }
                 ), emailSettings.Value, publicOrigin);
                 await sender.SendAsync(message, deadline.Token);
                 // El relay aceptó el mensaje. No es confirmación de llegada al buzón.
