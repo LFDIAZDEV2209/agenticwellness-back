@@ -69,6 +69,13 @@ identifican como `simulated`. No existe cobro ni integración de pagos reales.
   **no** que llegó al buzón final. La revisión vigente indica si quedó
   pendiente, se reintentará, falló o se omitió. Los envíos anteriores sin
   resultado registrado se muestran como `unknown`, no como entregados.
+- `POST /api/auth/erp/subscriptions/{paymentId}/resend-email` usa los
+  mismos permisos ERP y no recibe un destinatario. Reencola el correo
+  guardado de una membresía activa no vinculada y emite un enlace nuevo
+  con la misma referencia de soporte. `202` significa en cola, no
+  entregado. `409` indica que existe un envío pendiente, una activación
+  en curso, la membresía no está activa o que ya no es elegible.
+  No se requiere migración para el reenvío.
 
 Las fechas y búsquedas parciales se evalúan en PostgreSQL sobre el conjunto
 de pruebas, sin un índice de texto nuevo. El detalle y la lectura del último

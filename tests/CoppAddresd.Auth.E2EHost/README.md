@@ -119,3 +119,18 @@ en `@example.test`. En Development, usa el origen HTTP del checkout en
 `COP_E2E_PAID_WELCOME_ORIGIN`. En Staging también se verifica el rechazo
 de destinatarios no autorizados y la rotación del enlace al reenviar con
 la clave del comprobante.
+
+## Reenvío de bienvenida desde ERP (KAN-189)
+
+`node tests/CoppAddresd.Auth.E2EHost/erp-membership-resend.mjs` crea una
+compra de demostración en el navegador y abre el detalle existente del
+ERP. Usa un Auth y PostgreSQL locales con `PublicCheckoutEnabled=true`,
+Mailpit y los frontends de prueba. Define `COP_PUBLIC_DEMO_WEB_URL`,
+`COP_PUBLIC_DEMO_INBOX_URL` y `COP_PUBLIC_DEMO_ERP_URL` en loopback y
+`COP_PUBLIC_DEMO_ADMIN` y `COP_PUBLIC_DEMO_ADMIN_PASSWORD` para el
+administrador sintético del ERP. Se reutiliza `COP_E2E_APP_DIR` para
+localizar Playwright.
+
+Comprueba que dos solicitudes simultáneas solo encolan un envío al
+correo guardado, que el nuevo enlace sustituye al anterior y que se ve
+la nueva petición en el historial. No necesita un botón nuevo del ERP.
