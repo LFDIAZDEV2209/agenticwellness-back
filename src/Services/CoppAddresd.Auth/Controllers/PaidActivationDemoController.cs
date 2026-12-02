@@ -63,10 +63,13 @@ public sealed class PaidActivationDemoController(
 
         if (publicCheckout)
         {
+            if (links.ReadCheckoutVerification(request.VerificationToken) is not { } identity
+                || !string.Equals(email, identity.Email, StringComparison.OrdinalIgnoreCase))
+                return BadRequest(new { code = "invalid_checkout_verification" });
             var receipt = await activations.ConfirmPublicAsync(
-                request.PaymentId, email, memberName, request.Plan, request.Language, request.CheckoutKey!.Value, ct);
+                request.PaymentId, identity.Email, memberName, request.Plan, request.Language, request.CheckoutKey!.Value, ct);
             return receipt is null
-                ? StatusCode(StatusCodes.Status429TooManyRequests, new { code = "demo_checkout_cooldown" })
+                ? Conflict(new { code = "checkout_payment_conflict" })
                 : Accepted(receipt);
         }
 
@@ -203,7 +206,8 @@ public sealed class PaidActivationDemoController(
         [Required, MaxLength(2)] string Language,
         bool Trial = false,
         Guid? CheckoutKey = null,
-        [MaxLength(120)] string? MemberName = null);
+        [MaxLength(120)] string? MemberName = null,
+        [MaxLength(2048)] string? VerificationToken = null);
 
     public sealed record MembershipEvent(Guid PaymentId, Guid EventId, Guid CheckoutKey,
         int ExpectedRevision, [Required, MaxLength(8)] string Kind);

@@ -119,6 +119,7 @@ builder.Services.AddSingleton(paidActivationDemo);
 builder.Services.AddSingleton(sp => new PaidActivationLinks(
     productionPaidProtection ?? sp.GetRequiredService<IDataProtectionProvider>(), paidActivationDemo));
 builder.Services.AddScoped<PaidActivationService>();
+builder.Services.AddSingleton<CoppAddresd.Auth.Controllers.PaidCheckoutEmailThrottle>();
 builder.Services.AddScoped<PaidMembershipDemoService>();
 builder.Services.AddScoped<PaidSubscriptionTraceService>();
 builder.Services.AddScoped<PaidActivationSignupService>();
@@ -242,6 +243,15 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.AddPolicy("paid-public-demo", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
+
+    options.AddPolicy("paid-checkout-email", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions
         {

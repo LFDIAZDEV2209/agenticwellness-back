@@ -22,6 +22,18 @@ public sealed class PaidActivationLinks(
         .CreateProtector("CoppAddresd.Auth.PaidActivationSetupDemo.v1").ToTimeLimitedDataProtector();
     private readonly ITimeLimitedDataProtector _appSetup = protection
         .CreateProtector("CoppAddresd.Auth.PaidActivationAppSetupDemo.v1").ToTimeLimitedDataProtector();
+    private readonly ITimeLimitedDataProtector _checkout = protection
+        .CreateProtector("CoppAddresd.Auth.PaidCheckoutEmailVerification.v1").ToTimeLimitedDataProtector();
+
+    public string IssueCheckoutVerification(string email, string language)
+    {
+        var token = _checkout.Protect(JsonSerializer.Serialize(new PaidCheckoutIdentity(email, language)),
+            TimeSpan.FromMinutes(20));
+        return new Uri(settings.WebOrigin!, "/membresia")
+            + $"#checkoutToken={Uri.EscapeDataString(token)}";
+    }
+
+    public PaidCheckoutIdentity? ReadCheckoutVerification(string? token) => ReadProof<PaidCheckoutIdentity>(token, _checkout);
 
     public string Issue(PaidActivation activation)
     {
@@ -49,20 +61,20 @@ public sealed class PaidActivationLinks(
     public string IssueSetup(PaidSetupProof proof) =>
         _setup.Protect(JsonSerializer.Serialize(proof), proof.ExpiresAt);
 
-    public PaidSetupProof? ReadSetup(string? cookie) => ReadProof(cookie, _setup);
+    public PaidSetupProof? ReadSetup(string? cookie) => ReadProof<PaidSetupProof>(cookie, _setup);
 
     public string IssueAppSetup(PaidSetupProof proof) =>
         _appSetup.Protect(JsonSerializer.Serialize(proof), proof.ExpiresAt);
 
-    public PaidSetupProof? ReadAppSetup(string? ticket) => ReadProof(ticket, _appSetup);
+    public PaidSetupProof? ReadAppSetup(string? ticket) => ReadProof<PaidSetupProof>(ticket, _appSetup);
 
-    private static PaidSetupProof? ReadProof(string? value, ITimeLimitedDataProtector protector)
+    private static T? ReadProof<T>(string? value, ITimeLimitedDataProtector protector) where T : class
     {
         if (string.IsNullOrEmpty(value) || value.Length > 2048)
             return null;
         try
         {
-            return JsonSerializer.Deserialize<PaidSetupProof>(protector.Unprotect(value));
+            return JsonSerializer.Deserialize<T>(protector.Unprotect(value));
         }
         catch (Exception error) when (error is CryptographicException or FormatException or JsonException)
         {
@@ -73,6 +85,9 @@ public sealed class PaidActivationLinks(
     private static string Payload(PaidActivation activation) =>
         FormattableString.Invariant($"{activation.PaymentId:D}:{activation.EmailRevision}");
 }
+
+public sealed record PaidCheckoutIdentity(string Email, string Language);
+public sealed record PaidCheckoutState(string Status, Guid? PendingPaymentId = null);
 
 public sealed record PaidSetupProof(Guid PaymentId, Guid SessionId, int Revision, DateTimeOffset ExpiresAt)
 {
@@ -118,23 +133,43 @@ public sealed class PaidActivationService(
     {
         // La exclusión por destinatario se comparte entre réplicas. Reintentar el
         // mismo pago sigue siendo idempotente y no vuelve a encolar el correo.
-        var normalizedEmail = email.ToLowerInvariant();
+        var normalizedEmail = users.NormalizeEmail(email)!;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({paymentId.ToString("D")}, 195))", ct);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({normalizedEmail}, 116))", ct);
 
-        var existing = await ReceiptAsync(paymentId, ct);
+        var existing = await db.PaidActivations.AsNoTracking().SingleOrDefaultAsync(x => x.PaymentId == paymentId, ct);
         if (existing is not null)
-            return existing;
+            return users.NormalizeEmail(existing.Email) == normalizedEmail && existing.Plan == plan
+                && existing.CheckoutKeyHash is { } hash
+                && CryptographicOperations.FixedTimeEquals(hash, PaidMembershipDemoService.HashCheckoutKey(checkoutKey))
+                ? PaidMembershipDemoService.Receipt(existing, DateTime.UtcNow) : null;
 
-        var recent = DateTime.UtcNow.AddMinutes(-1);
-        if (await db.PaidActivations.AnyAsync(x => x.Email.ToLower() == normalizedEmail
-            && x.MembershipPaid && x.LastEmailRequestedAt > recent, ct))
+        if ((await CheckoutStateAsync(email, ct)).Status != "eligible")
             return null;
 
         var receipt = await ConfirmAsync(paymentId, email, memberName, plan, language, false, checkoutKey, ct);
         await transaction.CommitAsync(ct);
         return receipt;
+    }
+
+    public async Task<PaidCheckoutState> CheckoutStateAsync(string email, CancellationToken ct)
+    {
+        var normalizedEmail = users.NormalizeEmail(email)!;
+        var owner = await db.Users.AsNoTracking().Where(user => user.NormalizedEmail == normalizedEmail)
+            .Select(user => (Guid?)user.Id).FirstOrDefaultAsync(ct);
+        var now = DateTime.UtcNow;
+        var payment = await db.PaidActivations.AsNoTracking()
+            .Where(x => (x.Email.ToUpper() == normalizedEmail || owner != null && x.LinkedUserId == owner)
+                && x.MembershipPaid && x.MembershipState == "active"
+                && (x.MembershipExpiresAt ?? x.ConfirmedAt.AddMonths(x.Plan == "annual" ? 12 : 1)) > now)
+            .OrderByDescending(x => x.LinkedUserId != null).ThenByDescending(x => x.ConfirmedAt)
+            .Select(x => new { x.PaymentId, x.LinkedUserId }).FirstOrDefaultAsync(ct);
+        return payment is null ? new("eligible")
+            : payment.LinkedUserId is not null ? new("active_membership")
+            : new("activation_pending", payment.PaymentId);
     }
 
     public async Task<PaidActivationReceipt> ConfirmAsync(
