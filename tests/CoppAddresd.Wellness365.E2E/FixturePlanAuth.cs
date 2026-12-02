@@ -102,6 +102,8 @@ sealed class FixtureAccountConsent : IAccountLegalConsentService
         GetJourneyStatusAsync(userId, locale, ct);
     public Task<LegalConsentReceiptDto> AcceptAsync(Guid userId, AcceptAccountLegalDocument request,
         AccountLegalAcceptanceMetadata metadata, CancellationToken ct) => throw new NotSupportedException();
+    public Task<LegalConsentReceiptDto> AcceptJourneyAsync(Guid userId, AcceptAccountLegalDocument request,
+        AccountLegalAcceptanceMetadata metadata, CancellationToken ct) => throw new NotSupportedException();
 }
 
 sealed class FixtureMotorActor(IHttpContextAccessor http, IPatientScopeActor actor)

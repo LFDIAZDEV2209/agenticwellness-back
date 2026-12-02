@@ -28,11 +28,7 @@ public sealed class AccountLegalConsentService(AppDbContext db, IOptionsMonitor<
     public Task<AccountLegalConsentStatus> GetJourneyStatusAsync(Guid userId, string locale, CancellationToken ct)
     {
         ValidateSubject(userId, locale);
-        var config = settings.CurrentValue;
-        var codes = config.EnforcementEnabled || config.Documents.Count != 0
-            ? Codes(config, locale)
-            : new AccountLegalDocumentCodes { Terms = $"paid-demo-terms-{locale}", Privacy = $"paid-demo-privacy-{locale}" };
-        return GetPublishedStatusAsync(userId, locale, codes, ct);
+        return GetPublishedStatusAsync(userId, locale, JourneyCodes(settings.CurrentValue, locale), ct);
     }
 
     private async Task<AccountLegalConsentStatus> GetPublishedStatusAsync(Guid userId, string locale,
@@ -59,14 +55,23 @@ public sealed class AccountLegalConsentService(AppDbContext db, IOptionsMonitor<
     }
 
     public Task<LegalConsentReceiptDto> AcceptAsync(Guid userId, AcceptAccountLegalDocument request,
-        AccountLegalAcceptanceMetadata metadata, CancellationToken ct)
+        AccountLegalAcceptanceMetadata metadata, CancellationToken ct) =>
+        AcceptCoreAsync(userId, request, metadata, forJourney: false, ct);
+
+    public Task<LegalConsentReceiptDto> AcceptJourneyAsync(Guid userId, AcceptAccountLegalDocument request,
+        AccountLegalAcceptanceMetadata metadata, CancellationToken ct) =>
+        AcceptCoreAsync(userId, request, metadata, forJourney: true, ct);
+
+    private Task<LegalConsentReceiptDto> AcceptCoreAsync(Guid userId, AcceptAccountLegalDocument request,
+        AccountLegalAcceptanceMetadata metadata, bool forJourney, CancellationToken ct)
     {
         ValidateSubject(userId, request.Locale);
         if (request.VersionId == Guid.Empty || request.IdempotencyKey == Guid.Empty)
             throw new AccountLegalConsentException("ACCOUNT_LEGAL_REQUEST_INVALID", 400);
 
         var config = settings.CurrentValue;
-        if (!config.EnforcementEnabled) throw Unavailable();
+        if (!forJourney && !config.EnforcementEnabled) throw Unavailable();
+        var codes = forJourney ? JourneyCodes(config, request.Locale) : Codes(config, request.Locale);
 
         return LegalAcceptanceTransaction.RunAsync(db, userId, async () =>
         {
@@ -80,7 +85,7 @@ public sealed class AccountLegalConsentService(AppDbContext db, IOptionsMonitor<
                 return Receipt(prior);
             }
 
-            var current = await ReadPublishedAsync(Codes(config, request.Locale), request.Locale, lockPublication: true, ct);
+            var current = await ReadPublishedAsync(codes, request.Locale, lockPublication: true, ct);
             var accepted = current.SingleOrDefault(item => item.Document.VersionId == request.VersionId)
                 ?? throw new AccountLegalConsentException("ACCOUNT_LEGAL_VERSION_CHANGED", 409);
 
@@ -139,6 +144,11 @@ public sealed class AccountLegalConsentService(AppDbContext db, IOptionsMonitor<
             new(item.Code, item.Version.Id, item.Version.VersionLabel, item.Title, item.Version.Content,
                 locale, item.Version.CreatedAt), null, null)).ToArray();
     }
+
+    private static AccountLegalDocumentCodes JourneyCodes(AccountLegalConsentSettings config, string locale) =>
+        config.EnforcementEnabled || config.Documents.Count != 0
+            ? Codes(config, locale)
+            : new AccountLegalDocumentCodes { Terms = $"paid-demo-terms-{locale}", Privacy = $"paid-demo-privacy-{locale}" };
 
     private static AccountLegalDocumentCodes Codes(AccountLegalConsentSettings config, string locale)
     {

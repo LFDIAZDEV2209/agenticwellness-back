@@ -1,4 +1,3 @@
-using CoppAddresd.Api.Configuration;
 using CoppAddresd.Api.Context;
 using CoppAddresd.Application.Features.LegalDocuments;
 using CoppAddresd.Application.Interfaces;
@@ -13,7 +12,7 @@ namespace CoppAddresd.Api.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AccountLegalConsentsController(IAccountLegalConsentService consents, ICurrentContext current,
-    WellnessJourneyDemoOptions journeyOptions, WellnessJourneyStore journey) : ControllerBase
+    WellnessJourneyStore journey) : ControllerBase
 {
     private Guid? AccountId => User.HasClaim("aud", "app") ? current.UserId : null;
 
@@ -22,8 +21,10 @@ public sealed class AccountLegalConsentsController(IAccountLegalConsentService c
         [FromQuery] string locale = "es", CancellationToken ct = default)
     {
         if (AccountId is not { } userId) return Forbid();
-        var requiredLocale = await LegalLocaleAsync(userId, locale, ct);
-        return Ok(await consents.GetStatusAsync(userId, requiredLocale, ct));
+        var paidLocale = await journey.GetLegalLocaleAsync(userId, ct);
+        return Ok(paidLocale is null
+            ? await consents.GetStatusAsync(userId, locale, ct)
+            : await consents.GetJourneyStatusAsync(userId, paidLocale, ct));
     }
 
     [HttpPost("acceptances")]
@@ -31,14 +32,13 @@ public sealed class AccountLegalConsentsController(IAccountLegalConsentService c
         CancellationToken ct)
     {
         if (AccountId is not { } userId) return Forbid();
-        var requiredLocale = await LegalLocaleAsync(userId, request.Locale, ct);
-        if (!string.Equals(requiredLocale, request.Locale, StringComparison.Ordinal))
+        var paidLocale = await journey.GetLegalLocaleAsync(userId, ct);
+        if (paidLocale is not null && !string.Equals(paidLocale, request.Locale, StringComparison.Ordinal))
             return Conflict(new { code = "ACCOUNT_LEGAL_VERSION_CHANGED" });
         var metadata = AccountLegalAcceptanceMetadata.Capture(HttpContext.Connection.RemoteIpAddress?.ToString(),
             Request.Headers.UserAgent.ToString());
-        return Ok(await consents.AcceptAsync(userId, request, metadata, ct));
+        return Ok(paidLocale is null
+            ? await consents.AcceptAsync(userId, request, metadata, ct)
+            : await consents.AcceptJourneyAsync(userId, request, metadata, ct));
     }
-
-    private async Task<string> LegalLocaleAsync(Guid userId, string requested, CancellationToken ct) =>
-        journeyOptions.Enabled ? await journey.GetLegalLocaleAsync(userId, ct) ?? requested : requested;
 }
