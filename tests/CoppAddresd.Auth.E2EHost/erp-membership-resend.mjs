@@ -44,21 +44,25 @@ const browser = await chromium.launch();
 try {
   const buyer = await browser.newContext({ locale: "es-CO", reducedMotion: "reduce" });
   await buyer.route(url => url.origin !== web, route => route.abort());
-  const page = await buyer.newPage();
-  await page.goto(`${web}/membresia`);
-  await page.locator(".m-summary").getByRole("button", { name: /^Continuar/ }).click();
-  await page.locator("#m-name").fill("Comprador de prueba local");
-  await page.locator("#m-email").fill(email);
-  await page.locator("#m-card").fill("4242424242424242");
-  await page.locator("#m-exp").fill("1234");
-  await page.locator("#m-csc").fill("123");
-  const confirmedResponse = page.waitForResponse(response => new URL(response.url()).pathname === `${checkout}/confirm-public`
-    && response.request().method() === "POST");
-  await page.getByRole("button", { name: "Confirmar pago simulado" }).click();
-  const confirmed = await confirmedResponse;
+  const checkoutRequest = (endpoint, data) => buyer.request.post(`${web}${checkout}/${endpoint}`,
+    { headers: { origin: web }, data });
+  assert.equal((await checkoutRequest("checkout/start", { email, language: "es" })).status(), 202);
+  let verificationToken;
+  await expect.poll(async () => {
+    for (const message of await messagesFor(email)) {
+      const item = await fetch(`${inbox}/api/v1/message/${message.ID}`).then(response => response.json());
+      const url = item.Text.split(/\s+/).find(part => part.startsWith(`${web}/membresia#checkoutToken=`));
+      if (url) verificationToken = new URLSearchParams(new URL(url).hash.slice(1)).get("checkoutToken");
+    }
+    return Boolean(verificationToken);
+  }).toBe(true);
+  const checkoutKey = randomUUID();
+  const confirmed = await checkoutRequest("confirm-public", {
+    email, verificationToken, paymentId: randomUUID(), checkoutKey, memberName: "Comprador de prueba local",
+    plan: "annual", language: "es", trial: false,
+  });
   assert.equal(confirmed.status(), 202);
   const { paymentId, supportReference } = await confirmed.json();
-  const { checkoutKey } = confirmed.request().postDataJSON();
   const detail = `${trace}/${paymentId}`;
   const resend = `${detail}/resend-email`;
   await expect.poll(async () => (await linksFor(email, paymentId)).length, { timeout: 25000 }).toBe(1);

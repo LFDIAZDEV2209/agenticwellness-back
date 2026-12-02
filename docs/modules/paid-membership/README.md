@@ -91,6 +91,30 @@ web configurado y aplica límites por IP y destinatario. La ventana y
 el código de la prueba privada no cambian. Desactiva el flag público
 cuando dejen de ofrecerse suscripciones simuladas en la web.
 
+[KAN-195](https://diomedescerda.atlassian.net/browse/KAN-195) añade
+verificación de correo antes de la confirmación pública. Bajo el mismo
+prefijo, `POST checkout/start` envía un enlace genérico con prueba de corta
+duración en el fragmento. `POST checkout/status` requiere esa prueba y
+devuelve `eligible`, `active_membership` o `activation_pending` sin exponer
+el identificador de otra compra. `POST checkout/recover` envía instrucciones
+de acceso o reencola la activación de la misma referencia.
+
+`confirm-public` requiere `verificationToken` para el correo de compra.
+La comprobación de membresía se repite bajo un bloqueo de PostgreSQL por
+correo normalizado. Una confirmación distinta con membresía vigente se
+rechaza con 409. Repetir la misma referencia, correo, plan y clave devuelve
+el mismo recibo. El checkout privado de pruebas conserva su contrato.
+
+La protección cubre la compra simulada. No hay proveedor externo, orden
+pendiente de cobro ni captura monetaria en este flujo. Para habilitar
+pagos reales, la creación y conciliación de la operación del proveedor
+deben usar el mismo control de elegibilidad e idempotencia. Desplegar el
+servidor junto con la versión web que envía el nuevo comprobante.
+
+La prueba `tests/CoppAddresd.Auth.E2EHost/checkout-guard.mjs` usa Auth,
+PostgreSQL y Mailpit aislados. Configura `COP_CHECKOUT_QA_AUTH`,
+`COP_CHECKOUT_QA_ORIGIN` y `COP_CHECKOUT_QA_MAILPIT` con URLs en loopback.
+
 La página confirma que solicitó un correo, no que se entregó. La
 confirmación y el correo comparten la referencia de soporte única
 guardada en `auth."PaidActivations"."SupportReference"`. PostgreSQL
