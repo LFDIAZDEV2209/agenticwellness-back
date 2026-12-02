@@ -8,4 +8,6 @@ public interface IAccountLegalConsentService
     Task<AccountLegalConsentStatus> GetJourneyStatusAsync(Guid userId, string locale, CancellationToken ct);
     Task<LegalConsentReceiptDto> AcceptAsync(Guid userId, AcceptAccountLegalDocument request,
         AccountLegalAcceptanceMetadata metadata, CancellationToken ct);
+    Task<LegalConsentReceiptDto> AcceptJourneyAsync(Guid userId, AcceptAccountLegalDocument request,
+        AccountLegalAcceptanceMetadata metadata, CancellationToken ct);
 }

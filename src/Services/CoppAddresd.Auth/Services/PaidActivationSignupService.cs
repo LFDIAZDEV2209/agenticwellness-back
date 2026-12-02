@@ -26,12 +26,15 @@ public sealed partial class PaidActivationSignupService(
     PaidActivationDemoSettings settings)
 {
     public Task<PaidSetupView?> GetAsync(PaidSetupProof proof, CancellationToken ct) =>
-        GetCoreAsync(proof, forApp: false, ct);
+        GetCoreAsync(proof, forApp: false, deferConsent: false, ct);
 
     public Task<PaidSetupView?> GetAppSetupAsync(PaidSetupProof proof, CancellationToken ct) =>
-        GetCoreAsync(proof, forApp: true, ct);
+        GetCoreAsync(proof, forApp: true, deferConsent: false, ct);
 
-    private async Task<PaidSetupView?> GetCoreAsync(PaidSetupProof proof, bool forApp, CancellationToken ct)
+    public Task<PaidSetupView?> GetAppAccountSetupAsync(PaidSetupProof proof, CancellationToken ct) =>
+        GetCoreAsync(proof, forApp: true, deferConsent: true, ct);
+
+    private async Task<PaidSetupView?> GetCoreAsync(PaidSetupProof proof, bool forApp, bool deferConsent, CancellationToken ct)
     {
         var activation = await db.PaidActivations.AsNoTracking()
             .SingleOrDefaultAsync(row => row.PaymentId == proof.PaymentId, ct);
@@ -50,6 +53,8 @@ public sealed partial class PaidActivationSignupService(
         var normalized = users.NormalizeEmail(activation.Email);
         if (await db.Users.AsNoTracking().AnyAsync(user => user.NormalizedEmail == normalized, ct))
             return new(activation.PaymentId, "sign_in_required", activation.Email);
+        if (deferConsent)
+            return new(activation.PaymentId, "account_setup_required", activation.Email);
         var codes = settings.LegalDocumentsFor(activation.Language);
         IReadOnlyList<PaidSetupDocument> documents = codes is null
             ? [] : await ReadDocumentsAsync(codes, lockPublication: false, ct);
@@ -58,22 +63,27 @@ public sealed partial class PaidActivationSignupService(
 
     public Task<PaidSignupResult> CompleteAsync(
         PaidSetupProof proof, PaidSignupDetails request, string? ip, string userAgent, CancellationToken ct) =>
-        CompleteCoreAsync(proof, request, ip, userAgent, forApp: false, ct);
+        CompleteCoreAsync(proof, request, ip, userAgent, forApp: false, deferConsent: false, ct);
 
     public Task<PaidSignupResult> CompleteAppAsync(
         PaidSetupProof proof, PaidSignupDetails request, string? ip, string userAgent, CancellationToken ct) =>
-        CompleteCoreAsync(proof, request, ip, userAgent, forApp: true, ct);
+        CompleteCoreAsync(proof, request, ip, userAgent, forApp: true, deferConsent: false, ct);
+
+    public Task<PaidSignupResult> CompleteAppAccountAsync(PaidSetupProof proof, string firstName, string lastName,
+        string password, CancellationToken ct) =>
+        CompleteCoreAsync(proof, new(firstName, lastName, "", "", password, []), null, "",
+            forApp: true, deferConsent: true, ct);
 
     private async Task<PaidSignupResult> CompleteCoreAsync(
         PaidSetupProof proof, PaidSignupDetails request, string? ip, string userAgent,
-        bool forApp, CancellationToken ct)
+        bool forApp, bool deferConsent, CancellationToken ct)
     {
         var firstName = request.FirstName.Trim();
         var lastName = request.LastName.Trim();
         var emergencyName = request.EmergencyName.Trim();
         var emergencyPhone = request.EmergencyPhone.Trim().Replace(" ", "", StringComparison.Ordinal);
-        if (firstName.Length == 0 || lastName.Length == 0 || emergencyName.Length == 0
-            || !LocalPhone().IsMatch(emergencyPhone))
+        if (firstName.Length == 0 || lastName.Length == 0
+            || (!deferConsent && (emergencyName.Length == 0 || !LocalPhone().IsMatch(emergencyPhone))))
             return new(null, "invalid_contact_details");
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -91,15 +101,20 @@ public sealed partial class PaidActivationSignupService(
         if (activation.LinkedUserId is not null)
             return new(Linked(activation));
 
-        var codes = settings.LegalDocumentsFor(activation.Language);
-        if (codes is null)
-            return new(null, "consent_unavailable");
-        var documents = await ReadDocumentsAsync(codes, lockPublication: true, ct);
-        if (documents.Count != 2 || documents.Any(document => string.IsNullOrWhiteSpace(document.Content)))
-            return new(null, "consent_unavailable");
-        if (request.VersionIds.Count != 2 || !request.VersionIds.ToHashSet()
-                .SetEquals(documents.Select(document => document.VersionId)))
-            return new(null, "document_version_changed");
+        PaidAccountLegalDocumentCodes? codes = null;
+        IReadOnlyList<PaidSetupDocument> documents = [];
+        if (!deferConsent)
+        {
+            codes = settings.LegalDocumentsFor(activation.Language);
+            if (codes is null)
+                return new(null, "consent_unavailable");
+            documents = await ReadDocumentsAsync(codes, lockPublication: true, ct);
+            if (documents.Count != 2 || documents.Any(document => string.IsNullOrWhiteSpace(document.Content)))
+                return new(null, "consent_unavailable");
+            if (request.VersionIds.Count != 2 || !request.VersionIds.ToHashSet()
+                    .SetEquals(documents.Select(document => document.VersionId)))
+                return new(null, "document_version_changed");
+        }
 
         var normalizedEmail = users.NormalizeEmail(activation.Email);
         if (await db.Users.AnyAsync(user => user.NormalizedEmail == normalizedEmail, ct))
@@ -133,7 +148,7 @@ public sealed partial class PaidActivationSignupService(
         }
 
         db.UserApplications.Add(new UserApplication { UserId = user.Id, ApplicationId = appId.Value });
-        var contact = JsonSerializer.Serialize(new { name = emergencyName, phone = emergencyPhone });
+        var contact = deferConsent ? null : JsonSerializer.Serialize(new { name = emergencyName, phone = emergencyPhone });
         var now = DateTime.UtcNow;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO app.patient_profiles
@@ -142,7 +157,7 @@ public sealed partial class PaidActivationSignupService(
             """, ct);
         foreach (var document in documents)
         {
-            var scope = document.Code == codes.Terms ? "account-terms" : "account-privacy";
+            var scope = document.Code == codes?.Terms ? "account-terms" : "account-privacy";
             var disclosureId = Convert.ToHexStringLower(SHA256.HashData(
                 Encoding.UTF8.GetBytes($"{document.Code}:{document.VersionId:D}")));
             var metadata = JsonSerializer.Serialize(new { source = "paid-journey-demo", ip, userAgent });

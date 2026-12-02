@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
-using CoppAddresd.Api.Configuration;
 using CoppAddresd.Api.Context;
 using CoppAddresd.Api.Controllers;
 using CoppAddresd.Application.Features.LegalDocuments;
@@ -247,8 +246,7 @@ public sealed class LegalConsentPersistenceTests : IAsyncLifetime
 
         var current = Substitute.For<ICurrentContext>();
         current.UserId.Returns(created.Id);
-        var accountController = new AccountLegalConsentsController(account, current,
-            new(true, false, TimeSpan.Zero), journey)
+        var accountController = new AccountLegalConsentsController(account, current, journey)
         {
             ControllerContext = new() { HttpContext = new DefaultHttpContext() }
         };
@@ -298,6 +296,56 @@ public sealed class LegalConsentPersistenceTests : IAsyncLifetime
         Assert.All((await AccountStatus("es")).Documents, document => Assert.Null(document.ReceiptId));
         apiConfig.EnforcementEnabled = false;
         Assert.Empty((await AccountStatus("es")).Documents);
+
+        // The new native flow links a fresh account even when a document is unpublished,
+        // but the existing membership cannot generate a plan until both versions are accepted.
+        var publishedCodes = apiConfig.Documents["es"];
+        apiConfig.Documents["es"] = new() { Terms = "fixture-terms-not-published", Privacy = publishedCodes.Privacy };
+        var deferred = new AuthEntities.PaidActivation
+        {
+            PaymentId = Guid.NewGuid(), SupportReference = "AW-100099", Email = "deferred-legal@example.invalid",
+            Language = "es", Plan = "monthly", AmountCents = 1996, EmailRevision = 1,
+            ConfirmedAt = DateTime.UtcNow, LastEmailRequestedAt = DateTime.UtcNow,
+        };
+        fixture.PaidActivations.Add(deferred);
+        await fixture.SaveChangesAsync();
+        var invitation = app.Services.GetRequiredService<PaidActivationLinks>().Issue(deferred);
+        var inviteToken = Uri.UnescapeDataString(new Uri(invitation).Fragment[1..].Split('&')
+            .Single(part => part.StartsWith("token=", StringComparison.Ordinal))[6..]);
+        using var preparation = await client.PostAsJsonAsync("/api/auth/paid-activation/demo/app/prepare-account",
+            new PaidActivationWelcomeLink(deferred.PaymentId, inviteToken));
+        Assert.Equal(HttpStatusCode.OK, preparation.StatusCode);
+        var setup = await preparation.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("account_setup_required", setup.GetProperty("status").GetString());
+        Assert.False(setup.TryGetProperty("documents", out _));
+        var accountRequest = new PaidActivationAppController.CompleteAppAccountSetup(
+            setup.GetProperty("setupTicket").GetString()!, "New", "Member", "Synthetic1!");
+        using var signupResponse = await client.PostAsJsonAsync("/api/auth/paid-activation/demo/app/complete-account", accountRequest);
+        Assert.Equal(HttpStatusCode.OK, signupResponse.StatusCode);
+        using var signupRetry = await client.PostAsJsonAsync("/api/auth/paid-activation/demo/app/complete-account", accountRequest);
+        Assert.Equal(HttpStatusCode.OK, signupRetry.StatusCode);
+        var deferredAccount = await fixture.Users.AsNoTracking().SingleAsync(user => user.Email == deferred.Email);
+        current.UserId.Returns(deferredAccount.Id);
+        Assert.Equal(deferredAccount.Id, current.UserId);
+        Assert.Equal(1, await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM app.patient_profiles
+            WHERE user_id = {deferredAccount.Id} AND emergency_contact IS NULL
+            """).SingleAsync());
+        Assert.Empty(await db.LegalDocumentAcceptances.Where(receipt => receipt.UserId == deferredAccount.Id).ToListAsync());
+        Assert.Equal("es", await journey.GetLegalLocaleAsync(deferredAccount.Id, default));
+        Assert.False((await journey.GetAccessAsync(deferredAccount.Id, default))!.ConsentCurrent);
+        var unavailable = await Assert.ThrowsAsync<AccountLegalConsentException>(() => accountController.Status("en"));
+        Assert.Equal(503, unavailable.StatusCode);
+
+        apiConfig.Documents["es"] = publishedCodes;
+        var readyForConsent = await AccountStatus("en");
+        Assert.Equal("es", readyForConsent.Locale);
+        Assert.True(readyForConsent.AcceptanceRequired);
+        foreach (var document in readyForConsent.Documents)
+            Assert.IsType<OkObjectResult>((await accountController.Accept(
+                new(document.Document.VersionId, "es", Guid.NewGuid()), default)).Result);
+        Assert.False((await AccountStatus("es")).AcceptanceRequired);
+        Assert.True((await journey.GetAccessAsync(deferredAccount.Id, default))!.ConsentCurrent);
     }
 
     [NutritionPostgresFact]

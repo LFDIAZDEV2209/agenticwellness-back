@@ -42,6 +42,18 @@ public sealed class PaidActivationAppController(
     }
 
     [AllowAnonymous]
+    [HttpPost("prepare-account")]
+    public async Task<IActionResult> PrepareAccount(PaidActivationWelcomeLink request, CancellationToken ct)
+    {
+        if (settings.WebOrigin is null)
+            return NotFound();
+        var proof = await activations.PrepareAppAsync(request.PaymentId, request.Token, ct);
+        if (proof is null || await signup.GetAppAccountSetupAsync(proof, ct) is not { } view)
+            return InvalidLink();
+        return Ok(new { view.Status, view.Email, setupTicket = links.IssueAppSetup(proof) });
+    }
+
+    [AllowAnonymous]
     [HttpPost("complete")]
     public async Task<IActionResult> Complete(CompleteAppSetup request, CancellationToken ct)
     {
@@ -56,19 +68,34 @@ public sealed class PaidActivationAppController(
                 request.Password, request.VersionIds),
             HttpContext.Connection.RemoteIpAddress?.ToString(),
             userAgent[..Math.Min(512, userAgent.Length)], ct);
-        return result.ErrorCode switch
+        return SignupResponse(result);
+    }
+
+    [AllowAnonymous]
+    [HttpPost("complete-account")]
+    public async Task<IActionResult> CompleteAccount(CompleteAppAccountSetup request, CancellationToken ct)
+    {
+        if (settings.WebOrigin is null)
+            return NotFound();
+        if (links.ReadAppSetup(request.SetupTicket) is not { } proof)
+            return InvalidLink();
+        return SignupResponse(await signup.CompleteAppAccountAsync(
+            proof, request.FirstName, request.LastName, request.Password, ct));
+    }
+
+    private IActionResult SignupResponse(PaidSignupResult result) =>
+        result.ErrorCode switch
         {
             null => Ok(new { status = "linked" }),
             "document_version_changed" or "sign_in_required" => Conflict(new { code = result.ErrorCode }),
             "consent_unavailable" or "journey_unavailable" => StatusCode(503, new { code = result.ErrorCode }),
             _ => BadRequest(new { code = result.ErrorCode }),
         };
-    }
 
     [HttpPost("redeem")]
     public async Task<IActionResult> Redeem(AppSetupTicket request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null || !settings.NativeSetupEnabled)
+        if (settings.WebOrigin is null)
             return NotFound();
         if (!User.HasClaim("aud", ApplicationCodes.App))
             return Forbid();
@@ -81,7 +108,7 @@ public sealed class PaidActivationAppController(
     [HttpGet("status")]
     public async Task<IActionResult> Status(CancellationToken ct)
     {
-        if (settings.WebOrigin is null || !settings.NativeSetupEnabled)
+        if (settings.WebOrigin is null)
             return NotFound();
         if (!User.HasClaim("aud", ApplicationCodes.App)
             || !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor))
@@ -94,6 +121,12 @@ public sealed class PaidActivationAppController(
     private BadRequestObjectResult InvalidLink() => BadRequest(new { code = "invalid_activation_link" });
 
     public sealed record AppSetupTicket([Required, MaxLength(2048)] string SetupTicket);
+
+    public sealed record CompleteAppAccountSetup(
+        [Required, MaxLength(2048)] string SetupTicket,
+        [Required, MaxLength(100)] string FirstName,
+        [Required, MaxLength(100)] string LastName,
+        [Required, MaxLength(128)] string Password);
 
     public sealed record CompleteAppSetup(
         [Required, MaxLength(2048)] string SetupTicket,
