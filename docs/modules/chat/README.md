@@ -1,5 +1,8 @@
 # Módulo de Chat / Integración AI
 
+El inventario de proveedores y los controles de privacidad se documentan en
+[AWA-158](awa-158-privacy.md).
+
 Integración con el AI Service (Python) vía HTTP, con soporte para chat síncrono y streaming SSE.
 
 La fachada de capacidades Vita, el proxy de voz y los campos aditivos del

@@ -1,5 +1,9 @@
 # Food AI: nombres bilingües de análisis
 
+AWA-158 pausa la subida de fotos para análisis. El POST devuelve 503
+con el código IMAGE_PRIVACY_UNAVAILABLE antes de almacenar la foto o
+enviarla a un proveedor. El catálogo nutricional permanece disponible.
+
 ## Referencias de imagen y máscaras (soporte 3.20)
 
 `LocalImageStorage` devuelve siempre la clave lógica que acaba de guardar:

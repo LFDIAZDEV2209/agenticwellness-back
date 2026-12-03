@@ -124,12 +124,14 @@ public static class ApplicationServiceExtensions
 
         services
             .AddHttpClient<IAiServiceClient, AiServiceClient>()
+            .RemoveAllLoggers()
             .AddResiliencePolicy()
             .AddHttpMessageHandler<AiConsentHttpHandler>()
             .AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
 
         services
             .AddHttpClient<IFoodAiClient, FoodAiClient>()
+            .RemoveAllLoggers()
             .AddHttpMessageHandler<AiConsentHttpHandler>()
             .AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
 

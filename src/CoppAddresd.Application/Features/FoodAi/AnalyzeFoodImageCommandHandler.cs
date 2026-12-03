@@ -50,20 +50,14 @@ public class AnalyzeFoodImageCommandHandler
         if (!validation.IsValid)
         {
             _logger.LogInformation(
-                "Imagen rechazada en ingesta: {Code} ({File})",
-                validation.ErrorCode,
-                request.FileName
+                "Imagen rechazada en ingesta: {Code}",
+                validation.ErrorCode
             );
             throw new InvalidImageException(validation.ErrorCode!, validation.ErrorMessage!);
         }
 
         var analysisId = Guid.NewGuid();
-        _logger.LogInformation(
-            "Ingesta de imagen: AnalysisId={AnalysisId}, File={File}, Bytes={Bytes}",
-            analysisId,
-            request.FileName,
-            request.Length
-        );
+        _logger.LogInformation("Ingesta de imagen: Bytes={Bytes}", request.Length);
 
         request.ImageStream.Position = 0;
 
@@ -75,13 +69,6 @@ public class AnalyzeFoodImageCommandHandler
         using var forStorage = new MemoryStream(buffer.ToArray());
         using var forFoodAI = new MemoryStream(buffer.ToArray());
 
-        var imageKey = await _imageStorage.SaveImageAsync(
-            analysisId,
-            request.FileName,
-            forStorage,
-            ct
-        );
-
         var result = await _foodAiClient.SendImageAsync(
             analysisId,
             forFoodAI,
@@ -90,8 +77,12 @@ public class AnalyzeFoodImageCommandHandler
             ct
         );
 
-        _logger.LogInformation("FoodAi analysis_id={AnalysisId} provider={Provider}",
-            analysisId, result.Provider ?? "legacy");
+        var imageKey = await _imageStorage.SaveImageAsync(
+            analysisId,
+            request.FileName,
+            forStorage,
+            ct
+        );
 
         // Nutrición: USDA prioritario; aproximaciones del LLM solo sin entrada.
         // Por alimento → valores por 100 g → gramos estimados → rango y totales.

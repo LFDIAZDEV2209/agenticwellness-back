@@ -163,12 +163,11 @@ public class FoodAiController : ControllerBase
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (FoodAiException ex)
         {
-            _logger.LogError(
-                ex,
-                "Food AI Service rechazó el análisis (status {Status}): {Detail}",
-                ex.StatusCode,
-                ex.Detail
-            );
+            if (ex is { StatusCode: 503, Detail: FoodAiException.ImagePrivacyUnavailable })
+                return StatusCode(503, ErrorResponse(
+                    "IMAGE_PRIVACY_UNAVAILABLE", "El análisis de fotos no está disponible."));
+
+            _logger.LogWarning("Food AI Service rechazó el análisis (status {Status})", ex.StatusCode);
             return StatusCode(
                 502,
                 ErrorResponse(

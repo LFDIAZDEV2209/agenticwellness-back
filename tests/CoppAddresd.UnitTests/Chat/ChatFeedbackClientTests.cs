@@ -134,6 +134,6 @@ public sealed class ChatFeedbackClientTests
         );
 
         Assert.Equal(502, ex.StatusCode);
-        Assert.Contains("ai-service caído", ex.Detail);
+        Assert.DoesNotContain("ai-service caído", ex.Detail);
     }
 }
