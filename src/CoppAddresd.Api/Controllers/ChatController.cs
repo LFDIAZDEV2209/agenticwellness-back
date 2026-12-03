@@ -84,12 +84,7 @@ public class ChatController : ControllerBase
         }
         catch (AiServiceException ex)
         {
-            _logger.LogError(
-                ex,
-                "AI Service rechazó el chat (status {Status}): {Detail}",
-                ex.StatusCode,
-                ex.Detail
-            );
+            _logger.LogWarning("AI Service rechazó el chat (status {Status})", ex.StatusCode);
             return StatusCode(502, new { error = "No fue posible procesar la solicitud." });
         }
         catch (CoppAddresd.Domain.Exceptions.AiConsentException) { throw; }
@@ -98,7 +93,7 @@ public class ChatController : ControllerBase
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Chat request failed");
+            _logger.LogError("Chat request failed: {ErrorType}", ex.GetType().Name);
             return StatusCode(500, new { error = "No fue posible procesar la solicitud." });
         }
     }
@@ -136,12 +131,7 @@ public class ChatController : ControllerBase
         }
         catch (AiServiceException ex)
         {
-            _logger.LogError(
-                ex,
-                "AI Service rechazó el stream (status {Status}): {Detail}",
-                ex.StatusCode,
-                ex.Detail
-            );
+            _logger.LogWarning("AI Service rechazó el stream (status {Status})", ex.StatusCode);
             var errorPayload =
                 "event: error\ndata: {\"error\":\"No fue posible procesar la solicitud.\"}\n\n";
             await Response.WriteAsync(errorPayload, ct);
@@ -150,7 +140,7 @@ public class ChatController : ControllerBase
         catch (CoppAddresd.Domain.Exceptions.AiConsentException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Stream failed");
+            _logger.LogError("Stream failed: {ErrorType}", ex.GetType().Name);
             var errorPayload =
                 "event: error\ndata: {\"error\":\"No fue posible procesar la solicitud.\"}\n\n";
             await Response.WriteAsync(errorPayload, ct);
@@ -195,8 +185,7 @@ public class ChatController : ControllerBase
         }
         catch (AiServiceException ex)
         {
-            // El ai-service (o ElevenLabs) rechazó la emisión: detalle interno
-            // en log, al paciente un mensaje amigable sin trazas.
+            // El estado basta para el diagnóstico. El proveedor puede devolver contenido.
             _logger.LogWarning("AI Service rechazó la sesión de voz (status {Status})", ex.StatusCode);
             var status = ex.StatusCode switch { 403 => 403, 404 => 404, 503 => 503, _ => 502 };
             return StatusCode(
@@ -218,7 +207,8 @@ public class ChatController : ControllerBase
         catch (HttpRequestException ex)
         {
             // ai-service offline o red caída: 503 sin exponer el destino.
-            _logger.LogError(ex, "AI Service no alcanzable al abrir sesión de voz");
+            _logger.LogError("AI Service no alcanzable al abrir sesión de voz: {ErrorType}",
+                ex.GetType().Name);
             return StatusCode(
                 StatusCodes.Status503ServiceUnavailable,
                 new ProblemDetails
@@ -237,7 +227,7 @@ public class ChatController : ControllerBase
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Voice session request failed");
+            _logger.LogError("Voice session request failed: {ErrorType}", ex.GetType().Name);
             return StatusCode(500, new { error = "No fue posible procesar la solicitud." });
         }
     }
@@ -280,12 +270,7 @@ public class ChatController : ControllerBase
         {
             // El ai-service respondió error: se loguea el detalle interno pero
             // al paciente solo llega un mensaje clínico amigable (RFC 7807).
-            _logger.LogError(
-                ex,
-                "AI Service rechazó el feedback (status {Status}): {Detail}",
-                ex.StatusCode,
-                ex.Detail
-            );
+            _logger.LogWarning("AI Service rechazó el feedback (status {Status})", ex.StatusCode);
             return StatusCode(
                 StatusCodes.Status502BadGateway,
                 new ProblemDetails

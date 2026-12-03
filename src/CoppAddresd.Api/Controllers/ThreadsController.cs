@@ -130,11 +130,8 @@ public class ThreadsController(IAiServiceClient aiService, ILogger<ThreadsContro
         {
             // Degradación: el AI Service puede no estar disponible o el thread
             // puede no existir todavía (404). El cliente siempre recibe 200.
-            logger.LogWarning(
-                ex,
-                "No se pudo leer el thread {ThreadId} en el AI Service",
-                threadId
-            );
+            logger.LogWarning("No se pudo leer el historial en el AI Service: {ErrorType}",
+                ex.GetType().Name);
             return Ok(new ThreadStateResult(threadId, 0, null, []));
         }
     }

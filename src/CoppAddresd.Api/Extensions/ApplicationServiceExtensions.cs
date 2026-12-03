@@ -67,6 +67,7 @@ public static class ApplicationServiceExtensions
         services.Configure<FcmSettings>(configuration.GetSection(FcmSettings.SectionName));
 
         services.Configure<FoodAiSettings>(configuration.GetSection(FoodAiSettings.SectionName));
+        services.Configure<ProviderPrivacySettings>(configuration.GetSection(ProviderPrivacySettings.SectionName));
 
         // Controles proactivos del programa (días 7/14/21/45/60/90):
         // configuración + proveedor de plantillas (v1 estáticas por
@@ -124,12 +125,14 @@ public static class ApplicationServiceExtensions
 
         services
             .AddHttpClient<IAiServiceClient, AiServiceClient>()
+            .RemoveAllLoggers()
             .AddResiliencePolicy()
             .AddHttpMessageHandler<AiConsentHttpHandler>()
             .AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
 
         services
             .AddHttpClient<IFoodAiClient, FoodAiClient>()
+            .RemoveAllLoggers()
             .AddHttpMessageHandler<AiConsentHttpHandler>()
             .AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
 

@@ -51,6 +51,51 @@ public class AiServiceClientTests
         }),
         NullLogger<AiServiceClient>.Instance);
 
+    [Theory]
+    [InlineData("text")]
+    [InlineData("stream")]
+    [InlineData("whatsapp")]
+    public async Task Chat_RedactsFixtureInPromptAndKeepsInternalRouting(string channel)
+    {
+        const string message = "Nombre: Lucía Pérez; correo: lucia.perez@example.invalid; " +
+            "teléfono: +57 305 392 4819; dirección: Calle 72 # 10-15; documento: CC-84123917; " +
+            "ID de cuenta: ACC-42759. Tengo diabetes tipo 2 y glucosa en ayunas de 120 mg/dL.";
+        const string account = "account-fixture-42759";
+        const string patient = "patient-fixture-42759";
+        const string thread = "thread-fixture-42759";
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(channel == "stream"
+                ? "event: done\ndata: {\"thread_id\":\"t\"}\n\n"
+                : """{"answer":"ok","thread_id":"t"}"""),
+        });
+        var client = BuildClient(handler);
+        var chat = new ChatRequest(
+            $"{message} {account}, {patient}, {thread}", UserId: account,
+            PatientId: patient, ThreadId: thread, Channel: channel);
+        if (channel == "stream")
+        {
+            await foreach (var _ in client.StreamRawAsync(chat))
+            {
+            }
+        }
+        else
+        {
+            await client.ChatAsync(chat);
+        }
+
+        using var payload = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+        var prompt = payload.RootElement.GetProperty("message").GetString()!;
+        foreach (var identity in new[] { "Lucía Pérez", "lucia.perez@example.invalid", "+57 305 392 4819",
+            "Calle 72 # 10-15", "CC-84123917", "ACC-42759", account, patient, thread })
+        {
+            Assert.DoesNotContain(identity, prompt);
+        }
+        Assert.Contains("diabetes tipo 2 y glucosa en ayunas de 120 mg/dL", prompt);
+        Assert.Equal(account, payload.RootElement.GetProperty("user_id").GetString());
+        Assert.Equal(thread, payload.RootElement.GetProperty("thread_id").GetString());
+    }
+
     [Fact]
     public async Task ChatAsync_envia_internal_key_y_contrato_snake_case()
     {
@@ -238,7 +283,7 @@ public class AiServiceClientTests
             client.ChatAsync(new ChatRequest(Message: "hola")));
 
         Assert.Equal(429, ex.StatusCode);
-        Assert.Contains("Demasiadas", ex.Detail);
+        Assert.DoesNotContain("Demasiadas", ex.Detail);
     }
 
     [Fact]
@@ -280,12 +325,13 @@ public class AiServiceClientTests
         var request = handler.Requests.Single();
         Assert.Equal("secret-internal-key", request.Headers["X-Internal-Key"]);
         Assert.Equal("/chat/lab-exam", request.Path);
-        Assert.Contains("patient_id", request.Body);
-        Assert.Contains(patientId.ToString(), request.Body);
-        Assert.Contains("batch_id", request.Body);
-        Assert.Contains(batchId.ToString(), request.Body);
-        Assert.Contains("t-1", request.Body);
-        Assert.Contains("exam.jpg", request.Body);
+        Assert.DoesNotContain("patient_id", request.Body);
+        Assert.DoesNotContain(patientId.ToString(), request.Body);
+        Assert.DoesNotContain("batch_id", request.Body);
+        Assert.DoesNotContain(batchId.ToString(), request.Body);
+        Assert.DoesNotContain("thread_id", request.Body);
+        Assert.DoesNotContain("exam.jpg", request.Body);
+        Assert.Contains("exam.bin", request.Body);
 
         Assert.True(result.Readable);
         Assert.Equal("Se detectó glucosa", result.Summary);
@@ -309,7 +355,7 @@ public class AiServiceClientTests
             client.ExtractLabMetricsAsync(Guid.NewGuid(), Guid.NewGuid(), stream, "exam.pdf", "application/pdf"));
 
         Assert.Equal(502, ex.StatusCode);
-        Assert.Contains("LLM provider unreachable", ex.Detail);
+        Assert.DoesNotContain("LLM provider unreachable", ex.Detail);
     }
 
     [Fact]

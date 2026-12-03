@@ -21,8 +21,7 @@ public sealed class SendChatFeedbackCommandHandler(
     )
     {
         logger.LogInformation(
-            "Feedback de chat: ThreadId={ThreadId} Rating={Rating}",
-            request.ThreadId,
+            "Feedback de chat: Rating={Rating}",
             request.Rating
         );
 
@@ -38,8 +37,7 @@ public sealed class SendChatFeedbackCommandHandler(
         var result = await aiService.SendFeedbackAsync(dto, request.UserId!, ct);
 
         logger.LogInformation(
-            "Feedback registrado: ThreadId={ThreadId} ExperienceSaved={ExperienceSaved}",
-            result.ThreadId,
+            "Feedback registrado: ExperienceSaved={ExperienceSaved}",
             result.ExperienceSaved
         );
 

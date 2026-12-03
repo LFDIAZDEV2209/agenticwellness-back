@@ -7,6 +7,8 @@ namespace CoppAddresd.Application.Common;
 /// </summary>
 public sealed class FoodAiException : Exception
 {
+    public const string ImagePrivacyUnavailable = "image_privacy_unavailable";
+
     public FoodAiException(int statusCode, string detail)
         : base($"Food AI Service respondió {statusCode}: {detail}")
     {

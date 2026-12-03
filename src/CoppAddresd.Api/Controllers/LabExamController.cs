@@ -101,7 +101,7 @@ public class LabExamController(
         }
         catch (ValidationException ex)
         {
-            logger.LogWarning("Validación de UploadLabExamCommand falló: {Message}", ex.Message);
+            logger.LogWarning("Validación de UploadLabExamCommand falló");
             var is422 = ex.Errors.Any(e =>
                 e.ErrorMessage == "Unsupported file type. Please upload a JPEG, PNG, or PDF." ||
                 e.ErrorMessage == "File exceeds the 20 MB limit.");
@@ -123,7 +123,7 @@ public class LabExamController(
         }
         catch (NotFoundException ex)
         {
-            logger.LogWarning("Paciente no encontrado al procesar examen de laboratorio: {Message}", ex.Message);
+            logger.LogWarning("Paciente no encontrado al procesar examen de laboratorio");
             return StatusCode(StatusCodes.Status404NotFound, new
             {
                 error = new
@@ -135,7 +135,7 @@ public class LabExamController(
         }
         catch (UnprocessableEntityException ex)
         {
-            logger.LogWarning("Examen de laboratorio no procesable: {Message}", ex.Message);
+            logger.LogWarning("Examen de laboratorio no procesable");
             return StatusCode(StatusCodes.Status422UnprocessableEntity, new
             {
                 error = new
@@ -147,8 +147,8 @@ public class LabExamController(
         }
         catch (AiServiceException ex)
         {
-            logger.LogError(ex, "AI service falló al extraer métricas del examen (status {StatusCode}): {Detail}",
-                ex.StatusCode, ex.Detail);
+            logger.LogWarning("AI service falló al extraer métricas del examen (status {StatusCode})",
+                ex.StatusCode);
             return StatusCode(StatusCodes.Status502BadGateway, new
             {
                 error = new
@@ -161,7 +161,8 @@ public class LabExamController(
         catch (CoppAddresd.Domain.Exceptions.AiConsentException) { throw; }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Error inesperado al procesar examen de laboratorio");
+            logger.LogError("Error inesperado al procesar examen de laboratorio: {ErrorType}",
+                ex.GetType().Name);
             return StatusCode(StatusCodes.Status500InternalServerError, new
             {
                 error = new

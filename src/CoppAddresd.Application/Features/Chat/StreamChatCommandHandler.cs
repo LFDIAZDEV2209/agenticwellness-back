@@ -34,7 +34,7 @@ public class StreamChatCommandHandler : IRequestHandler<StreamChatCommand, IAsyn
 
     public async Task<IAsyncEnumerable<StreamChatChunk>> Handle(StreamChatCommand request, CancellationToken ct)
     {
-        _logger.LogInformation("Stream chat request: Agent={Agent}, ThreadId={ThreadId}", request.Agent, request.ThreadId);
+        _logger.LogInformation("Stream chat request");
 
         // Hook de controles (fase 2, best-effort): control abierto → Responded
         // + control_context en el payload. Con el killswitch apagado no hay
