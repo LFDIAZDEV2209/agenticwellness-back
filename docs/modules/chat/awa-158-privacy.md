@@ -5,6 +5,8 @@ inyección proactiva y comentarios de feedback. WhatsApp comparte la ruta de
 chat y usa el número de teléfono para la entrega transaccional a Meta. Los
 IDs del sobre autenticado siguen sirviendo para autorización, continuidad de
 hilo y deduplicación antes de cruzar la frontera al proveedor.
+Las rutas de IA generan una correlación de servidor. Los logs del historial
+y la revocación de voz omiten los IDs de la ruta.
 
 | Ruta | Frontera |
 | --- | --- |

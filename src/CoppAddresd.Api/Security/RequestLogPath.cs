@@ -1,9 +1,22 @@
 namespace CoppAddresd.Api.Security;
 
-/// <summary>Los identificadores del motor y los tokens de enlaces privados no son datos de diagnóstico.</summary>
+/// <summary>Elimina identificadores de las rutas que se usan en logs y respuestas de error.</summary>
 public static class RequestLogPath
 {
-    public static string Redact(PathString path) => path.StartsWithSegments("/api/v1/sos/maps")
+    internal static bool IsAiRequest(PathString path) =>
+        path.StartsWithSegments("/api/v1/chat")
+        || path.StartsWithSegments("/api/v1/threads")
+        || path.StartsWithSegments("/api/v1/foodai")
+        || path.StartsWithSegments("/api/v1/vita/attachments")
+        || path.StartsWithSegments("/internal/voice");
+
+    public static string Redact(PathString path)
+    {
+        if (path.StartsWithSegments("/api/v1/threads", out var thread) && thread.HasValue)
+            return "/api/v1/threads/[redacted]";
+        if (path.StartsWithSegments("/api/v1/chat/voice/session", out var voice) && voice.HasValue)
+            return "/api/v1/chat/voice/session/[redacted]";
+        return path.StartsWithSegments("/api/v1/sos/maps")
         ? "/api/v1/sos/maps/[redacted]"
         : path.StartsWithSegments("/api/v1/s") ? "/api/v1/s/[redacted]"
         : path.StartsWithSegments("/api/v1/vita/attachments", out var suffix) && suffix.HasValue
@@ -13,4 +26,5 @@ public static class RequestLogPath
                 : path.StartsWithSegments("/api/v1/people", out var calendar) && calendar.HasValue
                     ? "/api/v1/people/[redacted]"
                     : path.ToString();
+    }
 }
