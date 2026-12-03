@@ -4,8 +4,12 @@ public sealed record WellnessJourneyDemoOptions(bool Enabled, bool FailureOnFirs
 {
     public static WellnessJourneyDemoOptions From(IConfiguration configuration, IHostEnvironment environment)
     {
-        var enabled = (environment.IsDevelopment() || environment.IsStaging())
-            && configuration.GetValue<bool>("WellnessJourneyDemo:Enabled");
+        // El flag es el único interruptor. Antes se exigía Development/Staging, pero el
+        // entorno desplegado se declara Production incluso en la fase de pruebas: eso
+        // apagaba el flujo para los testers aunque la configuración estuviera activa.
+        // Sigue apagado por defecto: sin "WellnessJourneyDemo:Enabled=true" no corre nada.
+        _ = environment;
+        var enabled = configuration.GetValue<bool>("WellnessJourneyDemo:Enabled");
         return new(
             enabled,
             enabled && configuration.GetValue<bool>("WellnessJourneyDemo:FailureOnFirstAttempt"),
