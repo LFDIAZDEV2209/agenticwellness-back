@@ -119,11 +119,11 @@ public sealed class WellnessJourneyDemoController(
         };
     }
 
-    private static GateIssue? Validate(JourneyDraft draft)
+    internal static GateIssue? Validate(JourneyDraft draft)
     {
         if (draft.Terms is not { Version: "wellness-v1-2026-11", AcceptedAt: not null })
             return new("terms", 6, "terms", "Falta aceptar los términos y el aviso de bienestar.");
-        if (draft.Goal != "bajar")
+        if (draft.Goal is not ("bajar" or "masa" or "def"))
             return new("unsupported_goal", 0, "goal", "Selecciona tu objetivo.");
         if (draft.Sex is not ("F" or "M"))
             return new("unanswered", 1, "sex", "Indica tu sexo para calcular el gasto energético.");
@@ -148,7 +148,8 @@ public sealed class WellnessJourneyDemoController(
         // Los umbrales replican la compuerta del cuestionario que usa la app.
         if (draft.Age < 18)
             return new("age", 1, "age", "Esta versión es para mayores de 18 años.");
-        if (draft.WeightKg.Value < 18.5m * draft.HeightCm.Value * draft.HeightCm.Value / 10_000m)
+        if (draft.Goal is ("bajar" or "def")
+            && draft.WeightKg.Value < 18.5m * draft.HeightCm.Value * draft.HeightCm.Value / 10_000m)
             return new("bmi", 0, "goal", "Con tu IMC actual no se recomienda un objetivo de bajar o definir. Elige subir masa muscular o consulta a un profesional.");
         if (draft.Parq.Contains(1) && !draft.DoctorConfirmed)
             return new("doctor", 4, "doctorConfirmed", "Marcaste una respuesta de seguridad del ejercicio. Consulta primero a tu médico y confírmalo para continuar.");
@@ -157,7 +158,7 @@ public sealed class WellnessJourneyDemoController(
         return null;
     }
 
-    private sealed record GateIssue(string Code, int Step, string Field, string MessageKey);
+    internal sealed record GateIssue(string Code, int Step, string Field, string MessageKey);
     public sealed record SubmitJourneyRequest(Guid SubmissionId, JourneyDraft? Draft);
     public sealed record RetryJourneyRequest(int ExpectedAttempts);
     public sealed record JourneyTerms(string? Version, DateTimeOffset? AcceptedAt);
