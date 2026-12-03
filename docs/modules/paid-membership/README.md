@@ -138,6 +138,25 @@ Se guarda el nombre de contacto enviado con el checkout, separado del
 nombre del titular de la tarjeta. No se guardan ni se envían datos de
 tarjeta, incluido el nombre del titular, número, vencimiento y CVC.
 
+## Registro manual desde la app
+
+`confirm-public` con la comprobación de disponibilidad muestra un código
+privado de ocho caracteres (formato `XXXX-XXXX`) por 48 horas, separado de la
+referencia de soporte. El código viene de la clave aleatoria del checkout, por
+lo que un reintento autorizado devuelve el mismo código. El pago conserva solo
+un hash protegido con el anillo de claves del servicio y la fecha de vencimiento.
+El comprobante también permite continuar en la app con el enlace vigente.
+
+`POST /api/auth/paid-activation/demo/app/check-activation` recibe el correo
+ingresado en «Activa tu cuenta». Distingue cuenta registrada, ausencia de
+membresía activa pagada y compra no vinculada; solo informa si se puede usar un
+código, nunca lo devuelve ni envía correo. `complete-manual` verifica el
+código y crea la cuenta en la misma transacción que vincula el pago y limpia
+los dos campos del código. La comprobación y el alta tienen límites por IP y
+por correo. La referencia de soporte por sí sola no sirve como comprobante.
+El código prueba la compra, no el acceso a la bandeja de correo. El flujo
+anterior del enlace de bienvenida sigue disponible para compras sin código.
+
 ## Verificación y pendientes de lanzamiento
 
 Para preparar Staging y el enlace móvil, consulta [la configuración del

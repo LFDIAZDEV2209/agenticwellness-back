@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Constants;
 using CoppAddresd.Auth.Data;
@@ -26,6 +28,54 @@ public sealed class PaidActivationLinks(
         .CreateProtector("CoppAddresd.Auth.PaidCheckoutEmailVerification.v1").ToTimeLimitedDataProtector();
     private readonly ITimeLimitedDataProtector _availability = protection
         .CreateProtector("CoppAddresd.Auth.PaidCheckoutEmailAvailability.v1").ToTimeLimitedDataProtector();
+    private readonly IDataProtector _activationCodeHash =
+        protection.CreateProtector("CoppAddresd.Auth.PaidActivationCodeHash.v1");
+    private readonly ITimeLimitedDataProtector _checkoutHandoff =
+        protection.CreateProtector("CoppAddresd.Auth.PaidCheckoutAppHandoff.v1").ToTimeLimitedDataProtector();
+
+    private const string CodeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+    // Deterministic for authenticated receipt retries. Only the paying client knows the random checkout key.
+    internal static string CheckoutActivationCode(Guid checkoutKey, Guid paymentId)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"paid-activation-code:v1:{paymentId:N}:{checkoutKey:N}"));
+        var value = ((ulong)bytes[0] << 32) | ((ulong)bytes[1] << 24) | ((ulong)bytes[2] << 16)
+            | ((ulong)bytes[3] << 8) | bytes[4];
+        Span<char> code = stackalloc char[9];
+        code[4] = '-';
+        for (var i = 8; i >= 0; i--)
+        {
+            if (i == 4) continue;
+            code[i] = CodeAlphabet[(int)(value & 31)];
+            value >>= 5;
+        }
+        return new string(code);
+    }
+
+    internal byte[] ProtectActivationCode(Guid paymentId, string code) =>
+        _activationCodeHash.Protect(CodeHash(paymentId, code.Replace("-", "", StringComparison.Ordinal)));
+
+    internal bool MatchesActivationCode(PaidActivation activation, string code, DateTime now)
+    {
+        if (activation.ActivationCodeExpiresAt is not { } expires || expires <= now
+            || activation.ActivationCodeHash is not { } protectedHash)
+            return false;
+        var normalized = code.Trim().Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
+        if (normalized.Length != 8 || normalized.Any(c => !CodeAlphabet.Contains(c)))
+            return false;
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(
+                _activationCodeHash.Unprotect(protectedHash), CodeHash(activation.PaymentId, normalized));
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    private static byte[] CodeHash(Guid paymentId, string normalized) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes($"{paymentId:N}:{normalized}"));
 
     // Availability is not proof of inbox ownership. Never accept it in the status or recovery endpoints.
     public string IssueCheckoutAvailability(string email) =>
@@ -46,20 +96,38 @@ public sealed class PaidActivationLinks(
 
     public string Issue(PaidActivation activation)
     {
-        var path = PaidActivationDemoSettings.WelcomePath(activation.Language == "en");
         var token = _tokens.Protect(Payload(activation), settings.LinkLifetime);
+        return WelcomeUrl(activation, token);
+    }
+
+    internal string IssueCheckoutHandoff(PaidActivation activation) =>
+        WelcomeUrl(activation, _checkoutHandoff.Protect(Payload(activation),
+            new DateTimeOffset(activation.ActivationCodeExpiresAt!.Value, TimeSpan.Zero)));
+
+    private string WelcomeUrl(PaidActivation activation, string token)
+    {
+        var path = PaidActivationDemoSettings.WelcomePath(activation.Language == "en");
         return new Uri(settings.WebOrigin!, path)
             + $"#paymentId={activation.PaymentId:D}&token={Uri.EscapeDataString(token)}&lang={activation.Language}";
     }
 
-    public DateTimeOffset? ValidUntil(PaidActivation activation, string token)
+    public DateTimeOffset? ValidUntil(PaidActivation activation, string token) =>
+        ValidUntil(activation, token, _tokens);
+
+    internal DateTimeOffset? CheckoutHandoffValidUntil(PaidActivation activation, string token) =>
+        activation.ActivationCodeHash is not null && activation.ActivationCodeExpiresAt > DateTime.UtcNow
+            ? ValidUntil(activation, token, _checkoutHandoff)
+            : null;
+
+    private static DateTimeOffset? ValidUntil(PaidActivation activation, string token,
+        ITimeLimitedDataProtector protector)
     {
         if (token.Length is 0 or > 2048)
             return null;
 
         try
         {
-            return _tokens.Unprotect(token, out var expiresAt) == Payload(activation) ? expiresAt : null;
+            return protector.Unprotect(token, out var expiresAt) == Payload(activation) ? expiresAt : null;
         }
         catch (Exception error) when (error is CryptographicException or FormatException)
         {
@@ -98,8 +166,10 @@ public sealed class PaidActivationLinks(
 public sealed record PaidCheckoutIdentity(string Email, string Language);
 public sealed record PaidCheckoutAvailability(string Email);
 public sealed record PaidCheckoutState(string Status, Guid? PendingPaymentId = null);
+public sealed record PaidManualActivation(string Status, Guid? PaymentId = null, bool CodeAvailable = false);
 
-public sealed record PaidSetupProof(Guid PaymentId, Guid SessionId, int Revision, DateTimeOffset ExpiresAt)
+public sealed record PaidSetupProof(Guid PaymentId, Guid SessionId, int Revision, DateTimeOffset ExpiresAt,
+    bool FromCheckout = false)
 {
     public bool Matches(PaidActivation activation) =>
         activation.PaymentId == PaymentId && activation.EmailRevision == Revision
@@ -111,7 +181,10 @@ public sealed record PaidSetupProof(Guid PaymentId, Guid SessionId, int Revision
 }
 
 public sealed record PaidActivationReceipt(Guid PaymentId, string Plan, int AmountCents, string Currency,
-    string MembershipStatus, DateTime ExpiresAt, int MembershipRevision, bool MembershipPaid, string SupportReference);
+    string MembershipStatus, DateTime ExpiresAt, int MembershipRevision, bool MembershipPaid, string SupportReference,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActivationCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? ActivationCodeExpiresAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActivationUrl = null);
 
 public enum PaidActivationState
 {
@@ -156,16 +229,32 @@ public sealed class PaidActivationService(
             return users.NormalizeEmail(existing.Email) == normalizedEmail && existing.Plan == plan
                 && existing.CheckoutKeyHash is { } hash
                 && CryptographicOperations.FixedTimeEquals(hash, PaidMembershipDemoService.HashCheckoutKey(checkoutKey))
-                ? PaidMembershipDemoService.Receipt(existing, DateTime.UtcNow) : null;
+                ? PublicReceipt(existing, checkoutKey, requireUnusedEmail) : null;
 
         var blocked = requireUnusedEmail ? await CheckoutEmailInUseAsync(email, ct)
             : (await CheckoutStateAsync(email, ct)).Status != "eligible";
         if (blocked)
             return null;
 
-        var receipt = await ConfirmAsync(paymentId, email, memberName, plan, language, false, checkoutKey, ct);
+        await ConfirmAsync(paymentId, email, memberName, plan, language, false, checkoutKey, ct,
+            includeActivationCode: requireUnusedEmail);
+        var created = await db.PaidActivations.AsNoTracking().SingleAsync(x => x.PaymentId == paymentId, ct);
         await transaction.CommitAsync(ct);
-        return receipt;
+        return PublicReceipt(created, checkoutKey, requireUnusedEmail);
+    }
+
+    private PaidActivationReceipt PublicReceipt(PaidActivation payment, Guid checkoutKey, bool includeActivationCode)
+    {
+        var now = DateTime.UtcNow;
+        var receipt = PaidMembershipDemoService.Receipt(payment, now);
+        if (!includeActivationCode || !PaidMembershipDemoService.IsActive(payment, now)
+            || payment.LinkedUserId is not null || payment.RedeemedAt is not null)
+            return receipt;
+        var code = PaidActivationLinks.CheckoutActivationCode(checkoutKey, payment.PaymentId);
+        return links.MatchesActivationCode(payment, code, now)
+            ? receipt with { ActivationCode = code, ActivationCodeExpiresAt = payment.ActivationCodeExpiresAt,
+                ActivationUrl = links.IssueCheckoutHandoff(payment) }
+            : receipt;
     }
 
     public async Task<PaidCheckoutState> CheckoutStateAsync(string email, CancellationToken ct)
@@ -180,6 +269,28 @@ public sealed class PaidActivationService(
         var normalizedEmail = users.NormalizeEmail(email)!;
         return await CheckoutOwnerAsync(normalizedEmail, ct) is not null
             || (await CheckoutStateAsync(normalizedEmail, owner: null, ct)).Status != "eligible";
+    }
+
+    public async Task<PaidManualActivation> CheckManualActivationAsync(string email, CancellationToken ct)
+    {
+        var normalizedEmail = users.NormalizeEmail(email)!;
+        if (await CheckoutOwnerAsync(normalizedEmail, ct) is not null)
+            return new("registered");
+
+        var state = await CheckoutStateAsync(normalizedEmail, owner: null, ct);
+        if (state.Status == "active_membership")
+            return new("registered");
+        if (state.PendingPaymentId is not { } paymentId)
+            return new("no_membership");
+
+        var purchase = await db.PaidActivations.AsNoTracking()
+            .SingleOrDefaultAsync(row => row.PaymentId == paymentId, ct);
+        if (purchase?.LinkedUserId is not null || await CheckoutOwnerAsync(normalizedEmail, ct) is not null)
+            return new("registered");
+        if (purchase is null || !PaidMembershipDemoService.IsActive(purchase, DateTime.UtcNow))
+            return new("no_membership");
+        return new("eligible", paymentId, purchase.ActivationCodeHash is not null
+            && purchase.ActivationCodeExpiresAt > DateTime.UtcNow);
     }
 
     private Task<Guid?> CheckoutOwnerAsync(string normalizedEmail, CancellationToken ct) =>
@@ -201,11 +312,15 @@ public sealed class PaidActivationService(
     }
 
     public async Task<PaidActivationReceipt> ConfirmAsync(
-        Guid paymentId, string email, string? memberName, string plan, string language, bool trial, Guid? checkoutKey, CancellationToken ct)
+        Guid paymentId, string email, string? memberName, string plan, string language, bool trial,
+        Guid? checkoutKey, CancellationToken ct, bool includeActivationCode = false)
     {
         var now = DateTime.UtcNow;
         var amountCents = plan == "annual" ? 11976 : 1996;
         var hash = checkoutKey is { } key ? PaidMembershipDemoService.HashCheckoutKey(key) : null;
+        var codeHash = includeActivationCode && !trial && checkoutKey is { } codeKey
+            ? links.ProtectActivationCode(paymentId, PaidActivationLinks.CheckoutActivationCode(codeKey, paymentId)) : null;
+        DateTime? codeExpiresAt = codeHash is not null ? now.AddDays(2) : null;
         var state = trial ? "trial" : "active";
         var expiresAt = trial ? now.AddDays(PaidMembershipDemoService.TrialDays)
             : PaidMembershipDemoService.AddPeriod(now, plan);
@@ -216,9 +331,10 @@ public sealed class PaidActivationService(
             INSERT INTO auth."PaidActivations"
                 ("PaymentId", "Email", "MemberName", "Plan", "AmountCents", "Language", "ConfirmedAt", "TrialStartedAt", "LastEmailRequestedAt",
                  "NextEmailAttemptAt", "EmailRevision", "EmailAttempts", "MembershipState",
-                 "MembershipExpiresAt", "MembershipPaid", "MembershipRevision", "CheckoutKeyHash")
+                 "MembershipExpiresAt", "MembershipPaid", "MembershipRevision", "CheckoutKeyHash",
+                 "ActivationCodeHash", "ActivationCodeExpiresAt")
             VALUES ({paymentId}, {email}, {memberName}, {plan}, {amountCents}, {language}, {now}, {trialStartedAt}, {now}, {emailAttempt}, 1, 0,
-                    {state}, {expiresAt}, {!trial}, 0, {hash})
+                    {state}, {expiresAt}, {!trial}, 0, {hash}, {codeHash}, {codeExpiresAt})
             ON CONFLICT ("PaymentId") DO NOTHING
             """, ct);
         return (await ReceiptAsync(paymentId, ct))!;
@@ -243,14 +359,19 @@ public sealed class PaidActivationService(
         var activation = await db.PaidActivations.AsNoTracking()
             .SingleOrDefaultAsync(row => row.PaymentId == paymentId, ct);
         if (activation is null || !PaidMembershipDemoService.IsActive(activation, now.UtcDateTime)
-            || !settings.AllowsRecipient(activation.Email) || activation.RedeemedAt is not null
-            || links.ValidUntil(activation, token) is not { } linkExpiresAt)
+            || !settings.AllowsRecipient(activation.Email) || activation.RedeemedAt is not null)
             return null;
 
+        var emailLinkExpiresAt = links.ValidUntil(activation, token);
+        var fromCheckout = emailLinkExpiresAt is null;
+        var validUntil = emailLinkExpiresAt ?? (inheritLinkExpiration
+            ? links.CheckoutHandoffValidUntil(activation, token) : null);
+        if (validUntil is not { } linkExpiresAt)
+            return null;
         var setupExpiresAt = now.AddMinutes(30);
         if (inheritLinkExpiration && linkExpiresAt < setupExpiresAt)
             setupExpiresAt = linkExpiresAt;
-        return new(paymentId, Guid.NewGuid(), activation.EmailRevision, setupExpiresAt);
+        return new(paymentId, Guid.NewGuid(), activation.EmailRevision, setupExpiresAt, FromCheckout: fromCheckout);
     }
 
     public async Task ResendAsync(Guid paymentId, Guid? checkoutKey, CancellationToken ct)
@@ -391,6 +512,8 @@ public sealed class PaidActivationService(
                 return new(linkedUserId == actor ? PaidActivationState.Linked : PaidActivationState.Invalid);
 
             activation.LinkedUserId = actor;
+            activation.ActivationCodeHash = null;
+            activation.ActivationCodeExpiresAt = null;
         }
 
         activation.RecordRedemption(DateTime.UtcNow, proof?.SessionId, proof?.ExpiresAt.UtcDateTime);
