@@ -1,6 +1,6 @@
 # Membresía web de demostración
 
-[KAN-116](https://diomedescerda.atlassian.net/browse/KAN-116) cubre el inicio
+[AWA-109](https://fyatech.atlassian.net/browse/AWA-109) cubre el inicio
 del recorrido de bienestar después del pago. El checkout conectado se activa
 explícitamente en Development con un buzón SMTP local, o en un Staging aislado
 con SMTP real y destinatarios de prueba autorizados. La interfaz muestra el
@@ -46,7 +46,7 @@ Este control no redefine permisos de otras funciones de la app.
 
 ## Consulta de trazabilidad en ERP
 
-[KAN-189](https://diomedescerda.atlassian.net/browse/KAN-189) expone lecturas
+[AWA-182](https://fyatech.atlassian.net/browse/AWA-182) expone lecturas
 sin caché bajo `/api/auth/erp/subscriptions`, solo para una sesión con
 audiencia ERP y permiso `System.AdminSettings`. Todos los registros se
 identifican como `simulated`. No existe cobro ni integración de pagos reales.
@@ -91,7 +91,7 @@ web configurado y aplica límites por IP y destinatario. La ventana y
 el código de la prueba privada no cambian. Desactiva el flag público
 cuando dejen de ofrecerse suscripciones simuladas en la web.
 
-[KAN-195](https://diomedescerda.atlassian.net/browse/KAN-195) añade
+[AWA-190](https://fyatech.atlassian.net/browse/AWA-190) añade
 verificación de correo antes de la confirmación pública. Bajo el mismo
 prefijo, `POST checkout/start` envía un enlace genérico con prueba de corta
 duración en el fragmento. `POST checkout/status` requiere esa prueba y

@@ -22,8 +22,8 @@ Los cambios están preparados sobre la API #54 y el ERP #28 de KAN-148 y Antares
 
 - El rol global ERP `clinical_admin` prepara y publica. `content_reviewer` firma. El mismo actor no puede crear y firmar, ni firmar y publicar la misma revisión.
 - Cada entrada de `Motor365ContentReview:Matrix` contiene `Area`, `OrganizationId`, `ProfessionalTypeId`, `StateId` y `LicenseType`. No hay comodines ni entradas por defecto. El servidor verifica el empleado activo, la licencia, su jurisdicción y sus fechas con el reloj UTC. La fecha de fin de la aprobación es exclusiva.
-- Las entradas de `playwright.kan149.config.cjs` son **ficticias**. Para un entorno real, configurar las entradas válidas para ese entorno y usar firmas reales. La revisión de contenido real sigue en [KAN-174](https://diomedescerda.atlassian.net/browse/KAN-174).
-- El futuro editor de parámetros entrega el borrador a `POST /api/v1/erp/motor365/parameters/drafts` con `params` (cambios parciales), `reason` y `expectedVersion`. La publicación requiere que la base siga siendo la última publicada. Un objeto `params` vacío mantiene la misma huella para renovar la firma sin cambiar valores clínicos, manteniendo la evidencia de la revisión anterior. El editor completo de parámetros sigue en [KAN-148](https://diomedescerda.atlassian.net/browse/KAN-148).
+- Las entradas de `playwright.kan149.config.cjs` son **ficticias**. Para un entorno real, configurar las entradas válidas para ese entorno y usar firmas reales. La revisión de contenido real sigue en [AWA-167](https://fyatech.atlassian.net/browse/AWA-167).
+- El futuro editor de parámetros entrega el borrador a `POST /api/v1/erp/motor365/parameters/drafts` con `params` (cambios parciales), `reason` y `expectedVersion`. La publicación requiere que la base siga siendo la última publicada. Un objeto `params` vacío mantiene la misma huella para renovar la firma sin cambiar valores clínicos, manteniendo la evidencia de la revisión anterior. El editor completo de parámetros sigue en [AWA-141](https://fyatech.atlassian.net/browse/AWA-141).
 
 ## Ejecución local
 

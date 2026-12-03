@@ -8,7 +8,7 @@ El [acuerdo de producto][kan114] y la [matriz operativa](retention-proposal.md)
 son la base. No se reabren los plazos. Se revisa si corresponden a cada copia
 y si existe una excepción de custodia o recuperación.
 
-[kan114]: https://diomedescerda.atlassian.net/browse/KAN-114?focusedCommentId=10073
+[kan114]: https://fyatech.atlassian.net/browse/AWA-107
 
 ## Decisión registrada para la copia del 22-nov
 
@@ -29,8 +29,8 @@ snapshot. Registrar necesidad de rollback, copias compartidas, custodia
 clínica y suspensiones antes de aprobar disposición de cada uno.
 
 [runbook]: https://github.com/LFDIAZDEV2209/coppadresd-infra/blob/25d99580dd71143304f28f1239db1a615e229d88/PROMPT-LEVANTAR-COPPADRESD.md
-[kan183]: https://diomedescerda.atlassian.net/browse/KAN-183?focusedCommentId=10493
-[kan184]: https://diomedescerda.atlassian.net/browse/KAN-184
+[kan183]: https://fyatech.atlassian.net/browse/AWA-176
+[kan184]: https://fyatech.atlassian.net/browse/AWA-177
 
 ## Cómo ejecutar
 
@@ -87,7 +87,7 @@ grupo. Mantener el resguardo de incidentes por el canal correspondiente.
 
 ### Preparar la extensión a otro contenedor ECS
 
-El [piloto Auth verificado](https://diomedescerda.atlassian.net/browse/KAN-170?focusedCommentId=10510)
+El [piloto Auth verificado](https://fyatech.atlassian.net/browse/AWA-163)
 permite preparar otro destino de logs ordinarios. El inventario de seis
 grupos del 27-nov no clasifica los flujos de los demás servicios. No reutilizar
 la definición de ejemplo de una tarea ni inferir la clasificación por su nombre.

@@ -58,7 +58,7 @@ editar el motor ni cambian su política de entrega.
 
 No se añadió ni se habilitó una integración con un proveedor remoto.
 La retención y la aprobación de privacidad quedan fuera de esta suite.
-[KAN-165](https://diomedescerda.atlassian.net/browse/KAN-165)
+[AWA-158](https://fyatech.atlassian.net/browse/AWA-158)
 
 ## Reproducir
 
