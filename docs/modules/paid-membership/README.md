@@ -99,11 +99,22 @@ devuelve `eligible`, `active_membership` o `activation_pending` sin exponer
 el identificador de otra compra. `POST checkout/recover` envía instrucciones
 de acceso o reencola la activación de la misma referencia.
 
-`confirm-public` requiere `verificationToken` para el correo de compra.
+En el flujo con enlace, `confirm-public` requiere `verificationToken` para el correo de compra.
 La comprobación de membresía se repite bajo un bloqueo de PostgreSQL por
 correo normalizado. Una confirmación distinta con membresía vigente se
 rechaza con 409. Repetir la misma referencia, correo, plan y clave devuelve
 el mismo recibo. El checkout privado de pruebas conserva su contrato.
+
+La variante que usa el formulario clásico llama a `POST checkout/availability`
+con el correo. La respuesta `inUse: true` es idéntica para una cuenta existente
+o una compra vigente. No envía correos ni devuelve información de la cuenta o
+de la compra. Para un correo disponible devuelve `availabilityToken`, que se
+usa en `confirm-public` en lugar de `verificationToken`. En esta variante, Auth
+vuelve a comprobar tanto la cuenta como la compra antes de registrar el pago.
+Una compra concurrente devuelve `checkout_email_in_use`. La prueba de
+disponibilidad solo sirve para confirmar una compra simulada, no para consultar
+el estado ni recuperar el acceso. La vinculación sigue requiriendo la
+invitación enviada al correo.
 
 La protección cubre la compra simulada. No hay proveedor externo, orden
 pendiente de cobro ni captura monetaria en este flujo. Para habilitar

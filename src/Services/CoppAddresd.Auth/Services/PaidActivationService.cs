@@ -24,6 +24,15 @@ public sealed class PaidActivationLinks(
         .CreateProtector("CoppAddresd.Auth.PaidActivationAppSetupDemo.v1").ToTimeLimitedDataProtector();
     private readonly ITimeLimitedDataProtector _checkout = protection
         .CreateProtector("CoppAddresd.Auth.PaidCheckoutEmailVerification.v1").ToTimeLimitedDataProtector();
+    private readonly ITimeLimitedDataProtector _availability = protection
+        .CreateProtector("CoppAddresd.Auth.PaidCheckoutEmailAvailability.v1").ToTimeLimitedDataProtector();
+
+    // Availability is not proof of inbox ownership. Never accept it in the status or recovery endpoints.
+    public string IssueCheckoutAvailability(string email) =>
+        _availability.Protect(JsonSerializer.Serialize(new PaidCheckoutAvailability(email)), TimeSpan.FromMinutes(10));
+
+    public PaidCheckoutAvailability? ReadCheckoutAvailability(string? token) =>
+        ReadProof<PaidCheckoutAvailability>(token, _availability);
 
     public string IssueCheckoutVerification(string email, string language)
     {
@@ -87,6 +96,7 @@ public sealed class PaidActivationLinks(
 }
 
 public sealed record PaidCheckoutIdentity(string Email, string Language);
+public sealed record PaidCheckoutAvailability(string Email);
 public sealed record PaidCheckoutState(string Status, Guid? PendingPaymentId = null);
 
 public sealed record PaidSetupProof(Guid PaymentId, Guid SessionId, int Revision, DateTimeOffset ExpiresAt)
@@ -129,7 +139,8 @@ public sealed class PaidActivationService(
     PaidActivationDemoSettings settings)
 {
     public async Task<PaidActivationReceipt?> ConfirmPublicAsync(
-        Guid paymentId, string email, string? memberName, string plan, string language, Guid checkoutKey, CancellationToken ct)
+        Guid paymentId, string email, string? memberName, string plan, string language, Guid checkoutKey,
+        bool requireUnusedEmail, CancellationToken ct)
     {
         // La exclusión por destinatario se comparte entre réplicas. Reintentar el
         // mismo pago sigue siendo idempotente y no vuelve a encolar el correo.
@@ -147,7 +158,9 @@ public sealed class PaidActivationService(
                 && CryptographicOperations.FixedTimeEquals(hash, PaidMembershipDemoService.HashCheckoutKey(checkoutKey))
                 ? PaidMembershipDemoService.Receipt(existing, DateTime.UtcNow) : null;
 
-        if ((await CheckoutStateAsync(email, ct)).Status != "eligible")
+        var blocked = requireUnusedEmail ? await CheckoutEmailInUseAsync(email, ct)
+            : (await CheckoutStateAsync(email, ct)).Status != "eligible";
+        if (blocked)
             return null;
 
         var receipt = await ConfirmAsync(paymentId, email, memberName, plan, language, false, checkoutKey, ct);
@@ -158,8 +171,23 @@ public sealed class PaidActivationService(
     public async Task<PaidCheckoutState> CheckoutStateAsync(string email, CancellationToken ct)
     {
         var normalizedEmail = users.NormalizeEmail(email)!;
-        var owner = await db.Users.AsNoTracking().Where(user => user.NormalizedEmail == normalizedEmail)
+        var owner = await CheckoutOwnerAsync(normalizedEmail, ct);
+        return await CheckoutStateAsync(normalizedEmail, owner, ct);
+    }
+
+    public async Task<bool> CheckoutEmailInUseAsync(string email, CancellationToken ct)
+    {
+        var normalizedEmail = users.NormalizeEmail(email)!;
+        return await CheckoutOwnerAsync(normalizedEmail, ct) is not null
+            || (await CheckoutStateAsync(normalizedEmail, owner: null, ct)).Status != "eligible";
+    }
+
+    private Task<Guid?> CheckoutOwnerAsync(string normalizedEmail, CancellationToken ct) =>
+        db.Users.AsNoTracking().Where(user => user.NormalizedEmail == normalizedEmail)
             .Select(user => (Guid?)user.Id).FirstOrDefaultAsync(ct);
+
+    private async Task<PaidCheckoutState> CheckoutStateAsync(string normalizedEmail, Guid? owner, CancellationToken ct)
+    {
         var now = DateTime.UtcNow;
         var payment = await db.PaidActivations.AsNoTracking()
             .Where(x => (x.Email.ToUpper() == normalizedEmail || owner != null && x.LinkedUserId == owner)
