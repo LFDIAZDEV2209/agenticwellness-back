@@ -1,8 +1,24 @@
 # Food AI: nombres bilingües de análisis
 
-AWA-158 pausa la subida de fotos para análisis. El POST devuelve 503
-con el código IMAGE_PRIVACY_UNAVAILABLE antes de almacenar la foto o
-enviarla a un proveedor. El catálogo nutricional permanece disponible.
+## Privacidad del envío
+
+El análisis de fotos sigue disponible por defecto. El multipart al servicio
+interno usa un nombre neutro según el tipo de imagen y un UUID nuevo para el
+campo de contrato analysis_id. El ID con el que el paciente recupera su
+análisis queda en el backend. El cambio cubre los metadatos del multipart.
+Los píxeles y los metadatos embebidos del archivo siguen llegando a Food AI.
+
+ProviderPrivacy:BlockRemoteVision (ProviderPrivacy__BlockRemoteVision en
+variables de entorno) vale false por defecto. En true, el POST devuelve 503
+con IMAGE_PRIVACY_UNAVAILABLE antes de almacenar o enviar la foto. La
+consulta de catálogo y la lectura de análisis guardados siguen disponibles.
+
+En el servicio Food AI, FOOD_AI_PROVIDER=legacy selecciona inferencia local y
+evita la cadena remota. FOOD_AI_PROVIDER=llm habilita el motor remoto y sus
+fallbacks. El contrato del servicio documenta el proveedor seleccionado en
+/health/readiness. Esta configuración se administra en Food AI. Si el modo
+local aún no está verificado y se requiere impedir cualquier intento remoto,
+activa ProviderPrivacy:BlockRemoteVision en el backend.
 
 ## Referencias de imagen y máscaras (soporte 3.20)
 

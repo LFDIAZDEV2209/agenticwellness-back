@@ -408,7 +408,6 @@ public class AiServiceClient : IAiServiceClient
             Content = JsonContent.Create(payload, options: JsonOpts),
         };
         httpRequest.Options.Set(AiConsentSubject.Key, new("voice", UserId: Guid.TryParse(request.UserId, out var consentUserId) ? consentUserId : null));
-        httpRequest.Options.Set(HttpClientResilienceExtensions.SingleAttempt, true);
         AddInternalKeyHeader(httpRequest);
 
         using var response = await _httpClient.SendAsync(httpRequest, ct);

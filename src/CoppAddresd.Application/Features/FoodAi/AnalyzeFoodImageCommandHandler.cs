@@ -107,12 +107,6 @@ public class AnalyzeFoodImageCommandHandler
         // Observabilidad (FASE 16): éxito nutricional por análisis y razones
         // de fallo — sin datos de usuario.
         var nutritionOk = foods.Count(f => f.NutritionResult?.NutritionStatus == "available");
-        var failures = foods
-            .Where(f =>
-                f.NutritionResult is not null && f.NutritionResult.NutritionStatus != "available"
-            )
-            .Select(f => $"{f.Name}:{f.NutritionResult!.NutritionStatus}")
-            .ToList();
         // Telemetría nutricional por análisis (FASE 18): contadores por
         // estado. Sin datos de usuario ni imágenes.
         var statuses = foods
@@ -120,12 +114,10 @@ public class AnalyzeFoodImageCommandHandler
             .GroupBy(f => f.NutritionResult!.NutritionStatus)
             .ToDictionary(g => g.Key, g => g.Count());
         _logger.LogInformation(
-            "nutrition_resumen analysis_id={AnalysisId} foods={Foods} nutricion_ok={Ok}/{Total} "
+            "nutrition_resumen foods={Foods} nutricion_ok={Ok}/{Total} "
                 + "nutrition_items_total={Total} nutrition_items_available={Available} "
                 + "nutrition_items_unavailable={Unavailable} nutrition_mapping_missing={MappingMissing} "
-                + "nutrition_mapping_ambiguous={MappingAmbiguous} nutrition_calculation_failed={CalcFailed} "
-                + "fallos={Failures}",
-            analysisId,
+                + "nutrition_mapping_ambiguous={MappingAmbiguous} nutrition_calculation_failed={CalcFailed}",
             foods.Count,
             nutritionOk,
             foods.Count,
@@ -135,8 +127,7 @@ public class AnalyzeFoodImageCommandHandler
                 + statuses.GetValueOrDefault("unavailable"),
             statuses.GetValueOrDefault("unavailable"),
             statuses.GetValueOrDefault("mapping_ambiguous"),
-            statuses.GetValueOrDefault("calculation_failed"),
-            failures.Count == 0 ? "ninguno" : string.Join(",", failures)
+            statuses.GetValueOrDefault("calculation_failed")
         );
 
         await PersistAsync(analysisId, request.UserId, imageKey, result, foods, summary, ct);
@@ -219,13 +210,12 @@ public class AnalyzeFoodImageCommandHandler
                             ct
                         );
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (!ct.IsCancellationRequested)
                     {
                         // La máscara no bloquea la persistencia del análisis.
                         _logger.LogWarning(
-                            ex,
-                            "No se pudo guardar la máscara del item {Index}",
-                            index
+                            "No se pudo guardar la máscara del item {Index}: {ErrorType}",
+                            index, ex.GetType().Name
                         );
                     }
                 }
@@ -265,14 +255,13 @@ public class AnalyzeFoodImageCommandHandler
 
             await _analysisRepository.AddAsync(analysis, ct);
             _logger.LogInformation(
-                "Análisis persistido: AnalysisId={AnalysisId}, Items={ItemCount}",
-                analysisId,
+                "Análisis persistido: Items={ItemCount}",
                 foods.Count
             );
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Falló la persistencia del análisis {AnalysisId}", analysisId);
+            _logger.LogError("Falló la persistencia del análisis: {ErrorType}", ex.GetType().Name);
         }
     }
 

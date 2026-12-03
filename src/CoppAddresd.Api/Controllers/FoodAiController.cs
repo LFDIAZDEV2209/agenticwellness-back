@@ -153,9 +153,8 @@ public class FoodAiController : ControllerBase
         catch (InvalidImageException ex)
         {
             _logger.LogInformation(
-                "Imagen inválida en /foodai/analyze: {Code} — {Message}",
-                ex.Code,
-                ex.Message
+                "Imagen inválida en /foodai/analyze: {Code}",
+                ex.Code
             );
             return BadRequest(ErrorResponse(ex.Code, ex.Message));
         }
@@ -179,7 +178,7 @@ public class FoodAiController : ControllerBase
         catch (CoppAddresd.Domain.Exceptions.AiConsentException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Fallo al analizar imagen de comida");
+            _logger.LogError("Fallo al analizar imagen de comida: {ErrorType}", ex.GetType().Name);
             return StatusCode(
                 500,
                 ErrorResponse("INTERNAL_ERROR", "No fue posible procesar la solicitud.")
