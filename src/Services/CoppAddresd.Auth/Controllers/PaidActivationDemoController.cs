@@ -63,13 +63,27 @@ public sealed class PaidActivationDemoController(
 
         if (publicCheckout)
         {
-            if (links.ReadCheckoutVerification(request.VerificationToken) is not { } identity
-                || !string.Equals(email, identity.Email, StringComparison.OrdinalIgnoreCase))
-                return BadRequest(new { code = "invalid_checkout_verification" });
+            var usesAvailability = request.AvailabilityToken is not null;
+            if (usesAvailability)
+            {
+                if (request.VerificationToken is not null
+                    || links.ReadCheckoutAvailability(request.AvailabilityToken) is not { } availability
+                    || !string.Equals(email, availability.Email, StringComparison.OrdinalIgnoreCase))
+                    return BadRequest(new { code = "invalid_checkout_availability" });
+                email = availability.Email;
+            }
+            else
+            {
+                if (links.ReadCheckoutVerification(request.VerificationToken) is not { } identity
+                    || !string.Equals(email, identity.Email, StringComparison.OrdinalIgnoreCase))
+                    return BadRequest(new { code = "invalid_checkout_verification" });
+                email = identity.Email;
+            }
             var receipt = await activations.ConfirmPublicAsync(
-                request.PaymentId, identity.Email, memberName, request.Plan, request.Language, request.CheckoutKey!.Value, ct);
+                request.PaymentId, email, memberName, request.Plan, request.Language, request.CheckoutKey!.Value,
+                requireUnusedEmail: usesAvailability, ct);
             return receipt is null
-                ? Conflict(new { code = "checkout_payment_conflict" })
+                ? Conflict(new { code = usesAvailability ? "checkout_email_in_use" : "checkout_payment_conflict" })
                 : Accepted(receipt);
         }
 
@@ -207,7 +221,8 @@ public sealed class PaidActivationDemoController(
         bool Trial = false,
         Guid? CheckoutKey = null,
         [MaxLength(120)] string? MemberName = null,
-        [MaxLength(2048)] string? VerificationToken = null);
+        [MaxLength(2048)] string? VerificationToken = null,
+        [MaxLength(2048)] string? AvailabilityToken = null);
 
     public sealed record MembershipEvent(Guid PaymentId, Guid EventId, Guid CheckoutKey,
         int ExpectedRevision, [Required, MaxLength(8)] string Kind);
