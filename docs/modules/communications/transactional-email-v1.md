@@ -93,7 +93,14 @@ a la app, verifica lo siguiente en ese mismo entorno:
   El enlace abre la app instalada, puede canjearse y lleva desde la asociación
   de cuenta y los consentimientos hasta el cuestionario. Verifica que las
   cuentas heredadas afectadas tienen correo recuperable, con la reconciliación
-  de AWA-115 antes de retirar la ruta alternativa.
+  de [AWA-115](../motor-365/awa-115-migration.md) antes de retirar la ruta
+  alternativa.
+- Verifica la recuperación desde cada variante de alta. El código de compra
+  o un enlace emitido en el checkout no confirma que la persona controle ese
+  buzón. Esas cuentas quedan con `EmailConfirmed=false` y el restablecimiento
+  no les envía correo. El alta con un enlace recibido por correo sí puede
+  confirmar la dirección. Acordar el paso de verificación para las otras
+  variantes antes de anunciar el corte.
 - El cliente de vinculación de WhatsApp deja de usar `id-lookup`, `send-otp`
   y `verify-otp`, o ya no está habilitado en ese entorno. Verifica también que
   la eliminación de cuenta desde la web se completa sin consultar el documento
