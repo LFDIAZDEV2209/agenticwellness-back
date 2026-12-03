@@ -98,6 +98,7 @@ public sealed class PaidActivationLinks(
 public sealed record PaidCheckoutIdentity(string Email, string Language);
 public sealed record PaidCheckoutAvailability(string Email);
 public sealed record PaidCheckoutState(string Status, Guid? PendingPaymentId = null);
+public enum PaidAppActivationRequestOutcome { EmailRequested, AlreadyRegistered, NoPaidMembership, InProgress }
 
 public sealed record PaidSetupProof(Guid PaymentId, Guid SessionId, int Revision, DateTimeOffset ExpiresAt)
 {
@@ -180,6 +181,36 @@ public sealed class PaidActivationService(
         var normalizedEmail = users.NormalizeEmail(email)!;
         return await CheckoutOwnerAsync(normalizedEmail, ct) is not null
             || (await CheckoutStateAsync(normalizedEmail, owner: null, ct)).Status != "eligible";
+    }
+
+    public async Task<PaidAppActivationRequestOutcome> RequestAppActivationAsync(string email, CancellationToken ct)
+    {
+        var normalizedEmail = users.NormalizeEmail(email)!;
+        if (await CheckoutOwnerAsync(normalizedEmail, ct) is not null)
+            return PaidAppActivationRequestOutcome.AlreadyRegistered;
+
+        var state = await CheckoutStateAsync(normalizedEmail, owner: null, ct);
+        if (state.Status == "active_membership")
+            return PaidAppActivationRequestOutcome.AlreadyRegistered;
+        if (state.PendingPaymentId is not { } paymentId)
+            return PaidAppActivationRequestOutcome.NoPaidMembership;
+
+        // Send only to the address fixed on the original purchase; never return a setup proof here.
+        if (await QueueResendAsync(paymentId, requireIdle: true, ct) == 1)
+            return PaidAppActivationRequestOutcome.EmailRequested;
+
+        var purchase = await db.PaidActivations.AsNoTracking()
+            .SingleOrDefaultAsync(row => row.PaymentId == paymentId, ct);
+        if (purchase?.LinkedUserId is not null || await CheckoutOwnerAsync(normalizedEmail, ct) is not null)
+            return PaidAppActivationRequestOutcome.AlreadyRegistered;
+        if (purchase is null || !PaidMembershipDemoService.IsActive(purchase, DateTime.UtcNow))
+            return PaidAppActivationRequestOutcome.NoPaidMembership;
+
+        // A new purchase already queues the welcome email. Preserve it rather than
+        // rotating the link while the worker is sending it or setup has started.
+        return purchase.RedeemedAt is null
+            ? PaidAppActivationRequestOutcome.EmailRequested
+            : PaidAppActivationRequestOutcome.InProgress;
     }
 
     private Task<Guid?> CheckoutOwnerAsync(string normalizedEmail, CancellationToken ct) =>

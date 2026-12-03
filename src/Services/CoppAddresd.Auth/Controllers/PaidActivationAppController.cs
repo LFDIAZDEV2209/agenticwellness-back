@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Net.Mail;
 using System.Security.Claims;
 using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Constants;
@@ -21,6 +22,33 @@ public sealed class PaidActivationAppController(
     PaidActivationLinks links,
     PaidActivationSignupService signup) : ControllerBase
 {
+    [AllowAnonymous]
+    [HttpPost("request-activation")]
+    [EnableRateLimiting("paid-checkout-email")]
+    public async Task<IActionResult> RequestActivation(
+        RequestAppActivation request, [FromServices] PaidCheckoutEmailThrottle throttle, CancellationToken ct)
+    {
+        var email = request.Email?.Trim();
+        if (email is null || email.Length > 254
+            || !MailAddress.TryCreate(email, out var address) || address.Address != email)
+            return BadRequest(new { code = "invalid_activation_email" });
+        if (settings.WebOrigin is null || !settings.AllowsRecipient(email))
+            return StatusCode(503, new { code = "activation_unavailable" });
+        if (!throttle.TryAcquire("app-activation", email))
+            return StatusCode(429, new { code = "activation_rate_limited" });
+
+        return await activations.RequestAppActivationAsync(email, ct) switch
+        {
+            PaidAppActivationRequestOutcome.AlreadyRegistered =>
+                Conflict(new { code = "activation_already_registered" }),
+            PaidAppActivationRequestOutcome.NoPaidMembership =>
+                NotFound(new { code = "activation_paid_membership_not_found" }),
+            PaidAppActivationRequestOutcome.InProgress =>
+                Conflict(new { code = "activation_in_progress" }),
+            _ => Accepted(new { status = "activation_email_requested" }),
+        };
+    }
+
     [AllowAnonymous]
     [HttpPost("prepare")]
     public async Task<IActionResult> Prepare(PaidActivationWelcomeLink request, CancellationToken ct)
@@ -121,6 +149,7 @@ public sealed class PaidActivationAppController(
     private BadRequestObjectResult InvalidLink() => BadRequest(new { code = "invalid_activation_link" });
 
     public sealed record AppSetupTicket([Required, MaxLength(2048)] string SetupTicket);
+    public sealed record RequestAppActivation(string? Email);
 
     public sealed record CompleteAppAccountSetup(
         [Required, MaxLength(2048)] string SetupTicket,

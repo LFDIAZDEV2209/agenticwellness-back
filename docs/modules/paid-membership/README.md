@@ -138,6 +138,17 @@ Se guarda el nombre de contacto enviado con el checkout, separado del
 nombre del titular de la tarjeta. No se guardan ni se envían datos de
 tarjeta, incluido el nombre del titular, número, vencimiento y CVC.
 
+## Solicitar la activación desde la app
+
+`POST /api/auth/paid-activation/demo/app/request-activation` recibe el correo
+ingresado en «Activa tu cuenta». Una cuenta registrada devuelve
+`activation_already_registered`. Si no hay una compra activa pagada devuelve
+`activation_paid_membership_not_found`. Para una membresía pendiente, reutiliza
+la cola de bienvenida y envía el enlace solo al correo de la compra original.
+No devuelve un identificador de pago ni una credencial de configuración.
+La persona debe abrir el enlace seguro en su correo para completar el registro.
+Aplica los límites existentes por IP y por correo.
+
 ## Verificación y pendientes de lanzamiento
 
 Para preparar Staging y el enlace móvil, consulta [la configuración del
