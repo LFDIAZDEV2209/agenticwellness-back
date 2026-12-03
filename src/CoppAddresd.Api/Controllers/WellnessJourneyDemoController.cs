@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CoppAddresd.Api.BackgroundJobs;
 using CoppAddresd.Api.Configuration;
 using CoppAddresd.Api.Context;
@@ -26,15 +27,16 @@ public sealed class WellnessJourneyDemoController(
         if (request.SubmissionId == Guid.Empty || request.Draft is null)
             return BadRequest(new { code = "invalid_submission" });
 
-        var draft = request.Draft;
+        var draft = request.Draft with { Name = request.Draft.Name?.Trim() };
         if (Validate(draft) is { } issue)
             return UnprocessableEntity(new { issue.Code, issues = new[] { issue } });
 
         // El aviso pertenece al cuestionario. El backend ya verificó ambos
-        // recibos legales reales. Ignorar el reloj del cliente al reintentar.
+        // recibos legales reales. El nombre es una captura de perfil, no una
+        // entrada de generación; excluirlo conserva la identidad de envíos previos.
         var data = JsonSerializer.Serialize(draft, JsonSerializerOptions.Web);
         var comparable = JsonSerializer.SerializeToUtf8Bytes(
-            draft with { Terms = draft.Terms! with { AcceptedAt = null } }, JsonSerializerOptions.Web);
+            draft with { Name = null, Terms = draft.Terms! with { AcceptedAt = null } }, JsonSerializerOptions.Web);
         var hash = Convert.ToHexStringLower(SHA256.HashData(comparable));
         var job = await store.SubmitAsync(access!, request.SubmissionId, hash, data, ct);
         if (job is null)
@@ -165,5 +167,6 @@ public sealed class WellnessJourneyDemoController(
     public sealed record JourneyDraft(
         string? Goal, string? Sex, int? Age, decimal? HeightCm, decimal? WeightKg, decimal? WaistCm,
         decimal? TargetWeightKg, int? Activity, string? Pace, bool Vegetarian, bool DairyFree,
-        int?[]? Parq, int?[]? Nqs, bool DoctorConfirmed, bool NutritionistConfirmed, JourneyTerms? Terms);
+        int?[]? Parq, int?[]? Nqs, bool DoctorConfirmed, bool NutritionistConfirmed, JourneyTerms? Terms,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null);
 }

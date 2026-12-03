@@ -4,13 +4,15 @@
 
 ## Primer recorrido de staging
 
-En `Development`, activar `WellnessJourneyDemo__Enabled=true` con la misma base PostgreSQL desechable para Auth y API. El procesador usa el fixture bilingüe `paid-wellness-demo-v1` para el objetivo `bajar`. `WellnessJourneyDemo__FailureOnFirstAttempt=true` permite probar el reintento y `WellnessJourneyDemo__DelaySeconds` define la duración de la simulación de procesamiento.
+En `Development`, activar `WellnessJourneyDemo__Enabled=true` con la misma base PostgreSQL desechable para Auth y API. El procesador usa el fixture bilingüe `paid-wellness-demo-v1` para los objetivos `bajar`, `masa` y `def`. `WellnessJourneyDemo__FailureOnFirstAttempt=true` permite probar el reintento y `WellnessJourneyDemo__DelaySeconds` define la duración de la simulación de procesamiento.
 
 - `POST /api/v1/wellness/journey/submissions` recibe `{submissionId, draft}`. Confirma las dos aceptaciones vigentes de la activación, valida la compuerta del formulario y guarda un trabajo por pago. Reenviar el mismo contenido recupera la generación original. Un cambio de respuestas devuelve `409 submission_conflict`.
 - `GET /api/v1/wellness/journey/latest` recupera el envío y los estados desde otra pestaña o tras una recarga. `GET /api/v1/wellness/journey/generation/{generationId}` consulta el mismo recurso dentro del perfil y pago autorizados.
 - `POST /api/v1/wellness/journey/generation/{generationId}/retry` usa `expectedAttempts` para reclamar un intento fallido una sola vez. Conserva el envío y sus respuestas.
 
 La tabla `app.wellness_journey_generations` mantiene las respuestas, el estado y ambos planes junto con la bandeja. El índice único por pago deduplica el alta. El índice parcial por fecha e identificador ordena los trabajos reclamables. El worker usa leases recuperables y condiciona cada publicación a su intento y lease vigentes. Cuando el fixture termina, ejercicio, nutrición y bandeja se publican juntos.
+
+Las respuestas se guardan juntas al confirmar el último paso, no al avanzar entre pantallas. `draft_json` conserva el nombre ingresado para el cuestionario, el objetivo, las medidas, actividad y ritmo, preferencias, respuestas PAR-Q y NQS, confirmaciones y el aviso de bienestar aceptado. El correo no es una respuesta del cuestionario. El envío se vincula al perfil y pago mediante la sesión autenticada. El nombre y la hora de aceptación del cliente no cambian la identidad de un reintento.
 
 ## Envío y autorización
 
