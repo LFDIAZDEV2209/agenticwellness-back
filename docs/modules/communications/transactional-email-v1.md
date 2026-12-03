@@ -80,6 +80,34 @@ Fuera de Development, configurar SMTP y montar la misma ruta absoluta
 persistir entre despliegues y quedar protegido en reposo. Verificar el acceso
 por HTTPS a la página y a las dos rutas de Auth antes de activar el flujo.
 
+### Corte del acceso por identificación (AWA-110)
+
+`Auth__LegacyPatientIdentityEnabled` conserva su valor por defecto `true`
+durante la transición. Antes de ponerlo en `false` en el entorno que atiende
+a la app, verifica lo siguiente en ese mismo entorno:
+
+- La página HTTPS recibe el enlace emitido por Auth. Una réplica genera el
+  enlace y otra lo canjea. Un segundo canje falla y la sesión anterior no
+  puede renovarse. El usuario vuelve a entrar por correo con el mismo perfil.
+- Una activación nueva y una de correo existente conservan un solo usuario.
+  El enlace abre la app instalada, puede canjearse y lleva desde la asociación
+  de cuenta y los consentimientos hasta el cuestionario. Verifica que las
+  cuentas heredadas afectadas tienen correo recuperable, con la reconciliación
+  de AWA-115 antes de retirar la ruta alternativa.
+- El cliente de vinculación de WhatsApp deja de usar `id-lookup`, `send-otp`
+  y `verify-otp`, o ya no está habilitado en ese entorno. Verifica también que
+  la eliminación de cuenta desde la web se completa sin consultar el documento
+  ni enviar OTP por esas rutas. Las versiones de la app que dependan de estos
+  pasos deben quedar fuera de uso.
+
+En `false`, Auth deja de publicar `id-lookup`, `send-otp`, `verify-otp`,
+`recovery-code`, `recover-password` y `set-first-password` y rechaza el login
+por documento en la ruta compartida. El login por correo, ERP, la activación
+pagada y el OTP independiente para eliminar una cuenta quedan intactos.
+Auth rechaza una configuración de corte si la recuperación por enlace no está
+habilitada. Para volver atrás, restaura el flag a `true` y reinicia Auth en
+todas las réplicas. No reviertas la unicidad de correo ni recrees perfiles.
+
 ## Bienvenida de membresía simulada
 
 La prueba de KAN-116, KAN-58 y KAN-86 usa el checkout de demostración
