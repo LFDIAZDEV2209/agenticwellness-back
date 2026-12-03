@@ -428,6 +428,12 @@ namespace CoppAddresd.Auth.Migrations
                     b.Property<Guid>("PaymentId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("ActivationCodeExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("ActivationCodeHash")
+                        .HasColumnType("bytea");
+
                     b.Property<int>("AmountCents")
                         .HasColumnType("integer");
 
@@ -808,7 +814,7 @@ namespace CoppAddresd.Auth.Migrations
 
                     b.ToTable("PrivacyRequests", "auth", t =>
                         {
-                            t.HasCheckConstraint("ck_privacy_request_kind_format", "(\"Kind\" = 'export' AND \"Format\" IS NOT NULL AND \"Format\" IN ('json', 'csv'))\n    OR (\"Kind\" = 'deletion' AND \"Format\" IS NULL)");
+                            t.HasCheckConstraint("ck_privacy_request_kind_format", "(\"Kind\" = 'export' AND \"Format\" IS NOT NULL AND \"Format\" IN ('json', 'csv'))\r\n    OR (\"Kind\" = 'deletion' AND \"Format\" IS NULL)");
                         });
                 });
 
@@ -1085,7 +1091,7 @@ namespace CoppAddresd.Auth.Migrations
 
                     b.ToTable("WelcomeEmailDeliveries", "auth", t =>
                         {
-                            t.HasCheckConstraint("ck_welcome_delivery_subject", "(\"UserId\" IS NOT NULL AND \"PatientId\" IS NULL)\n    OR (\"UserId\" IS NULL AND \"PatientId\" IS NOT NULL AND \"InvitationId\" IS NULL)");
+                            t.HasCheckConstraint("ck_welcome_delivery_subject", "(\"UserId\" IS NOT NULL AND \"PatientId\" IS NULL)\r\n    OR (\"UserId\" IS NULL AND \"PatientId\" IS NOT NULL AND \"InvitationId\" IS NULL)");
                         });
                 });
 
