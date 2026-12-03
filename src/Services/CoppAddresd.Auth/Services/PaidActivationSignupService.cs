@@ -42,6 +42,10 @@ public sealed partial class PaidActivationSignupService(
         if (activation is null || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow)
             || !settings.AllowsRecipient(activation.Email) || !proof.Matches(activation))
             return null;
+        if (proof.VerifyEmailFor is { } owner)
+            return forApp && !proof.FromCheckout && activation.RedeemedAt is not null && activation.LinkedUserId == owner
+                && await PaidActivationService.CanPrepareLinkedEmailAsync(db, users, activation, owner, ct)
+                ? new(activation.PaymentId, "sign_in_required", activation.Email) : null;
         if (!forApp && activation.RedeemedAt is null)
             return new(activation.PaymentId, "welcome", activation.Email);
         if (activation.RedeemedAt is not null)
@@ -86,6 +90,9 @@ public sealed partial class PaidActivationSignupService(
         PaidSetupProof? proof, PaidSignupDetails request, string? ip, string userAgent,
         bool forApp, bool deferConsent, CancellationToken ct, ManualProof? manual = null)
     {
+        if (proof?.VerifyEmailFor is not null)
+            return new(null, "invalid_activation_link");
+
         var firstName = request.FirstName.Trim();
         var lastName = request.LastName.Trim();
         var emergencyName = request.EmergencyName.Trim();
@@ -116,6 +123,8 @@ public sealed partial class PaidActivationSignupService(
         }
         else
         {
+            if (forApp && proof?.OwnsCompletedCheckout(activation) == true)
+                return new(Linked(activation));
             if (!unredeemedAppLink && proof?.OwnsRedeemedSession(activation) != true)
                 return new(null, "invalid_activation_link");
             if (activation.LinkedUserId is not null)
@@ -198,6 +207,15 @@ public sealed partial class PaidActivationSignupService(
         activation.LinkedUserId = user.Id;
         activation.ActivationCodeHash = null;
         activation.ActivationCodeExpiresAt = null;
+        if (!user.EmailConfirmed)
+        {
+            // La prueba de compra no demuestra acceso al buzón. Se emite un
+            // correo nuevo después del alta sin reabrir el vínculo del pago.
+            activation.LastEmailRequestedAt = now;
+            activation.NextEmailAttemptAt = now;
+            activation.EmailRevision++;
+            activation.EmailAttempts = 0;
+        }
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new(Linked(activation));

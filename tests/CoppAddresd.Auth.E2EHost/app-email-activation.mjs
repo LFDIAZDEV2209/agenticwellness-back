@@ -15,9 +15,12 @@ const missingEmail = `qa-app-no-payment-${randomUUID()}@example.test`;
 const existingEmail = process.env.COP_CHECKOUT_QA_EXISTING ?? "admin@example.test";
 assert.match(existingEmail, /@example\.test$/);
 
-async function post(route, data) {
+async function post(route, data, accessToken) {
   const response = await fetch(auth + prefix + route, {
-    method: "POST", headers: { "Content-Type": "application/json", Origin: web },
+    method: "POST", headers: {
+      "Content-Type": "application/json", Origin: web,
+      ...(accessToken ? { Authorization: "Bearer " + accessToken } : {}),
+    },
     body: JSON.stringify(data), signal: AbortSignal.timeout(10000),
   });
   const body = await response.json().catch(() => null);
@@ -80,6 +83,7 @@ const login = await fetch(auth + "/api/auth/login", {
   signal: AbortSignal.timeout(10000),
 });
 assert.equal(login.status, 200);
+const { accessToken: manualAccessToken } = await login.json();
 
 const handoffEmail = `qa-app-activation-${randomUUID()}@example.test`;
 const handoffPaymentId = randomUUID();
@@ -102,3 +106,51 @@ assert.deepEqual(await checkActivation(handoffEmail), {
   status: 409, body: { code: "activation_already_registered" },
 });
 console.log("PASS: paid checkout, manual code and native handoff signup, eligibility, bad code, no reuse, and patient login.");
+
+if (process.env.COP_CHECKOUT_QA_MAILPIT) {
+  const mailbox = loopback("COP_CHECKOUT_QA_MAILPIT");
+  const otherLogin = await fetch(auth + "/api/auth/login", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: handoffEmail, password: details.password, application: "app" }),
+    signal: AbortSignal.timeout(10000),
+  });
+  assert.equal(otherLogin.status, 200);
+  const { accessToken: nativeAccessToken } = await otherLogin.json();
+  await confirmMailedLink(paidEmail, checkoutBody.paymentId, handoff.hash, manualAccessToken, nativeAccessToken);
+  await confirmMailedLink(handoffEmail, handoffPaymentId, new URL(handoffReceipt.body.activationUrl).hash,
+    nativeAccessToken, manualAccessToken);
+  console.log("PASS: actual SMTP mailbox verification for both checkout paths, wrong session and replay rejected.");
+
+  async function confirmMailedLink(email, paymentId, checkoutHash, mine, other) {
+    const staleCheckout = await post("/app/prepare-account", {
+      paymentId, token: new URLSearchParams(checkoutHash.slice(1)).get("token"),
+    });
+    assert.equal(staleCheckout.status, 400);
+    const checked = new Set();
+    const deadline = Date.now() + 18000;
+    while (Date.now() < deadline) {
+      const messages = await (await fetch(mailbox + "/api/v1/messages", { signal: AbortSignal.timeout(5000) })).json();
+      for (const message of messages.messages ?? []) {
+        if (checked.has(message.ID) || !message.To?.some(r => r.Address === email)) continue;
+        checked.add(message.ID);
+        const item = await (await fetch(mailbox + "/api/v1/message/" + encodeURIComponent(message.ID),
+          { signal: AbortSignal.timeout(5000) })).json();
+        const link = item.Text?.split(/\s+/).find(word => word.startsWith(web + "/activar-membresia#"));
+        if (!link) continue;
+        const fragment = new URLSearchParams(new URL(link).hash.slice(1));
+        if (fragment.get("paymentId") !== paymentId) continue;
+        const prepare = await post("/app/prepare-account", { paymentId, token: fragment.get("token") });
+        if (prepare.status === 400) continue; // Mailpit also can hold the previous revision.
+        assert.equal(prepare.status, 200);
+        assert.equal(prepare.body.status, "sign_in_required");
+        const input = { setupTicket: prepare.body.setupTicket };
+        assert.equal((await post("/app/redeem", input, other)).status, 400);
+        assert.deepEqual(await post("/app/redeem", input, mine), { status: 200, body: { status: "linked" } });
+        assert.equal((await post("/app/redeem", input, mine)).status, 400);
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 400));
+    }
+    assert.fail("A current verification email was not available in the local capture inbox.");
+  }
+}

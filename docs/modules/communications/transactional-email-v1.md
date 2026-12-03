@@ -97,9 +97,11 @@ a la app, verifica lo siguiente en ese mismo entorno:
   alternativa.
 - Verifica la recuperación desde cada variante de alta. El código de compra
   o un enlace emitido en el checkout no confirma que la persona controle ese
-  buzón. Esas cuentas quedan con `EmailConfirmed=false` y el restablecimiento
-  no les envía correo. El alta con un enlace recibido por correo sí puede
-  confirmar la dirección. Acordar el paso de verificación para las otras
+  buzón. Esas cuentas empiezan con `EmailConfirmed=false` y el
+  restablecimiento no les envía correo. Después de crear la cuenta, Auth
+  vuelve a encolar el enlace de bienvenida por SMTP. Al abrir ese enlace y
+  continuar con la cuenta vinculada, la app confirma el correo sin repetir
+  el alta. Comprueba envío, canje de un solo uso y recuperación para ambas
   variantes antes de anunciar el corte.
 - El cliente de vinculación de WhatsApp deja de usar `id-lookup`, `send-otp`
   y `verify-otp`, o ya no está habilitado en ese entorno. Verifica también que

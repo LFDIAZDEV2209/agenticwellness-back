@@ -157,12 +157,38 @@ por correo. La referencia de soporte por sí sola no sirve como comprobante.
 El código prueba la compra, no el acceso a la bandeja de correo. El flujo
 anterior del enlace de bienvenida sigue disponible para compras sin código.
 
+### Confirmación del buzón después del alta (AWA-110)
+
+El alta con código o enlace del comprobante deja el correo sin confirmar.
+La transacción de alta conserva el vínculo y encola otra revisión del
+correo de bienvenida. Al abrir el enlace recibido en ese buzón, la app
+reutiliza `prepare-account` y su flujo de inicio de sesión existente. El
+ticket resultante solo puede canjearse en `/app/redeem` por la misma cuenta
+vinculada con sesión de app vigente. No se vuelve a crear la cuenta, el
+perfil ni el vínculo. Los enlaces ya consumidos o de una revisión pasada
+no se aceptan, y el código o enlace del checkout nunca sustituyen al correo.
+
+Un operador autorizado de ERP puede usar
+`POST /api/auth/erp/subscriptions/{paymentId}/resend-email` para enviar una
+revisión nueva a la dirección original si sigue siendo el correo no confirmado
+de la cuenta vinculada y activa. No se cambia el destinatario ni se reabre
+el canje del pago. El reenvío público no habilita esta operación para cuentas
+vinculadas. El restablecimiento de contraseña requiere el correo confirmado.
+
 ## Verificación y pendientes de lanzamiento
 
 Para preparar Staging y el enlace móvil, consulta [la configuración del
 correo de membresía](../communications/transactional-email-v1.md#bienvenida-de-membresía-simulada).
 La [prueba Playwright de Auth](../../../tests/CoppAddresd.Auth.E2EHost/paid-welcome.mjs)
 verifica el checkout, la entrega SMTP y el contrato del alta nativa.
+La prueba PostgreSQL `PaidLinkedEmailVerificationTests` comprueba ambas variantes
+de alta, separación de comprobantes, vigencia de la sesión, canje concurrente,
+reenvío de ERP y recuperación condicionada a la confirmación.
+Para verificar la entrega real en Mailpit, ejecutar
+`tests/CoppAddresd.Auth.E2EHost/app-email-activation.mjs` con
+`COP_CHECKOUT_QA_AUTH`, `COP_CHECKOUT_QA_ORIGIN` y `COP_CHECKOUT_QA_MAILPIT`
+apuntando a servicios de prueba en loopback. La prueba no usa destinatarios
+reales ni abre el dominio del enlace.
 
 El repositorio web también contiene pruebas Playwright de checkout.
 `e2e/paid-membership-lifecycle.mjs` verifica ciclo, recarga, replay, conflicto,

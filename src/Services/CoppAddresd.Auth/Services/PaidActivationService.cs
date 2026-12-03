@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -169,14 +170,23 @@ public sealed record PaidCheckoutState(string Status, Guid? PendingPaymentId = n
 public sealed record PaidManualActivation(string Status, Guid? PaymentId = null, bool CodeAvailable = false);
 
 public sealed record PaidSetupProof(Guid PaymentId, Guid SessionId, int Revision, DateTimeOffset ExpiresAt,
-    bool FromCheckout = false)
+    bool FromCheckout = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? VerifyEmailFor = null)
 {
     public bool Matches(PaidActivation activation) =>
         activation.PaymentId == PaymentId && activation.EmailRevision == Revision
         && ExpiresAt > DateTimeOffset.UtcNow;
 
     public bool OwnsRedeemedSession(PaidActivation activation) =>
-        Matches(activation) && activation.SetupSessionId == SessionId
+        VerifyEmailFor is null && Matches(activation) && activation.SetupSessionId == SessionId
+        && activation.SetupSessionExpiresAt > DateTime.UtcNow;
+
+    // Solo reintenta una lectura de un alta ya vinculada. El correo de
+    // confirmación rota la revisión, pero conserva la sesión de alta.
+    internal bool OwnsCompletedCheckout(PaidActivation activation) =>
+        VerifyEmailFor is null && FromCheckout && activation.PaymentId == PaymentId
+        && activation.LinkedUserId is not null && activation.RedeemedAt is not null
+        && activation.SetupSessionId == SessionId && ExpiresAt > DateTimeOffset.UtcNow
         && activation.SetupSessionExpiresAt > DateTime.UtcNow;
 }
 
@@ -211,6 +221,8 @@ public sealed class PaidActivationService(
     PaidActivationLinks links,
     PaidActivationDemoSettings settings)
 {
+    private const string EmailVerificationProvider = "PaidActivationEmailVerification";
+
     public async Task<PaidActivationReceipt?> ConfirmPublicAsync(
         Guid paymentId, string email, string? memberName, string plan, string language, Guid checkoutKey,
         bool requireUnusedEmail, CancellationToken ct)
@@ -359,10 +371,22 @@ public sealed class PaidActivationService(
         var activation = await db.PaidActivations.AsNoTracking()
             .SingleOrDefaultAsync(row => row.PaymentId == paymentId, ct);
         if (activation is null || !PaidMembershipDemoService.IsActive(activation, now.UtcDateTime)
-            || !settings.AllowsRecipient(activation.Email) || activation.RedeemedAt is not null)
+            || !settings.AllowsRecipient(activation.Email))
             return null;
 
         var emailLinkExpiresAt = links.ValidUntil(activation, token);
+        if (activation.RedeemedAt is not null)
+        {
+            if (!inheritLinkExpiration || emailLinkExpiresAt is not { } mailExpiresAt
+                || activation.LinkedUserId is not { } linkedUserId
+                || !await CanPrepareLinkedEmailAsync(db, users, activation, linkedUserId, ct))
+                return null;
+
+            return new(paymentId, Guid.NewGuid(), activation.EmailRevision,
+                mailExpiresAt < now.AddMinutes(30) ? mailExpiresAt : now.AddMinutes(30),
+                VerifyEmailFor: linkedUserId);
+        }
+
         var fromCheckout = emailLinkExpiresAt is null;
         var validUntil = emailLinkExpiresAt ?? (inheritLinkExpiration
             ? links.CheckoutHandoffValidUntil(activation, token) : null);
@@ -391,7 +415,8 @@ public sealed class PaidActivationService(
         await QueueResendAsync(paymentId, requireIdle: false, ct);
     }
 
-    public async Task<PaidWelcomeResendOutcome> ResendFromErpAsync(Guid paymentId, CancellationToken ct)
+    public async Task<PaidWelcomeResendOutcome> ResendFromErpAsync(
+        Guid paymentId, CancellationToken ct, bool allowLinkedVerification = false)
     {
         if (settings.WebOrigin is null)
             return PaidWelcomeResendOutcome.EmailUnavailable;
@@ -406,9 +431,42 @@ public sealed class PaidActivationService(
         if (!settings.AllowsRecipient(email))
             return PaidWelcomeResendOutcome.NotEligible;
 
-        return await QueueResendAsync(paymentId, requireIdle: true, ct) == 1
-            ? PaidWelcomeResendOutcome.Queued
-            : PaidWelcomeResendOutcome.NotEligible;
+        if (await QueueResendAsync(paymentId, requireIdle: true, ct) == 1)
+            return PaidWelcomeResendOutcome.Queued;
+        return allowLinkedVerification && await QueueLinkedVerificationAsync(paymentId, email, ct) == 1
+            ? PaidWelcomeResendOutcome.Queued : PaidWelcomeResendOutcome.NotEligible;
+    }
+
+    private async Task<int> QueueLinkedVerificationAsync(Guid paymentId, string email, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var eligibleSince = now.AddSeconds(-5);
+        var normalizedEmail = users.NormalizeEmail(email);
+        var account = await db.PaidActivations.AsNoTracking()
+            .Where(a => a.PaymentId == paymentId && a.LinkedUser != null)
+            .Select(a => new { a.LinkedUserId, a.LinkedUser!.Email })
+            .SingleOrDefaultAsync(ct);
+        if (account?.Email is null || users.NormalizeEmail(account.Email) != normalizedEmail)
+            return 0;
+
+        // A diferencia del reenvío de alta, no reabre ni toca el canje previo.
+        return await db.PaidActivations
+            .Where(a => a.PaymentId == paymentId && a.Email == email && a.LinkedUserId == account.LinkedUserId
+                && a.RedeemedAt != null && a.MembershipPaid && a.MembershipState == "active"
+                && (a.MembershipExpiresAt ?? a.ConfirmedAt.AddMonths(a.Plan == "annual" ? 12 : 1)) > now
+                && a.NextEmailAttemptAt == null && (a.EmailLeaseUntil == null || a.EmailLeaseUntil <= now)
+                && a.LastEmailRequestedAt <= eligibleSince
+                && a.LinkedUser != null && a.LinkedUser.IsActive && !a.LinkedUser.EmailConfirmed
+                && a.LinkedUser.DeletionRequestedAt == null && a.LinkedUser.PurgedAt == null
+                && a.LinkedUser.NormalizedEmail == normalizedEmail && a.LinkedUser.Email == account.Email
+                && a.LinkedUser.UserApplications.Any(g => g.Application.Code == ApplicationCodes.App
+                    && g.Application.IsActive && !g.IsSuspended))
+            .ExecuteUpdateAsync(edit => edit
+                .SetProperty(a => a.LastEmailRequestedAt, now)
+                .SetProperty(a => a.NextEmailAttemptAt, now)
+                .SetProperty(a => a.EmailLeaseUntil, (DateTime?)null)
+                .SetProperty(a => a.EmailRevision, a => a.EmailRevision + 1)
+                .SetProperty(a => a.EmailAttempts, 0), ct);
     }
 
     private Task<int> QueueResendAsync(Guid paymentId, bool requireIdle, CancellationToken ct)
@@ -461,6 +519,14 @@ public sealed class PaidActivationService(
         if (activation is null || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow)
             || !settings.AllowsRecipient(activation.Email))
             return new(PaidActivationState.Invalid);
+        if (proof?.VerifyEmailFor is { } emailOwner)
+        {
+            if (!existingAccountOnly
+                || !await ConfirmLinkedEmailAsync(activation, proof, emailOwner, principal, ct))
+                return new(PaidActivationState.Invalid);
+            await transaction.CommitAsync(ct);
+            return new(PaidActivationState.Linked);
+        }
         var ownsSession = proof?.OwnsRedeemedSession(activation) == true;
         if (!existingAccountOnly && ownsSession && activation.LinkedUserId is not null)
             return new(PaidActivationState.Linked);
@@ -521,4 +587,78 @@ public sealed class PaidActivationService(
         await transaction.CommitAsync(ct);
         return new(account is null ? PaidActivationState.SetupRequired : PaidActivationState.Linked);
     }
+
+    internal static async Task<bool> CanPrepareLinkedEmailAsync(
+        AuthDbContext db, UserManager<ApplicationUser> users, PaidActivation activation, Guid userId, CancellationToken ct)
+    {
+        var normalizedEmail = users.NormalizeEmail(activation.Email);
+        if (string.IsNullOrWhiteSpace(normalizedEmail))
+            return false;
+        var account = await db.Users.AsNoTracking()
+            .Where(u => u.Id == userId && u.IsActive && !u.EmailConfirmed
+                && u.DeletionRequestedAt == null && u.PurgedAt == null && u.NormalizedEmail == normalizedEmail)
+            .Select(u => u.Email).SingleOrDefaultAsync(ct);
+        var name = EmailVerificationName(activation);
+        var revision = EmailVerificationRevision(activation);
+        return account is not null && users.NormalizeEmail(account) == normalizedEmail
+            && !await db.UserTokens.AnyAsync(t => t.UserId == userId && t.LoginProvider == EmailVerificationProvider
+                && t.Name == name && t.Value == revision, ct);
+    }
+
+    private async Task<bool> ConfirmLinkedEmailAsync(
+        PaidActivation activation, PaidSetupProof proof, Guid owner, ClaimsPrincipal principal, CancellationToken ct)
+    {
+        if (proof.FromCheckout || !proof.Matches(activation) || activation.LinkedUserId != owner
+            || activation.RedeemedAt is null || principal.Identity?.IsAuthenticated != true
+            || !principal.HasClaim("aud", ApplicationCodes.App)
+            || !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor != owner
+            || !long.TryParse(principal.FindFirstValue("application_session_version"), CultureInfo.InvariantCulture,
+                out var sessionVersion))
+            return false;
+
+        // Primero se bloquea el pago, luego la identidad y el acceso. El
+        // correo, el sello y la versión de sesión no pueden cambiar al guardar.
+        var account = await db.Users.FromSqlInterpolated(
+                $"""SELECT * FROM auth."Users" WHERE "Id" = {owner} FOR UPDATE""")
+            .SingleOrDefaultAsync(ct);
+        var normalizedEmail = users.NormalizeEmail(activation.Email);
+        if (account is null || string.IsNullOrWhiteSpace(normalizedEmail) || !account.IsActive || account.EmailConfirmed
+            || account.DeletionRequestedAt is not null || account.PurgedAt is not null
+            || account.NormalizedEmail != normalizedEmail || users.NormalizeEmail(account.Email) != normalizedEmail
+            || string.IsNullOrEmpty(account.SecurityStamp)
+            || account.SecurityStamp != principal.FindFirstValue("security_stamp"))
+            return false;
+
+        var activeGrant = await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS "Value"
+            FROM auth."UserApplications" AS g JOIN auth."Applications" AS a ON a."Id" = g."ApplicationId"
+            WHERE g."UserId" = {owner} AND a."Code" = {ApplicationCodes.App} AND a."IsActive"
+                AND NOT g."IsSuspended" AND g."SessionVersion" = {sessionVersion}
+            FOR SHARE OF g, a
+            """).ToListAsync(ct);
+        if (activeGrant.Count != 1 || await patientAccess.IsBlockedAsync(owner, ct))
+            return false;
+
+        var name = EmailVerificationName(activation);
+        var revision = EmailVerificationRevision(activation);
+        var receipt = await db.UserTokens.FindAsync([owner, EmailVerificationProvider, name], ct);
+        if (receipt?.Value == revision || !proof.Matches(activation)
+            || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow))
+            return false;
+        if (receipt is null)
+            db.UserTokens.Add(new() { UserId = owner, LoginProvider = EmailVerificationProvider, Name = name, Value = revision });
+        else
+            receipt.Value = revision;
+
+        // Consume esta revisión aun si más tarde cambia y vuelve el correo.
+        // El alcance y la sesión ya emitida se conservan: no se vuelve a vincular.
+        account.EmailConfirmed = true;
+        account.ConcurrencyStamp = Guid.NewGuid().ToString();
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    private static string EmailVerificationName(PaidActivation activation) => activation.PaymentId.ToString("N");
+    private static string EmailVerificationRevision(PaidActivation activation) =>
+        activation.EmailRevision.ToString(CultureInfo.InvariantCulture);
 }
