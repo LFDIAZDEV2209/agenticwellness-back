@@ -90,7 +90,10 @@ var wellnessJourneyDemo = WellnessJourneyDemoOptions.From(builder.Configuration,
 builder.Services.AddSingleton(wellnessJourneyDemo);
 builder.Services.AddScoped<WellnessJourneyStore>();
 if (wellnessJourneyDemo.Enabled && !args.Contains("--migrate"))
+{
+    builder.Services.AddScoped<WellnessJourneyMotorActivation>();
     builder.Services.AddHostedService<WellnessJourneyDemoWorker>();
+}
 builder.Services.AddWhatsApp(builder.Configuration, migrationsOnly: args.Contains("--migrate"));
 
 // Las tres consultas EF se registran SIEMPRE: los handlers MediatR que las

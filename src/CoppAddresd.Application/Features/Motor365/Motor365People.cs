@@ -72,16 +72,33 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
     private const int EnergyCalculationRevision = 2;
     private const int NutritionCalculationRevision = 2;
 
-    public async Task<MotorPersonWrite> WriteAsync(WriteMotorPerson request, CancellationToken ct)
+    public Task<MotorPersonWrite> WriteAsync(WriteMotorPerson request, CancellationToken ct) =>
+        WriteAsync(request, null, ct);
+
+    // Entrada interna del worker: el dueño se obtiene del recorrido guardado,
+    // no de un ID que haya enviado la app ni de un contexto HTTP del worker.
+    public Task<MotorPersonWrite> ProvisionFromJourneyAsync(Guid patientId, Guid userId, MotorPersonInput input,
+        CancellationToken ct) =>
+        WriteAsync(new(null, input), (patientId, userId), ct);
+
+    private async Task<MotorPersonWrite> WriteAsync(WriteMotorPerson request, (Guid Patient, Guid Owner)? journey,
+        CancellationToken ct)
     {
         int? adjustments = null;
         var result = await store.InTransactionAsync<MotorPersonWrite>(true, async token =>
         {
             var input = request.Input;
-            var subject = await SubjectAsync(request.Id ?? input.Id, write: true, token);
+            var subject = journey is { } enrollment
+                ? await store.FindSubjectAsync(enrollment.Patient, token)
+                : await SubjectAsync(request.Id ?? input.Id, write: true, token);
+            if (subject is null || (journey.HasValue && subject.UserId != journey.Value.Owner))
+                throw new MotorException("person_not_found");
             var data = (await store.LoadAsync(subject.Id, tracked: true, token)) with { BirthDate = subject.BirthDate };
             var now = clock.GetUtcNow();
             var local = LocalDate(subject, now);
+            if (journey.HasValue && data.Person is { } existing)
+                return new(new(subject.Id, Status(existing, data, Day(existing, local)),
+                    data.Screening?.SubmissionId, existing.PlanVersion), false);
             var created = data.Person is null;
             if (created && request.Id.HasValue) throw new MotorException("person_not_found");
             var person = data.Person ?? new Motor365Person { PatientId = subject.Id, StartDate = local };
@@ -143,8 +160,10 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             data = new(person, screening, approved, receipt, logbook.Values.ToArray(), data.BirthDate);
             var status = Status(person, data, day);
             if (status.Ok)
-                adjustments = await PublishRevisionAsync(person, data, day, firstChangedDay ?? day, now, token);
-            Audit(subject.Id, created ? "person.create" : request.Id.HasValue ? "person.update" : "person.upsert", now);
+                adjustments = await PublishRevisionAsync(person, data, day, firstChangedDay ?? day, now,
+                    journey?.Owner ?? actor.UserId, token);
+            Audit(subject.Id, created ? "person.create" : request.Id.HasValue ? "person.update" : "person.upsert",
+                now, journey?.Owner);
             return new(new(subject.Id, status, screening?.SubmissionId, person.PlanVersion), created);
         }, ct);
         EnqueueAfterWrite(result.Result.Id, adjustments);
@@ -439,7 +458,7 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
                 person.PlanVersion++;
                 var revision = data with { Logs = logs.Values.ToArray() };
                 if (Status(person, revision, day).Ok)
-                    adjustments = await PublishRevisionAsync(person, revision, day, request.Day, now, token);
+                    adjustments = await PublishRevisionAsync(person, revision, day, request.Day, now, actor.UserId, token);
                 Audit(person.PatientId, "log.put", now);
             }
             if (protocolRewards is not null && actor.IsApp)
@@ -488,12 +507,13 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
     }
 
     private async Task<int> PublishRevisionAsync(
-        Motor365Person person, MotorData data, int day, int firstObservedDay, DateTimeOffset now, CancellationToken ct)
+        Motor365Person person, MotorData data, int day, int firstObservedDay, DateTimeOffset now, Guid? actorUserId,
+        CancellationToken ct)
     {
         var parameters = await ServingParamsAsync(person.Goal, now, ct);
         if (parameters is null)
         {
-            parameters = MotorParameterVersions.Initial(now, actor.UserId!.Value);
+            parameters = MotorParameterVersions.Initial(now, actorUserId!.Value);
             store.AddParams(parameters);
         }
         var calculation = Calculate(person, data, day, parameters, ct, includeProjections: false);
@@ -698,6 +718,6 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
     private static short?[]? ReadParq(Motor365Screening? s) => s is null ? null : [s.ParQ1, s.ParQ2, s.ParQ3, s.ParQ4, s.ParQ5, s.ParQ6, s.ParQ7];
     private static short?[]? ReadNqs(Motor365Screening? s) => s is null ? null : [s.Nqs1, s.Nqs2, s.Nqs3, s.Nqs4, s.Nqs5, s.Nqs6];
 
-    private void Audit(Guid id, string action, DateTimeOffset now) =>
-        store.AddAudit(new() { PersonId = id, Action = action, OccurredAt = now, ActorUserId = actor.UserId });
+    private void Audit(Guid id, string action, DateTimeOffset now, Guid? userId = null) =>
+        store.AddAudit(new() { PersonId = id, Action = action, OccurredAt = now, ActorUserId = userId ?? actor.UserId });
 }

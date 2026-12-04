@@ -14,6 +14,14 @@ La tabla `app.wellness_journey_generations` mantiene las respuestas, el estado y
 
 Las respuestas se guardan juntas al confirmar el último paso, no al avanzar entre pantallas. `draft_json` conserva el nombre ingresado para el cuestionario, el objetivo, las medidas, actividad y ritmo, preferencias, respuestas PAR-Q y NQS, confirmaciones y el aviso de bienestar aceptado. El correo no es una respuesta del cuestionario. El envío se vincula al perfil y pago mediante la sesión autenticada. El nombre y la hora de aceptación del cliente no cambian la identidad de un reintento.
 
+### Paso del demo a Motor 365
+
+Con `WellnessJourneyDemo__Enabled=true`, el worker usa el mismo cuestionario guardado para dar de alta a la persona en Motor 365 antes de publicar el resultado demo. El checkout simulado basta. No se crea ningún cobro ni se altera el estado del recibo de activación. El worker verifica que el perfil, el recibo del checkout y los consentimientos vigentes sigan correspondiendo a la misma cuenta. Los recibos legales se enlazan desde el servidor y no se sustituyen por el aviso del cuestionario.
+
+Un demo anterior que ya se mostró listo pero no tiene registro de Motor 365 vuelve a la cola cuando su titular vuelve a abrir el recorrido con acceso vigente. Conserva las respuestas y el mismo identificador de generación. Repetir la operación no reinicia el día ni reemplaza un plan que ya exista. Las alertas de seguridad conservan el bloqueo de revisión profesional de Motor 365.
+
+Para verificarlo, abrir Inicio con el mismo usuario demo, esperar a que finalice el trabajo y abrir su plan. Para una cuenta elegible nueva, `GET /api/v1/people/me/plan?includeMenu=true` debe devolver `200` con `today: 1`, ejercicio y menú. Una cuenta demo anterior debe salir del estado sin plan con el mismo envío, sin volver a llenar el cuestionario. Un perfil con revisión pendiente continúa con `409`.
+
 ## Envío y autorización
 
 1. KAN-116 conserva la confirmación del pago y vincula la activación al `userId` autenticado. Resolver el paciente a partir de `ICurrentContext.UserId` y el vínculo único `app.patient_profiles.user_id`, siguiendo el perfil propio. El backend busca la membresía y el pago por ese vínculo. El cuerpo de la solicitud solo necesita identificar el envío guardado. Para la entrada de pago, la elegibilidad inicial requiere activación completada y los recibos vigentes de ambos documentos. La política de acceso tras renovación, cancelación o vencimiento pertenece a KAN-116. [Perfil propio](../../src/CoppAddresd.Api/Controllers/MyPatientProfileController.cs) · [Consentimientos](../../src/CoppAddresd.Api/Controllers/LegalConsentsController.cs) · [KAN-116](https://diomedescerda.atlassian.net/browse/KAN-116) · [KAN-119](https://diomedescerda.atlassian.net/browse/KAN-119?focusedCommentId=10102)

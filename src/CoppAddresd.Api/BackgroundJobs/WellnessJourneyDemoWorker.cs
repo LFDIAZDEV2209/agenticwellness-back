@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CoppAddresd.Api.Configuration;
+using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Infrastructure.Services;
 
 namespace CoppAddresd.Api.BackgroundJobs;
@@ -56,8 +57,19 @@ internal sealed class WellnessJourneyDemoWorker(
                         continue;
                     }
 
-                    var output = WellnessJourneyDemoFixture.Produce(work.GenerationId, clock.GetUtcNow());
-                    await store.FinishAsync(work, JsonSerializer.Serialize(output, JsonSerializerOptions.Web), null, stoppingToken);
+                    try
+                    {
+                        var activation = scope.ServiceProvider.GetRequiredService<WellnessJourneyMotorActivation>();
+                        if (!await activation.ProvisionAsync(work, stoppingToken)) continue;
+
+                        var output = WellnessJourneyDemoFixture.Produce(work.GenerationId, clock.GetUtcNow());
+                        await store.FinishAsync(work, JsonSerializer.Serialize(output, JsonSerializerOptions.Web), null, stoppingToken);
+                    }
+                    catch (MotorException error) when (error.Code != "version_conflict")
+                    {
+                        // El cliente puede reintentar el mismo envío tras resolver el bloqueo.
+                        await store.FinishAsync(work, null, error.Code, stoppingToken);
+                    }
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {

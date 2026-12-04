@@ -42,7 +42,7 @@ public sealed class WellnessJourneyDemoController(
         if (job is null)
             return Conflict(new { code = "submission_conflict" });
 
-        return JobResponse(job);
+        return JobResponse(await store.RecoverMissingMotorAsync(access!, job, ct));
     }
 
     [HttpGet("latest")]
@@ -73,7 +73,8 @@ public sealed class WellnessJourneyDemoController(
         if (error is not null)
             return error;
         var job = await store.GetAsync(access!, generationId, ct);
-        return job is null ? NotFound(new { code = "no_generation" }) : Ok(ToResult(job));
+        return job is null ? NotFound(new { code = "no_generation" })
+            : Ok(ToResult(await store.RecoverMissingMotorAsync(access!, job, ct)));
     }
 
     private async Task<(WellnessJourneyAccess?, IActionResult?)> GetAccessAsync(CancellationToken ct)
