@@ -60,6 +60,8 @@ public class OtpService : IOtpService
     private readonly ILogger<OtpService> _logger;
     private readonly IOptions<AuthSettings> _authSettings;
 
+    private const string LegacyIdentityDisabledMessage = "El acceso por número de identificación no está disponible";
+
     public OtpService(
         IPatientLookupService patientLookup,
         UserManager<ApplicationUser> userManager,
@@ -96,6 +98,9 @@ public class OtpService : IOtpService
         CancellationToken ct = default
     )
     {
+        if (!_authSettings.Value.LegacyPatientIdentityEnabled)
+            return null;
+
         var patient = await _patientLookup.FindByDocumentNumberAsync(request.DocumentNumber, ct);
         if (patient is null)
         {
@@ -117,6 +122,9 @@ public class OtpService : IOtpService
         CancellationToken ct = default
     )
     {
+        if (!_authSettings.Value.LegacyPatientIdentityEnabled)
+            return (false, LegacyIdentityDisabledMessage, null);
+
         var patient = await _patientLookup.FindByDocumentNumberAsync(request.DocumentNumber, ct);
         if (patient is null)
         {
@@ -261,6 +269,11 @@ public class OtpService : IOtpService
         CancellationToken ct = default
     )
     {
+        // Con el acceso por identificación retirado, ningún llamador interno (p. ej. la
+        // eliminación de cuenta) puede resolver al paciente por documento.
+        if (!_authSettings.Value.LegacyPatientIdentityEnabled)
+            return null;
+
         // Un OTP de paciente prueba identidad para la app, nunca autoriza
         // aprovisionamiento ERP aunque el cliente altere Application.
         if (request.Application != CoppAddresd.Auth.Constants.ApplicationCodes.App

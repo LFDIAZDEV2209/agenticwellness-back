@@ -111,7 +111,11 @@ a la app, verifica lo siguiente en ese mismo entorno:
 
 En `false`, Auth deja de publicar `id-lookup`, `send-otp`, `verify-otp`,
 `recovery-code`, `recover-password` y `set-first-password` y rechaza el login
-por documento en la ruta compartida. El login por correo, ERP, la activación
+por documento en la ruta compartida. `OtpService` también deja de resolver
+pacientes por documento (consulta, envío y verificación), de modo que las dos
+alternativas de eliminación de cuenta por documento (contraseña y OTP) quedan
+cerradas por igual. La eliminación desde la app, que parte de la sesión por
+correo, sigue disponible. El login por correo, ERP, la activación
 pagada y el OTP independiente para eliminar una cuenta quedan intactos.
 Auth rechaza una configuración de corte si la recuperación por enlace no está
 habilitada. Para volver atrás, restaura el flag a `true` y reinicia Auth en

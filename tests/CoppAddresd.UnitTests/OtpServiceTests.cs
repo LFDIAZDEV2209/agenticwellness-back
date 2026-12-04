@@ -139,6 +139,31 @@ public sealed class OtpServiceTests
     }
 
     // =====================================================================
+    // ACCESO POR IDENTIFICACIÓN RETIRADO (AWA-110)
+    // =====================================================================
+
+    [Fact]
+    public async Task LegacyIdentityDisabled_NingunPasoPorDocumentoResuelveAlPaciente()
+    {
+        using var harness = new OtpTestHarness(
+            Patient(phoneCountryCode: "1", phoneNumber: "5765550100"),
+            authSettings: new AuthSettings { LegacyPatientIdentityEnabled = false });
+        await harness.SeedApplicationAsync();
+
+        Assert.Null(await harness.Otp.LookupByIdAsync(new IdLookupRequest { DocumentNumber = Document }));
+        var (success, _, sent) = await harness.Otp.SendOtpAsync(new SendOtpRequest { DocumentNumber = Document, ContactId = "phone" });
+        Assert.False(success);
+        Assert.Null(sent);
+        Assert.Null(await harness.Otp.VerifyOtpAsync(new VerifyOtpRequest { DocumentNumber = Document, Otp = "123456", Application = "app" }));
+
+        Assert.Empty(harness.Db.Users);
+        Assert.Empty(harness.Db.UserApplications);
+        Assert.Equal(0, harness.Twilio.SendCount);
+        Assert.Equal(0, harness.Twilio.CheckCount);
+        Assert.Equal(0, harness.Tokens.AccessTokenCalls);
+    }
+
+    // =====================================================================
     // VERIFY PHONE
     // =====================================================================
 
@@ -950,7 +975,8 @@ public sealed class OtpServiceTests
         public OtpTestHarness(
             PatientLookupResult? patient,
             Action<FakeTwilioOtpService>? configureTwilio = null,
-            IOtpProtectionService? protection = null)
+            IOtpProtectionService? protection = null,
+            AuthSettings? authSettings = null)
         {
             _connection = new SqliteConnection("DataSource=:memory:");
             _connection.Open();
@@ -996,7 +1022,7 @@ public sealed class OtpServiceTests
                 RefreshTokenExpirationDays = 7,
             }));
 
-            services.AddSingleton(Options.Create(new AuthSettings()));
+            services.AddSingleton(Options.Create(authSettings ?? new AuthSettings()));
             services.AddScoped<OtpService>();
             services.AddScoped<PasswordRecoveryService>();
 

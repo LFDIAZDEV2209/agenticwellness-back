@@ -213,6 +213,9 @@ public sealed partial class PaidActivationSignupService(
             // correo nuevo después del alta sin reabrir el vínculo del pago.
             activation.LastEmailRequestedAt = now;
             activation.NextEmailAttemptAt = now;
+            // Un envío de bienvenida en curso lleva el enlace de la revisión anterior:
+            // liberar el arrendamiento evita esperar a que venza para el correo nuevo.
+            activation.EmailLeaseUntil = null;
             activation.EmailRevision++;
             activation.EmailAttempts = 0;
         }
