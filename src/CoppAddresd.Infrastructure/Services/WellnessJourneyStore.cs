@@ -17,6 +17,7 @@ public sealed record WellnessJourneySnapshot(
     string? ResultJson);
 
 public sealed record WellnessJourneyClaim(Guid GenerationId, Guid LeaseId, int Attempts);
+public sealed record WellnessJourneyEnrollment(Guid PatientId, Guid? OwnerId, Guid PaymentId, Guid SubmissionId, string DraftJson);
 
 public sealed class WellnessJourneyStore(AppDbContext db, TimeProvider clock, IAccountLegalConsentService accountConsents)
 {
@@ -111,6 +112,36 @@ public sealed class WellnessJourneyStore(AppDbContext db, TimeProvider clock, IA
         return await GetAsync(access, generationId, ct);
     }
 
+    // Recupera un demo anterior al enlace con Motor 365 sin pedir otro pago ni otro formulario.
+    // Solo el acceso autenticado al propio recorrido puede volver a ponerlo en cola.
+    public async Task<WellnessJourneySnapshot> RecoverMissingMotorAsync(
+        WellnessJourneyAccess access, WellnessJourneySnapshot job, CancellationToken ct)
+    {
+        if (job.Status != Ready || !access.MembershipActive || !access.ConsentCurrent)
+            return job;
+
+        var changed = await ForPayment(access).Where(row => row.Id == job.GenerationId && row.Status == Ready
+                && !db.Motor365People.Any(person => person.PatientId == row.PatientId))
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(row => row.Status, Pending)
+                .SetProperty(row => row.Attempts, row => row.Attempts + 1)
+                .SetProperty(row => row.ResultJson, (string?)null)
+                .SetProperty(row => row.ErrorCode, (string?)null), ct);
+
+        return changed > 0
+            ? job with { Status = Pending, Attempts = job.Attempts + 1, ResultJson = null, ErrorCode = null }
+            : await GetAsync(access, job.GenerationId, ct) ?? job;
+    }
+
+    public Task<WellnessJourneyEnrollment?> ReadEnrollmentAsync(WellnessJourneyClaim claim, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        return CurrentClaim(claim, now).Select(row => new WellnessJourneyEnrollment(row.PatientId,
+            db.PatientProfiles.Where(profile => profile.Id == row.PatientId && profile.DeletedAt == null)
+                .Select(profile => profile.UserId).SingleOrDefault(),
+            row.PaymentId, row.SubmissionId, row.DraftJson)).SingleOrDefaultAsync(ct);
+    }
+
     public async Task<WellnessJourneyClaim?> ClaimNextAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
@@ -140,9 +171,7 @@ public sealed class WellnessJourneyStore(AppDbContext db, TimeProvider clock, IA
         var now = clock.GetUtcNow();
         var status = resultJson is null ? Failed : Ready;
         // El lease y la revisión evitan que un worker atrasado publique sobre otro intento.
-        await db.Set<WellnessJourneyGeneration>()
-            .Where(row => row.Id == claim.GenerationId && row.Attempts == claim.Attempts
-                && row.Status == Running && row.LeaseId == claim.LeaseId && row.LeaseUntil > now)
+        await CurrentClaim(claim, now)
             .ExecuteUpdateAsync(update => update
                 .SetProperty(row => row.Status, status)
                 .SetProperty(row => row.ResultJson, resultJson)
@@ -151,6 +180,10 @@ public sealed class WellnessJourneyStore(AppDbContext db, TimeProvider clock, IA
                 .SetProperty(row => row.LeaseUntil, (DateTimeOffset?)null),
                 ct);
     }
+
+    private IQueryable<WellnessJourneyGeneration> CurrentClaim(WellnessJourneyClaim claim, DateTimeOffset now) =>
+        db.Set<WellnessJourneyGeneration>().Where(row => row.Id == claim.GenerationId && row.Attempts == claim.Attempts
+            && row.Status == Running && row.LeaseId == claim.LeaseId && row.LeaseUntil > now);
 
     private IQueryable<WellnessJourneyGeneration> ForPayment(WellnessJourneyAccess access) =>
         db.Set<WellnessJourneyGeneration>().AsNoTracking()
