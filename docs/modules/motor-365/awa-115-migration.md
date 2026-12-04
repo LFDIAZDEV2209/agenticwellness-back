@@ -30,6 +30,14 @@ El primer SQL revisa llaves persistidas y colisiones candidatas de Auth. Ejecuta
 
 Los estados `active_83w_replan_checkpoint` son mutuamente excluyentes y suman las inscripciones activas enlazadas a plantillas con `total_weeks = 83`, aunque la plantilla esté archivada. Cada estado indica el primer control estructural observado. `requires_runtime_validation` no equivale a plan publicable. La API debe comprobar el alcance, el correo y acceso de la cuenta, los códigos legales configurados, la evaluación más reciente, edad e IMC, y la revisión y contenido aplicables. `active_83w_goal_coverage` mide objetivos canónicos existentes, no prueba que sean iguales a los históricos.
 
+## Acceso al piloto sin una compra nueva
+
+Una inscripción activa de 83 semanas puede dar acceso al piloto Motor 365 si el participante fue aprobado individualmente. El piloto está desactivado por defecto. En el entorno del piloto, habilitar `Motor365LegacyPilot:Enabled` y configurar una entrada `Motor365LegacyPilot:Grants:0` con `PatientId`, `UserId`, `EnrollmentId`, `Locale` (`es` o `en`) y `ExpiresAt` en UTC. Guardar las entradas en la configuración protegida del entorno y excluir las identidades del repositorio, Jira y los informes agregados. Deshabilitar el piloto o quitar la entrada revoca el acceso concedido por esa inscripción.
+
+La API valida que la inscripción siga activa y vinculada al mismo perfil y cuenta Auth, que la cuenta tenga correo confirmado y acceso vigente a la app, y que estén aceptados los documentos publicados del idioma aprobado. El perfil Motor 365 debe tener sus recibos vinculados y una evaluación PAR-Q/NQS vigente. Los controles de plan y el acceso a expedientes de otros pacientes siguen aplicándose. Una compra redimida sigue la ruta de membresía existente, incluso si está vencida. El acceso por inscripción no crea pedidos, cobros ni registros de membresía.
+
+Para incorporar a un participante, confirmar el acceso al correo y el objetivo actual, obtener los recibos por el flujo legal de la cuenta y registrar el cuestionario real por la API canónica con el alcance correspondiente. El cuestionario de bienvenida pagada sigue reservado a compras. La app ya puede mostrar un plan Motor 365 provisionado sin pasar por ese cuestionario. En un build que debe mostrar el flujo legal general para el piloto se usa el ajuste existente `VITE_ENFORCE_ACCOUNT_LEGAL_CONSENTS`.
+
 ## Ensayo de corte y reversa pendientes
 
 1. Restaurar y verificar un respaldo de la copia. Registrar versión de esquema, commit, configuración de gates y origen de datos. Correr ambos informes con la misma copia congelada, detenerse ante errores de esquema o RLS y reconciliar duplicados exactos y candidatos con el equipo de identidad. Distinguir cuentas ERP, dependientes, pacientes sin cuenta y cuentas que no se pueden recuperar. Confirmar que las personas migradas mantengan acceso por correo antes de retirar el mecanismo anterior.
