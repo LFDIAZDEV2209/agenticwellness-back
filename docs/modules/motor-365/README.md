@@ -2,6 +2,8 @@
 
 [Pruebas de aceptación del ajuste de plan con IA (KAN-162)](kan162-e2e.md)
 
+[Inventario y reconciliación de identidad y del programa legado (AWA-115)](awa-115-migration.md)
+
 `AppDbContext` y la migración `AddMotor365Persistence` definen el esquema
 `app` para el motor v5.2. [ADR del Motor 365](../../decisions/2026-11-24-motor-365-dotnet.md)
 
