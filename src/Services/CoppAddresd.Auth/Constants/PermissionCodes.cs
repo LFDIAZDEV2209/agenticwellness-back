@@ -202,18 +202,6 @@ public static class PermissionCodes
         yield return AgentsCreate;
         yield return AgentsUpdate;
         yield return AgentsDelete;
-        yield return OrganizationsView;
-        yield return OrganizationsCreate;
-        yield return OrganizationsUpdate;
-        yield return OrganizationsDelete;
-        yield return ClinicsView;
-        yield return ClinicsCreate;
-        yield return ClinicsUpdate;
-        yield return ClinicsDelete;
-        yield return LocationsView;
-        yield return LocationsCreate;
-        yield return LocationsUpdate;
-        yield return LocationsDelete;
         yield return EmployeesView;
         yield return EmployeesCreate;
         yield return EmployeesUpdate;
