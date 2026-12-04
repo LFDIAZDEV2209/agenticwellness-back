@@ -54,10 +54,11 @@ public sealed class PaidSubscriptionTraceController(
     [EnableRateLimiting("auth")]
     public async Task<IActionResult> ResendEmail(Guid paymentId, CancellationToken ct)
     {
-        var outcome = await activations.ResendFromErpAsync(paymentId, ct);
+        var outcome = await activations.ResendFromErpAsync(paymentId, ct, allowLinkedVerification: true);
         if (outcome == PaidWelcomeResendOutcome.Queued)
         {
-            logger.LogInformation("ERP queued membership welcome email for payment {PaymentId} by {ActorId}.",
+            // Puede ser el correo de bienvenida o la confirmación de buzón de una cuenta ya vinculada.
+            logger.LogInformation("ERP queued membership email for payment {PaymentId} by {ActorId}.",
                 paymentId, User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"));
             return Accepted(new { status = "queued" });
         }

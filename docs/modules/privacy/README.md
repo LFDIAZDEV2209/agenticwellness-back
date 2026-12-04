@@ -1,8 +1,8 @@
 # KAN-170 · Datos del servidor
 
-[Ticket y decisión de alcance](https://diomedescerda.atlassian.net/browse/KAN-170) ·
-[Decisión KAN-114](https://diomedescerda.atlassian.net/browse/KAN-114) ·
-[Handoff KAN-157](https://diomedescerda.atlassian.net/browse/KAN-157)
+[Ticket y decisión de alcance](https://fyatech.atlassian.net/browse/AWA-163) ·
+[Decisión AWA-107](https://fyatech.atlassian.net/browse/AWA-107) ·
+[Handoff AWA-150](https://fyatech.atlassian.net/browse/AWA-150)
 
 **El canal recibe solicitudes, entrega copias acotadas de perfil y vitales,
 y entrega la copia integral cuando un operador publica un paquete revisado.**

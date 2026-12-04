@@ -1,6 +1,6 @@
 # KAN-170 · Decisión operativa de retención
 
-**Decisión de producto de Diomedes, 27-11-2026.** [Registro en Jira](https://diomedescerda.atlassian.net/browse/KAN-170?focusedCommentId=10471).
+**Decisión de producto de Diomedes, 27-11-2026.** [Registro en Jira](https://fyatech.atlassian.net/browse/AWA-163).
 Sirve para implementar y verificar. No certifica la aplicabilidad jurídica
 por fuente ni habilita borrado en producción. La política ejecutable en
 `scripts/qa/kan-170/retention-policy.pending.json` no cambia.

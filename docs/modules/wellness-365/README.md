@@ -2,9 +2,9 @@
 
 [Catálogos editables de alimentos y ejercicios](catalogs.md)
 
-[KAN-131](https://diomedescerda.atlassian.net/browse/KAN-131) agrega el
+[AWA-124](https://fyatech.atlassian.net/browse/AWA-124) agrega el
 servicio de aplicación y la persistencia de calendario y cierre. Este tramo
-de [KAN-130](https://diomedescerda.atlassian.net/browse/KAN-130) conecta la
+de [AWA-123](https://fyatech.atlassian.net/browse/AWA-123) conecta la
 lectura autenticada a Inicio de App y a Perfil 360 del ERP. El resumen no
 entrega recomendaciones y el worker de generación no cambia.
 
@@ -81,7 +81,7 @@ canónico valida los recibos vinculados y, para la lectura del plan,
 también las respuestas y la revisión profesional cuando corresponde.
 
 `AddMotor365Calendar` agrega el ancla sobre las tablas de
-[KAN-134](https://diomedescerda.atlassian.net/browse/KAN-134), sin reescribir
+[AWA-127](https://fyatech.atlassian.net/browse/AWA-127), sin reescribir
 filas o modificar la migración aplicada. El rollback conserva los cierres
 y elimina solo el ancla de la que depende el calendario después de un
 cambio de zona.

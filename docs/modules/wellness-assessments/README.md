@@ -2,7 +2,7 @@
 
 La API entrega las siguientes preguntas, el avance de Inicio y los resultados de Perfil desde el mismo catálogo versionado. El módulo es opcional y solo usa la identidad del paciente autenticado. La generación del plan y el acceso al protocolo conservan sus reglas actuales. Cada cliente decide cuándo pedir un lote. El servidor calcula las preguntas pendientes sin invocar un proveedor de IA.
 
-El catálogo v1 contiene siete baterías y 27 preguntas ES/EN. Los textos provisionales se redactaron a partir de los temas del anexo A v5.1. El prototipo `bateria-inicial-copp-adresd.html` sigue pendiente, igual que la validación editorial y clínica de los textos y equivalencias. Los cambios de contenido se publican como una nueva versión. [Contrato y estado del catálogo](https://diomedescerda.atlassian.net/browse/KAN-166?focusedCommentId=10490).
+El catálogo v1 contiene siete baterías y 27 preguntas ES/EN. Los textos provisionales se redactaron a partir de los temas del anexo A v5.1. El prototipo `bateria-inicial-copp-adresd.html` sigue pendiente, igual que la validación editorial y clínica de los textos y equivalencias. Los cambios de contenido se publican como una nueva versión. [Contrato y estado del catálogo](https://fyatech.atlassian.net/browse/AWA-159).
 
 ## API
 

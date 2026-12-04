@@ -47,7 +47,9 @@ builder.Host.UseSerilog(
 
 ValidateConfiguration(builder.Configuration);
 
-builder.Services.AddControllers();
+var legacyPatientIdentityEnabled = builder.Configuration.GetValue(AuthSettings.LegacyPatientIdentityEnabledKey, true);
+builder.Services.AddControllers(options =>
+    options.Conventions.Add(new LegacyPatientIdentityConvention(legacyPatientIdentityEnabled)));
 
 // IP del cliente para el motor de protección OTP (misma fuente que el rate
 // limiter global: HttpContext.Connection.RemoteIpAddress).
@@ -134,6 +136,12 @@ if (!builder.Environment.IsDevelopment()
         || string.IsNullOrWhiteSpace(builder.Configuration["Email:SmtpHost"])))
 {
     passwordResetDestination = null;
+}
+if (!legacyPatientIdentityEnabled && passwordResetDestination is null)
+{
+    throw new InvalidOperationException(
+        "Auth:LegacyPatientIdentityEnabled=false requiere la recuperación por enlace habilitada. "
+        + "Verifica Email:PasswordResetUrl, SMTP y DataProtection:KeyRingPath.");
 }
 if ((passwordResetDestination is not null || paidActivationDemo.WebOrigin is not null && !paidActivationDemo.IsProductionTest)
     && hasPersistentKeyRing)
