@@ -58,9 +58,9 @@ sealed class FixturePlanAuth
             new(ClaimTypes.Role, client switch
             {
                 "erp-admin" => "Admin",
-                "erp-clinical-admin" => "clinical_admin",
+                "erp-clinical-admin" => "Admin",
                 "erp-content-reviewer" or "erp-content-reviewer-ineligible" or "erp-exercise-reviewer" or "erp-legal-reviewer" => "content_reviewer",
-                _ => isApp ? "Patient" : "Professional",
+                _ => isApp ? "Patient" : "coach",
             })];
         return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken("motor365-test",
             isApp ? "app" : "erp", claims, expires: DateTime.UtcNow.AddMinutes(20),

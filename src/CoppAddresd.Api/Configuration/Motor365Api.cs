@@ -31,7 +31,7 @@ public static class Motor365Api
     public const string Audit = "Motor365.Audit";
     public const string AiAdjustmentRate = "motor365-ai-adjustment";
 
-    private static readonly string[] StaffRoles = ["Admin", "Professional", "ClinicalDirector", "CareCoordinator", "Nurse"];
+    private static readonly string[] StaffRoles = ["Admin", "coach", "content_reviewer"];
 
     private const string PublishPermission = "Wellness.Parameters.Publish";
     private const string ApprovePermission = "Wellness.Content.Approve";
@@ -125,13 +125,13 @@ public static class Motor365Api
     {
         services.AddScoped<IAuthorizationHandler, MotorAccessHandler>();
         services.AddAuthorizationBuilder()
-            .AddPolicy(People, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess("Wellness.View", AllowApp: true)))
-            .AddPolicy(ReadParams, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess("Wellness.View")))
+            .AddPolicy(People, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess("Wellness.View", AllowApp: true, Global: true)))
+            .AddPolicy(ReadParams, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess("Wellness.View", Global: true)))
             .AddPolicy(WriteParams, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess(PublishPermission, Global: true)))
             .AddPolicy(ReadParameterHistory, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess(PublishPermission, Global: true)))
             .AddPolicy(ReadContentDrafts, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess(PublishPermission, Global: true, Alternate: ApprovePermission)))
             .AddPolicy(ApproveContentDrafts, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess(ApprovePermission, Global: true)))
-            .AddPolicy(Audit, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess("Audit.View")));
+            .AddPolicy(Audit, p => p.RequireAuthenticatedUser().AddRequirements(new MotorAccess("Audit.View", Global: true)));
     }
 
     private static bool ValidIdentity(ClaimsPrincipal user) => TryUserId(user) is not null;
@@ -175,8 +175,7 @@ public static class Motor365Api
             if (!context.User.HasClaim("aud", "erp")) return;
             var ct = http.HttpContext?.RequestAborted ?? default;
             var allowed = requirement.Global
-                ? (context.User.HasClaim("permission", requirement.Permission)
-                    && (requirement.Permission != PublishPermission || context.User.HasClaim("erp_mfa", "true")))
+                ? context.User.HasClaim("permission", requirement.Permission)
                     || (requirement.Alternate is { } alternate && context.User.HasClaim("permission", alternate))
                 : await current.HasPermissionAsync(requirement.Permission, ct);
             if (allowed) context.Succeed(requirement);

@@ -8,7 +8,7 @@ internal sealed record ErpRoleRestrictions(bool IsAdministrative, bool ReadOnly)
 {
     internal const string MfaClaim = "erp_mfa";
 
-    private static readonly string[] AdminRoles = ["Admin", "clinical_admin", "OrganizationAdmin", "ClinicAdmin"];
+    private static readonly string[] AdminRoles = ["Admin"];
 
     public bool RequiresMfa(AuthSettings settings) =>
         IsAdministrative && settings.Mfa.EnforceAdministrative;

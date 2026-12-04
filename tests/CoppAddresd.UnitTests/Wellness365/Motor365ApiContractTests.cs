@@ -141,7 +141,7 @@ public sealed class Motor365ApiContractTests
     {
         await using var app = await HostAsync(contentUnavailable: true);
         using var client = app.GetTestClient();
-        Authenticate(client, "erp", "clinical_admin");
+        Authenticate(client, "erp", "Admin");
         using var response = await client.PutAsJsonAsync("/v1/engine/params", new { @params = new { } });
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var error = Assert.IsType<MotorApiError>(await response.Content.ReadFromJsonAsync<MotorApiError>());
@@ -155,10 +155,10 @@ public sealed class Motor365ApiContractTests
     [InlineData(null, null, "/v1/catalog/foods", 401)]
     [InlineData("app", null, "/v1/catalog/foods", 200)]
     [InlineData("app", "Admin", "/v1/engine/params", 403)]
-    [InlineData("erp", "Professional", "/v1/engine/params", 200)]
-    [InlineData("erp", "Finance", "/v1/engine/params", 403)]
+    [InlineData("erp", "coach", "/v1/engine/params", 200)]
+    [InlineData("erp", "Auditor", "/v1/engine/params", 403)]
     [InlineData("erp", "Auditor", "/v1/audit", 200)]
-    [InlineData("erp", "Professional", "/v1/audit", 403)]
+    [InlineData("erp", "coach", "/v1/audit", 403)]
     [InlineData(null, null, "/v1/health", 503)]
     public async Task Jwt_por_audiencia_y_rol(string? audience, string? role, string path, int status)
     {
@@ -180,8 +180,7 @@ public sealed class Motor365ApiContractTests
 
     [Theory]
     [InlineData("Admin", 200)]
-    [InlineData("clinical_admin", 200)]
-    [InlineData("Professional", 403)]
+    [InlineData("coach", 403)]
     [InlineData("Auditor", 403)]
     public async Task Solo_roles_autorizados_escriben_parametros(string role, int status)
     {
