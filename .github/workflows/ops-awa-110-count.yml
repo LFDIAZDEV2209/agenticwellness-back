@@ -2,8 +2,7 @@ name: OPS AWA-110 count (temporal)
 
 # Conteo agregado de solo lectura; se elimina tras usarse. No imprime datos personales.
 on:
-  push:
-    branches: [ops/awa-110-email-count]
+  workflow_dispatch:
 
 permissions:
   id-token: write
