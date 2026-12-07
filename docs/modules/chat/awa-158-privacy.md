@@ -7,8 +7,10 @@ un teléfono o una fecha de cita en ese mensaje es contenido para el paciente. W
 chat y usa el número de teléfono para la entrega transaccional a Meta. Los
 IDs del sobre autenticado siguen sirviendo para autorización, continuidad de
 hilo y deduplicación antes de cruzar la frontera al proveedor.
-Las rutas de IA generan una correlación de servidor. Los logs del historial
-y la revocación de voz omiten los IDs de la ruta.
+Las rutas de IA generan una correlación de servidor, incluidas ambas rutas de
+laboratorio y el callback de voz del backend. Los logs del historial y la
+revocación de voz omiten los IDs de la ruta. El archivo de laboratorio registra
+el tipo de fallo sin incluir claves de almacenamiento, IDs ni la excepción original.
 
 | Ruta | Frontera |
 | --- | --- |
@@ -27,7 +29,8 @@ internacional, celulares 3xx, fijos 60x y el formato 3-3-4. Un documento debe
 contener al menos un dígito. Del nombre presentado se toma la primera palabra y
 hasta tres más en mayúscula, para conservar el resto de la frase. Series de
 mediciones, fechas, montos, dosis y nombres de medicamentos llegan intactos al
-modelo. Un nombre suelto sin etiqueta o un número en formato atípico puede pasar;
+modelo. El teléfono no cruza dos espacios de separación y una dirección etiquetada
+no consume la siguiente frase ni columna. Un nombre suelto sin etiqueta o un número en formato atípico puede pasar;
 la segunda barrera es la redacción del AI Service en la frontera del proveedor.
 
 Las pruebas de frontera están en AiPromptPrivacyTests, AiServiceClientTests y

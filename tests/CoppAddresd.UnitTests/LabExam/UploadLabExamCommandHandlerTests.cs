@@ -19,6 +19,17 @@ namespace CoppAddresd.UnitTests.LabExam;
 
 public sealed class UploadLabExamCommandHandlerTests
 {
+    private sealed class RecordingLogger : ILogger<UploadLabExamCommandHandler>
+    {
+        public List<(string Message, Exception? Exception)> Entries { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add((formatter(state, exception), exception));
+    }
+
     private static readonly DateTime PrintedDate = new(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc);
     private readonly IFileCompressionService compression = Substitute.For<IFileCompressionService>();
     private readonly IObjectStorageService storage = Substitute.For<IObjectStorageService>();
@@ -57,7 +68,7 @@ public sealed class UploadLabExamCommandHandlerTests
         SetExtraction(new LabExamAiMetricDto("presión sistólica", 60m, "mmHg", PrintedDate, "60 mmHg", 1));
     }
 
-    private UploadLabExamCommandHandler Handler()
+    private UploadLabExamCommandHandler Handler(ILogger<UploadLabExamCommandHandler>? logger = null)
     {
         // Registra también el módulo de controles habilitado: la extracción pendiente
         // no debe interactuar con él, aunque exista un control abierto.
@@ -66,7 +77,7 @@ public sealed class UploadLabExamCommandHandlerTests
             .AddSingleton(measurements).AddSingleton(patients).AddSingleton(documents)
             .AddSingleton(controls)
             .AddSingleton<IOptions<ProgramControlSettings>>(Options.Create(new ProgramControlSettings { ControlsEnabled = true }))
-            .AddSingleton<ILogger<UploadLabExamCommandHandler>>(NullLogger<UploadLabExamCommandHandler>.Instance)
+            .AddSingleton(logger ?? NullLogger<UploadLabExamCommandHandler>.Instance)
             .BuildServiceProvider();
         return ActivatorUtilities.CreateInstance<UploadLabExamCommandHandler>(services);
     }
@@ -214,14 +225,19 @@ public sealed class UploadLabExamCommandHandlerTests
     [Fact]
     public async Task Handle_HistoriaNoDisponible_NoInventaPrimerRegistro()
     {
+        var logs = new RecordingLogger();
         measurements.GetLastPerMetricAsync(patient.Id, Arg.Any<IEnumerable<string>>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("synthetic fixture"));
 
-        var result = await Handler().Handle(Request(), CancellationToken.None);
+        var result = await Handler(logs).Handle(Request(), CancellationToken.None);
 
         Assert.Equal("pending_review", result.VerificationStatus);
         Assert.Empty(result.Comparisons!);
         Assert.NotNull(savedDocument);
+        var entry = Assert.Single(logs.Entries);
+        Assert.Equal("No se pudo consultar el historial para comparar el examen: InvalidOperationException",
+            entry.Message);
+        Assert.Null(entry.Exception);
     }
 
     [Fact]
@@ -250,6 +266,26 @@ public sealed class UploadLabExamCommandHandlerTests
             await storage.Received(1).DeleteDocumentArchiveObjectAsync(key, CancellationToken.None);
         await measurements.DidNotReceiveWithAnyArgs().AddBatchAsync(default!, default);
         Assert.Empty(controls.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task Handle_FalloDeArchivoYCompensacion_NoExponeClavesNiExcepcionesEnLogs()
+    {
+        var logs = new RecordingLogger();
+        documents.AddAsync(Arg.Any<Document>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("synthetic archive details"));
+        storage.DeleteDocumentArchiveObjectAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new IOException("synthetic storage details"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Handler(logs).Handle(
+            Request(), CancellationToken.None));
+
+        Assert.Equal(3, logs.Entries.Count);
+        Assert.Equal("No se pudo compensar un objeto de examen: IOException", logs.Entries[0].Message);
+        Assert.Equal("No se pudo compensar un objeto de examen: IOException", logs.Entries[1].Message);
+        Assert.Equal("No se pudo archivar la extracción pendiente del examen: InvalidOperationException",
+            logs.Entries[2].Message);
+        Assert.All(logs.Entries, entry => Assert.Null(entry.Exception));
     }
 
     [Fact]

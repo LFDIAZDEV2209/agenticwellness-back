@@ -49,10 +49,33 @@ public sealed class AiPromptPrivacyTests
     [InlineData("documento no. 84123917", "84123917")]
     [InlineData("documento: CC-84123917", "CC-84123917")]
     [InlineData("correo lucia.perez@example.invalid", "lucia.perez@example.invalid")]
+    [InlineData("correo demo＠example．invalid", "demo＠example．invalid")]
     [InlineData("dirección: Calle 72 # 10-15, Bogotá", "Calle 72 # 10-15")]
     public void Redact_QuitaIdentificadores(string text, string identifier)
     {
         Assert.DoesNotContain(identifier, AiPromptPrivacy.Redact(text));
+    }
+
+    [Theory]
+    [InlineData("Teléfono: 2345678  120  110  95 mg/dL", "Teléfono: [TELÉFONO]  120  110  95 mg/dL")]
+    [InlineData("Llama al +57 305 392 4819  120  110 mg/dL", "Llama al [TELÉFONO]  120  110 mg/dL")]
+    [InlineData("Teléfono: (212) 555-0199. HbA1c 6.8%", "Teléfono: [TELÉFONO]. HbA1c 6.8%")]
+    [InlineData("Dirección: Calle 72 # 10-15. Tengo dolor desde ayer.",
+        "[DIRECCIÓN]. Tengo dolor desde ayer.")]
+    [InlineData("Dirección: Cra. 7 No. 45-10 HbA1c: 6.8%", "[DIRECCIÓN] HbA1c: 6.8%")]
+    [InlineData("Dirección: Av. Boyacá 23-45\tTSH 2.15", "[DIRECCIÓN]\tTSH 2.15")]
+    public void Redact_IdentificadorSeguidoDeDatosClinicos_ConservaElSiguienteCampo(
+        string text, string expected)
+    {
+        Assert.Equal(expected, AiPromptPrivacy.Redact(text));
+    }
+
+    [Fact]
+    public void Redact_TextoLargoSinCorreo_ConservaLaEntrada()
+    {
+        var text = new string('a', 200_000);
+
+        Assert.Equal(text, AiPromptPrivacy.Redact(text));
     }
 
     [Fact]

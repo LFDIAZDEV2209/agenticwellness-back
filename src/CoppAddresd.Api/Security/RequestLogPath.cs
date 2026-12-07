@@ -6,8 +6,10 @@ public static class RequestLogPath
     internal static bool IsAiRequest(PathString path) =>
         path.StartsWithSegments("/api/v1/chat")
         || path.StartsWithSegments("/api/v1/threads")
+        || path.StartsWithSegments("/api/v1/lab-exams")
         || path.StartsWithSegments("/api/v1/foodai")
         || path.StartsWithSegments("/api/v1/vita/attachments")
+        || path.StartsWithSegments("/api/v1/internal/vita/voice")
         || path.StartsWithSegments("/internal/voice");
 
     public static string Redact(PathString path)

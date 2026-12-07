@@ -17,8 +17,11 @@ public sealed class AiRequestLoggingTests
 
     [Theory]
     [InlineData("/api/v1/chat")]
+    [InlineData("/api/v1/chat/lab-exam")]
+    [InlineData("/api/v1/lab-exams")]
     [InlineData("/api/v1/threads/thread-fixture-42759/messages")]
     [InlineData("/api/v1/foodai/analyze")]
+    [InlineData("/api/v1/internal/vita/voice/v1/chat/completions")]
     public async Task AiRequest_UsesServerCorrelationInsteadOfClientProvidedIdentity(string path)
     {
         var context = new DefaultHttpContext();

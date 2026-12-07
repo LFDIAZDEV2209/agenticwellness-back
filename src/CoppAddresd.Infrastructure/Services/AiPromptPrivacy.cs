@@ -10,6 +10,9 @@ namespace CoppAddresd.Infrastructure.Services;
 /// </summary>
 internal static partial class AiPromptPrivacy
 {
+    // Dos espacios separan columnas de mediciones y no forman parte de un número.
+    private const string PhoneDigits = @"\d(?:(?!  )[ .()-]{0,2}\d){6,14}";
+
     public static string Redact(string text, params string?[] knownIdentifiers)
     {
         text = RedactKnownIdentifiers(text, knownIdentifiers);
@@ -38,12 +41,15 @@ internal static partial class AiPromptPrivacy
         return text;
     }
 
-    [GeneratedRegex(@"[\w.!#$%&'*+/=?^_{|}~-]+@[\w-]+(?:\.[\w-]+)+", RegexOptions.IgnoreCase)]
+    // No se vuelve a intentar desde cada carácter de una palabra larga sin arroba.
+    [GeneratedRegex(
+        @"(?<![\w.\uFF0E!#$%&'*+/=?^_{|}~-])[\w.\uFF0E!#$%&'*+/=?^_{|}~-]{1,64}[@\uFF20][\w-]{1,63}(?:[.\uFF0E][\w-]{1,63}){1,8}")]
     private static partial Regex Email();
 
     // Número precedido por una etiqueta de teléfono: «celular: 300 123 4567», «tel 6011234567».
     [GeneratedRegex(
-        @"\b((?:tel[eé]fono|tel|celular|cel|m[oó]vil|whats ?app|phone|mobile|cell)\.?\s*(?:[:=#]|es|is)?\s*)\+?\d(?:[ .()-]{0,2}\d){6,14}(?!\d)",
+        @"\b((?:tel[eé]fono|tel|celular|cel|m[oó]vil|whats ?app|phone|mobile|cell)\.?[ \t]{0,3}(?:[:=#]|es|is)?[ \t]{0,3})(?:\+[ ]{0,2})?\(?"
+        + PhoneDigits + @"(?![\w/-]|[.,]\d)",
         RegexOptions.IgnoreCase)]
     private static partial Regex LabeledPhone();
 
@@ -51,11 +57,16 @@ internal static partial class AiPromptPrivacy
     // colombiano (3xx), fijo colombiano (60x) o el formato 3-3-4 con guiones o puntos.
     // Series como «70.5 71.2 70.8», «98 105 110 120», fechas y montos no coinciden.
     [GeneratedRegex(
-        @"(?<![\w+.,/-])(?:\+\s*\d(?:[ .()-]{0,2}\d){6,14}|\(?60\d\)?[ .-]?\d{3}[ .-]?\d{4}|3\d{2}[ .-]?\d{3}[ .-]?\d{4}|\(\d{3}\)\s*\d{3}[ .-]?\d{4}|\d{3}[.-]\d{3}[.-]\d{4})(?![\w/-]|[.,]\d)")]
+        @"(?<![\w+.,/-])(?:\+[ ]{0,2}" + PhoneDigits
+        + @"|\(?60\d\)?[ .-]?\d{3}[ .-]?\d{4}|3\d{2}[ .-]?\d{3}[ .-]?\d{4}|\(\d{3}\)[ ]{0,2}\d{3}[ .-]?\d{4}|\d{3}[.-]\d{3}[.-]\d{4})(?![\w/-]|[.,]\d)")]
     private static partial Regex Phone();
 
+    // Una dirección etiquetada termina en otra etiqueta, una columna o una frase.
+    // Las abreviaturas de dirección no se interpretan como fin de oración.
     [GeneratedRegex(
-        @"\b(direcci[oó]n|domicilio|(?:home |mailing )?address)\s*[:=]\s*[^,;\r\n]+|\b(?:calle|carrera|avenida|diagonal|transversal)\s+[\w -]{1,40}?\s*#\s*\w+(?:\s*-\s*\w+)?",
+        @"\b(?:direcci[oó]n|domicilio|(?:home |mailing )?address)[ \t]{0,8}[:=][ \t]{0,8}"
+        + @"(?:(?>\b(?:av|cra|kra|cl|cll|dg|tv|no)\.|(?!(?:[ ]{2}|\t|\.(?:[ \t\r\n]|$)|[ \t]\p{L}[\p{L}\d]{0,29}[ \t]{0,3}[:=]))[^,;\r\n])){1,120}"
+        + @"|\b(?:calle|carrera|avenida|diagonal|transversal)\s+[\w -]{1,40}?\s*#\s*\w+(?:\s*-\s*\w+)?",
         RegexOptions.IgnoreCase)]
     private static partial Regex Address();
 
