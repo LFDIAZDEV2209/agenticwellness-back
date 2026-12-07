@@ -106,10 +106,15 @@ builder.Services.Configure<EmailSettings>(
     builder.Configuration.GetSection(EmailSettings.SectionName)
 );
 var emailProvider = builder.Configuration["Email:Provider"] ?? "Log";
+var keyRingStore = builder.Configuration["DataProtection:Store"];
+var useDatabaseKeyRing = string.Equals(keyRingStore, "Database", StringComparison.OrdinalIgnoreCase);
+if (!useDatabaseKeyRing && !string.IsNullOrWhiteSpace(keyRingStore))
+    throw new InvalidOperationException("DataProtection:Store solo admite Database o un valor vacío.");
 var keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
-var hasPersistentKeyRing = !string.IsNullOrWhiteSpace(keyRingPath)
+var hasFileKeyRing = !string.IsNullOrWhiteSpace(keyRingPath)
     && Path.IsPathFullyQualified(keyRingPath)
     && Directory.Exists(keyRingPath);
+var hasPersistentKeyRing = useDatabaseKeyRing || hasFileKeyRing;
 var productionPaidProtection = builder.Environment.IsProduction()
     && builder.Configuration.GetValue<bool>("PaidActivationDemo:ProductionTestEnabled")
     ? PaidActivationProductionKeyRing.TryOpen(builder.Configuration["PaidActivationDemo:ProductionKeyXml"])
@@ -141,10 +146,16 @@ if (!legacyPatientIdentityEnabled && passwordResetDestination is null)
 {
     throw new InvalidOperationException(
         "Auth:LegacyPatientIdentityEnabled=false requiere la recuperación por enlace habilitada. "
-        + "Verifica Email:PasswordResetUrl, SMTP y DataProtection:KeyRingPath.");
+        + "Verifica Email:PasswordResetUrl, SMTP y DataProtection:Store=Database o DataProtection:KeyRingPath.");
 }
-if ((passwordResetDestination is not null || paidActivationDemo.WebOrigin is not null && !paidActivationDemo.IsProductionTest)
-    && hasPersistentKeyRing)
+if (useDatabaseKeyRing)
+{
+    builder.Services.AddDataProtection()
+        .SetApplicationName("CoppAddresd.Auth")
+        .PersistKeysToDbContext<AuthDbContext>();
+}
+else if ((passwordResetDestination is not null || paidActivationDemo.WebOrigin is not null && !paidActivationDemo.IsProductionTest)
+    && hasFileKeyRing)
 {
     builder.Services.AddDataProtection()
         .SetApplicationName("CoppAddresd.Auth")
@@ -334,8 +345,19 @@ if (args.Contains("--enroll-erp-mfa"))
 }
 
 
-// Actualización de binarios sobre una BD ya preparada, sin migraciones ni seeders.
-if (!builder.Configuration.GetValue<bool>("SkipDatabaseInitialization"))
+if (useDatabaseKeyRing)
+    await AuthDatabaseKeyRing.InitializeAsync(
+        builder.Configuration.GetConnectionString("DefaultConnection")!,
+        app.Services, InitializeDatabaseAsync, app.Lifetime.ApplicationStopping);
+else
+    await InitializeDatabaseAsync();
+
+async Task InitializeDatabaseAsync()
+{
+    // Actualización de binarios sobre una BD ya preparada, sin migraciones ni seeders.
+    if (builder.Configuration.GetValue<bool>("SkipDatabaseInitialization"))
+        return;
+
     using (var scope = app.Services.CreateScope())
     {
         var services = scope.ServiceProvider;
@@ -397,6 +419,7 @@ if (!builder.Configuration.GetValue<bool>("SkipDatabaseInitialization"))
         );
         await RoleSeeder.SeedAsync(dbContext, logger);
     }
+}
 
 if (app.Environment.IsDevelopment())
 {

@@ -135,7 +135,7 @@ jobs:
         run: |
           dotnet test ${{ matrix.project }} -c Release --nologo
 
-      - name: Validar analítica piloto con PostgreSQL (sin RDS)
+      - name: Validar analítica piloto y anillo de claves de Auth con PostgreSQL (sin RDS)
         if: matrix.project == 'tests/CoppAddresd.UnitTests'
         env:
           COP_TEST_DB_CONNECTION: Host=127.0.0.1;Port=5432;Username=postgres;Database=postgres
@@ -144,7 +144,7 @@ jobs:
           docker exec "$POSTGRES_CONTAINER_ID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c 'CREATE ROLE app_user NOLOGIN'
           dotnet test tests/CoppAddresd.IntegrationTests -c Release --nologo \
-            --filter 'FullyQualifiedName~PilotAnalyticsPostgresTests'
+            --filter 'FullyQualifiedName~PilotAnalyticsPostgresTests|FullyQualifiedName~AuthDatabaseKeyRingPostgresTests'
 
       - name: Validar scripts WhatsApp sin red
         if: matrix.project == 'tests/CoppAddresd.WhatsApp.Tests'
@@ -202,7 +202,7 @@ jobs:
               echo "ecr=cooppadresd-auth" >> "$GITHUB_OUTPUT"
               # Email transaccional (invitaciones): SMTP M365. La contraseña vive
               # en el secret cooppadresd/smtp-password (Email__SmtpPassword).
-              echo "extra_env=[{\"name\":\"Jwt__Issuer\",\"value\":\"CoppAddresd.Auth\"},{\"name\":\"Email__Provider\",\"value\":\"Smtp\"},{\"name\":\"Email__SmtpHost\",\"value\":\"smtp.office365.com\"},{\"name\":\"Email__SmtpPort\",\"value\":\"587\"},{\"name\":\"Email__SmtpUsername\",\"value\":\"info@coppadresd.com\"},{\"name\":\"Email__From\",\"value\":\"info@coppadresd.com\"},{\"name\":\"Email__FromName\",\"value\":\"CoppAddresd\"},{\"name\":\"Email__SmtpUseSsl\",\"value\":\"true\"},{\"name\":\"Email__FrontendUrl\",\"value\":\"https://erp.agenticwellness.ai\"},{\"name\":\"AccountDeletion__AllowedOrigins__0\",\"value\":\"https://www.agenticwellness.ai\"},{\"name\":\"AccountDeletion__AllowedOrigins__1\",\"value\":\"https://agenticwellness.ai\"},{\"name\":\"AccountDeletion__AllowedOrigins__2\",\"value\":\"https://www.coppadresd.com\"},{\"name\":\"AccountDeletion__AllowedOrigins__3\",\"value\":\"https://coppadresd.com\"},{\"name\":\"AccountDeletion__HandoffSeconds\",\"value\":\"600\"},{\"name\":\"AccountDeletion__SessionMinutes\",\"value\":\"10\"}]" >> "$GITHUB_OUTPUT"
+              echo "extra_env=[{\"name\":\"Jwt__Issuer\",\"value\":\"CoppAddresd.Auth\"},{\"name\":\"Email__Provider\",\"value\":\"Smtp\"},{\"name\":\"Email__SmtpHost\",\"value\":\"smtp.office365.com\"},{\"name\":\"Email__SmtpPort\",\"value\":\"587\"},{\"name\":\"Email__SmtpUsername\",\"value\":\"info@coppadresd.com\"},{\"name\":\"Email__From\",\"value\":\"info@coppadresd.com\"},{\"name\":\"Email__FromName\",\"value\":\"CoppAddresd\"},{\"name\":\"Email__SmtpUseSsl\",\"value\":\"true\"},{\"name\":\"Email__FrontendUrl\",\"value\":\"https://erp.agenticwellness.ai\"},{\"name\":\"DataProtection__Store\",\"value\":\"Database\"},{\"name\":\"Email__PasswordResetUrl\",\"value\":\"https://www.agenticwellness.ai/recuperar-cuenta\"},{\"name\":\"AccountDeletion__AllowedOrigins__0\",\"value\":\"https://www.agenticwellness.ai\"},{\"name\":\"AccountDeletion__AllowedOrigins__1\",\"value\":\"https://agenticwellness.ai\"},{\"name\":\"AccountDeletion__AllowedOrigins__2\",\"value\":\"https://www.coppadresd.com\"},{\"name\":\"AccountDeletion__AllowedOrigins__3\",\"value\":\"https://coppadresd.com\"},{\"name\":\"AccountDeletion__HandoffSeconds\",\"value\":\"600\"},{\"name\":\"AccountDeletion__SessionMinutes\",\"value\":\"10\"}]" >> "$GITHUB_OUTPUT"
               echo "extra_secrets=[{\"name\":\"Email__SmtpPassword\",\"valueFrom\":\"arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/smtp-password-XjggyI\"}]" >> "$GITHUB_OUTPUT"
               # Sin AWS SDK en el contenedor: el jq preserva el taskRoleArn de la task def previa.
               echo "task_role=" >> "$GITHUB_OUTPUT"

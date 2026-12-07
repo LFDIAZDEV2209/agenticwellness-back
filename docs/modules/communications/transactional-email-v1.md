@@ -75,10 +75,29 @@ la renovación de las sesiones existentes en la misma transacción. Los
 tokens de acceso ya emitidos conservan su vencimiento. El enlace vence en
 60 minutos.
 
-Fuera de Development, configurar SMTP y montar la misma ruta absoluta
-`DataProtection:KeyRingPath` en todas las réplicas de Auth. El anillo debe
-persistir entre despliegues y quedar protegido en reposo. Verificar el acceso
-por HTTPS a la página y a las dos rutas de Auth antes de activar el flujo.
+Fuera de Development, Auth requiere SMTP y un anillo de claves persistente.
+En ECS Fargate, `deploy-backend.yml` configura `DataProtection__Store=Database`
+y `Email__PasswordResetUrl=https://www.agenticwellness.ai/recuperar-cuenta`.
+Todas las réplicas usan `ConnectionStrings__DefaultConnection` y comparten
+`auth."DataProtectionKeys"` con el nombre de aplicación `CoppAddresd.Auth`.
+No necesitan volumen. Sin `DataProtection__Store`, se conserva la opción
+`DataProtection__KeyRingPath` con un directorio absoluto existente y compartido.
+
+Al desplegar en `dev`, la tarea de Auth aplica `AddDataProtectionKeys` al
+arrancar, usando `auth.__ef_migrations_history`. Luego carga el anillo y
+crea la primera clave si falta, antes de aceptar tráfico. PostgreSQL serializa
+esa inicialización entre réplicas. El paso ECS `--migrate` de la API no
+interviene y el despliegue normal no requiere una migración manual. No usar
+`SkipDatabaseInitialization=true` en el primer despliegue salvo que ya se
+haya aplicado la migración de Auth.
+
+Verificar que la web HTTPS, las dos rutas de Auth y la entrega SMTP funcionan
+antes del corte. El transporte de Auth usa `Email__SmtpUsername`,
+`Email__SmtpPassword` y `Email__From`. Restringir el acceso a la tabla y a
+los respaldos de PostgreSQL, con cifrado de infraestructura en reposo.
+El almacén EF no cifra por sí mismo el XML de las claves. Conservar el anillo
+al volver a desplegar o restaurar la base. Cambiar de almacén sin trasladar
+las claves invalida los tokens todavía vigentes del almacén anterior.
 
 ### Corte del acceso por identificación (AWA-110)
 
