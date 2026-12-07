@@ -62,7 +62,7 @@ internal static partial class AiPromptPrivacy
     // El valor debe contener al menos un dígito: «documento: CC-84123917» se redacta,
     // «documento: examen de sangre» no.
     [GeneratedRegex(
-        @"\b((?:(?:account|person|patient|user|thread|conversation)[ _-]*(?:id|number)|(?:id|n[uú]mero) de (?:cuenta|persona|paciente|usuario|hilo|conversaci[oó]n)|documento|identificaci[oó]n|c[eé]dula|dni|pasaporte|passport))(?:\s*[:=#]\s*(?=[\w./-]*\d)|\s+(?=\d))[\w-]+(?:[./][\w-]+)*",
+        @"\b((?:(?:account|person|patient|user|thread|conversation)[ _-]*(?:id|number)|(?:id|n[uú]mero) de (?:cuenta|persona|paciente|usuario|hilo|conversaci[oó]n)|documento|identificaci[oó]n|c[eé]dula|dni|pasaporte|passport))(?:\s*[:=#]\s*(?=[\w./-]*\d)|\s+(?:(?:es|is|no\.?)\s+)?(?=[A-Za-z]{0,3}\d))[\w-]+(?:[./][\w-]+)*",
         RegexOptions.IgnoreCase)]
     private static partial Regex Identifier();
 
