@@ -1,11 +1,12 @@
 using CoppAddresd.Auth.Entities;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoppAddresd.Auth.Data;
 
-public class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>
+public class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>, IDataProtectionKeyContext
 {
     public AuthDbContext(DbContextOptions<AuthDbContext> options)
         : base(options) { }
@@ -36,10 +37,13 @@ public class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole,
     public DbSet<PrivacyDispositionEvidence> PrivacyDispositionEvidence => Set<PrivacyDispositionEvidence>();
     public DbSet<PrivacyDeletionCase> PrivacyDeletionCases => Set<PrivacyDeletionCase>();
     public DbSet<PrivacyRequest> PrivacyRequests => Set<PrivacyRequest>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<DataProtectionKey>().ToTable("DataProtectionKeys", "auth");
 
         var isPostgres = Database.IsNpgsql();
         if (isPostgres)
