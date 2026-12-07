@@ -149,21 +149,21 @@
   "PWD-01": {
     "link": "enlace_restablecer",
     "es": {
-      "subject": "Restablece tu contraseña de {{marca}}",
+      "subject": "Crea una contraseña para tu cuenta de {{marca}}",
       "preheader": "Recibimos tu solicitud. El enlace vence pronto.",
-      "title": "Restablece tu contraseña",
+      "title": "Crea una contraseña para tu cuenta",
       "button": "Crear nueva contraseña",
-      "intro": "Recibimos una solicitud para cambiar la contraseña de la cuenta asociada a {{correo_pago}}. Usa el botón para crear una nueva.",
-      "callout": "El enlace vence en {{vigencia_enlace}} y solo puede usarse una vez. Si no solicitaste este cambio, ignora este correo. Tu contraseña actual seguirá vigente.",
+      "intro": "Recibimos una solicitud para crear una contraseña para la cuenta asociada a {{correo_pago}}. Usa el botón para continuar.",
+      "callout": "El enlace vence en {{vigencia_enlace}} y solo puede usarse una vez. Si no hiciste esta solicitud, ignora este correo. Tu cuenta no cambiará.",
       "closing": "Por tu seguridad, {{marca}} nunca te pedirá tu contraseña por ningún medio."
     },
     "en": {
-      "subject": "Reset your {{marca}} password",
+      "subject": "Create a password for your {{marca}} account",
       "preheader": "We received your request. The link expires soon.",
-      "title": "Reset your password",
+      "title": "Create a password for your account",
       "button": "Create a new password",
-      "intro": "We received a password reset request for the account associated with {{correo_pago}}. Use the button to create a new password.",
-      "callout": "The link expires in {{vigencia_enlace}} and can be used once. If you didn’t request this change, ignore this email. Your current password will remain valid.",
+      "intro": "We received a request to create a password for the account associated with {{correo_pago}}. Use the button to continue.",
+      "callout": "The link expires in {{vigencia_enlace}} and can be used once. If you didn’t make this request, ignore this email. Your account won’t change.",
       "closing": "For your security, {{marca}} will never ask for your password."
     }
   },

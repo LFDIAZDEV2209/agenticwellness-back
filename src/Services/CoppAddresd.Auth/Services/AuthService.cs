@@ -1,6 +1,7 @@
 using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Data;
 using CoppAddresd.Auth.Entities;
+using CoppAddresd.Auth.Exceptions;
 using CoppAddresd.Auth.Interfaces;
 using CoppAddresd.Auth.Models;
 using CoppAddresd.Auth.Security;
@@ -137,7 +138,7 @@ public class AuthService : IAuthService
                     ? Math.Max(1, (int)Math.Ceiling((end - DateTimeOffset.UtcNow).TotalMinutes))
                     : 15;
                 _logger.LogWarning("Login failed: user {UserId} is locked out", user.Id);
-                throw new InvalidOperationException(
+                throw new AccountLockedException(
                     $"Tu cuenta está bloqueada temporalmente por intentos fallidos. Podrás entrar en {minutes} minuto{(minutes == 1 ? "" : "s")} o restablece tu contraseña."
                 );
             }

@@ -61,19 +61,27 @@ Ejemplo con valores ficticios para previsualizar el contrato:
 ## Enlaces de restablecimiento
 
 La app solicita el enlace en `POST /api/auth/account/password-reset/request`.
-Auth responde con el mismo 202 para correos válidos y encola la consulta.
-Solo envía `PWD-01` si el correo de Auth está confirmado y la cuenta tiene
-acceso activo a la app. La cola en memoria aplica un minuto entre envíos por
-correo y réplica.
+Cuando acepta la solicitud en la cola, Auth responde con el mismo `202` sin
+cuerpo para todo correo válido, exista o no la cuenta. La consulta de la
+cuenta, la decisión de envío y el envío quedan en el trabajador en segundo
+plano. Solo envía `PWD-01` si el correo identifica una sola cuenta activa
+con acceso vigente a la app, sin suspensión ni perfil de paciente inactivo,
+y el correo está confirmado **o** la cuenta no tiene contraseña (`PasswordHash`
+es `null`). Una cuenta con contraseña y correo sin confirmar no recibe enlace.
+La cola en memoria mantiene un minuto entre solicitudes procesadas por correo
+y réplica. La plantilla usa un texto común en español e inglés que sirve
+para crear la primera contraseña o reemplazar la existente.
 
 Configurar `Email:PasswordResetUrl` con la URL HTTPS pública y la ruta
 `/recuperar-cuenta`. El identificador, token y lenguaje viajan en el fragmento
 de URL, que la página borra al abrirse. La página entrega el token a
 `POST /api/auth/account/password-reset/confirm` dentro del cuerpo de la
-solicitud. Tras un único uso válido, Auth actualiza la contraseña e invalida
-la renovación de las sesiones existentes en la misma transacción. Los
-tokens de acceso ya emitidos conservan su vencimiento. El enlace vence en
-60 minutos.
+solicitud. En la misma transacción, Auth guarda la contraseña, confirma el
+correo si aún no estaba confirmado e invalida la renovación de las sesiones
+existentes. Los tokens de acceso ya emitidos conservan su vencimiento. El
+enlace vence en 60 minutos y está ligado al sello de seguridad de Identity.
+Configurar o cambiar la contraseña mediante Identity rota ese sello e invalida
+los enlaces anteriores, incluso los que todavía no se habían usado.
 
 Fuera de Development, Auth requiere SMTP y un anillo de claves persistente.
 En ECS Fargate, `deploy-backend.yml` configura `DataProtection__Store=Database`
@@ -105,6 +113,11 @@ las claves invalida los tokens todavía vigentes del almacén anterior.
 durante la transición. Antes de ponerlo en `false` en el entorno que atiende
 a la app, verifica lo siguiente en ese mismo entorno:
 
+- Un paciente heredado del flujo de cédula y SMS, sin contraseña y con el
+  correo sin confirmar, pide el enlace, crea su primera contraseña y vuelve
+  a entrar por correo en la misma cuenta. El canje confirma el buzón, no la
+  identidad del paciente. Producto aceptó el riesgo residual de que alguien
+  distinto pueda controlar el correo registrado y tomar acceso a esa cuenta.
 - La página HTTPS recibe el enlace emitido por Auth. Una réplica genera el
   enlace y otra lo canjea. Un segundo canje falla y la sesión anterior no
   puede renovarse. El usuario vuelve a entrar por correo con el mismo perfil.
@@ -116,7 +129,7 @@ a la app, verifica lo siguiente en ese mismo entorno:
   alternativa.
 - Verifica la recuperación desde cada variante de alta. El código de compra
   o un enlace emitido en el checkout no confirma que la persona controle ese
-  buzón. Esas cuentas empiezan con `EmailConfirmed=false` y el
+  buzón. Esas cuentas ya tienen contraseña y empiezan con `EmailConfirmed=false`. El
   restablecimiento no les envía correo. Después de crear la cuenta, Auth
   vuelve a encolar el enlace de bienvenida por SMTP. Al abrir ese enlace y
   continuar con la cuenta vinculada, la app confirma el correo sin repetir
@@ -139,6 +152,10 @@ pagada y el OTP independiente para eliminar una cuenta quedan intactos.
 Auth rechaza una configuración de corte si la recuperación por enlace no está
 habilitada. Para volver atrás, restaura el flag a `true` y reinicia Auth en
 todas las réplicas. No reviertas la unicidad de correo ni recrees perfiles.
+
+En `POST /api/auth/login`, el bloqueo por intentos fallidos mantiene `401`
+y el campo `message`, y añade `code: "account_locked"`. Una contraseña
+incorrecta sin bloqueo o una cuenta inexistente no devuelven ese código.
 
 ## Bienvenida de membresía simulada
 
