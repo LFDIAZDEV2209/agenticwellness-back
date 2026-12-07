@@ -227,6 +227,56 @@ vista con la tabla anterior, incluidas las fechas y tomas vacías, y repitió
 La migración se verifica con el filtro `FullyQualifiedName~VitaFinal_` de
 `CoppAddresd.IntegrationTests` y `COP_TEST_DB_CONNECTION` aislada.
 
+#### AWA-152 · Conciliación del histórico
+
+El [reporte SQL](../../../scripts/qa/awa-152-vitals-reconciliation.sql) emite
+un solo JSON con conteos globales y por métrica. No devuelve identificadores,
+valores clínicos ni fechas. Comprueba los siete campos físicos de la tabla
+anterior. El IMC no es un campo migrado. No usa la vista de compatibilidad como
+fuente independiente porque la vista se calcula desde las mismas mediciones
+canónicas.
+
+Desde la raíz del repositorio, en una copia autorizada posterior a la migración:
+
+```sh
+psql -X -qAt -d "service=vitals_audit" -f scripts/qa/awa-152-vitals-reconciliation.sql
+```
+
+`vitals_audit` es un ejemplo de servicio de conexión de `psql`. Usar un rol de
+auditoría autorizado para leer el inventario completo y sin permisos de
+escritura. El script falla si falta la migración, el esquema no coincide o el
+rol está sujeto a políticas RLS en las tablas del inventario. No cambia las
+políticas ni los permisos. Las lecturas usan un solo snapshot
+(`REPEATABLE READ READ ONLY`), con límite de 60 s por sentencia y 3 s de espera
+por bloqueo. El reporte recorre todo el
+histórico, así que se recomienda una copia o réplica autorizada.
+
+| Resultado | Interpretación |
+| --- | --- |
+| `retained_values_match` | Todos los valores aún retenidos en el respaldo tienen su equivalente canónico y no se detectaron anomalías del puente. |
+| `retained_discrepancies` | Hay valores respaldados sin clave canónica o con otro valor. Una edición compatible también puede producir esta diferencia. Contrastarla con una captura al corte o la auditoría disponible. |
+| `bridge_issues` | Hay un problema en catálogo, claves, dimensiones de enlace, fechas, procedencia o duplicidad. Los conteos por motivo pueden solaparse. |
+| `no_retained_values` | No hay valores originales retenidos para comparar. El resultado no demuestra paridad histórica. |
+
+Las altas por compatibilidad guardan cabeceras sin valores en el respaldo.
+Se cuentan por separado los valores canónicos sin valor retenido. Las
+ediciones pueden cambiar o quitar valores y las eliminaciones pueden retirar
+tanto la cabecera como las mediciones. Por tanto el reporte distingue
+integridad actual del puente y coincidencia con el respaldo que queda. Para
+demostrar el histórico completo se necesita una captura independiente al
+momento de la migración o evidencia equivalente.
+
+Prueba local reproducible con Docker y la imagen local `postgres:16-alpine`.
+Usa datos sintéticos, aplica el SQL real de la migración y no publica puertos:
+
+```sh
+python scripts/qa/test_awa152_vitals_reconciliation.py
+```
+
+El ensayo con 3.843 tomas y 5.769 valores coincidió en todas las métricas.
+`EXPLAIN (ANALYZE, BUFFERS)` mostró escaneos completos y unos 75 ms para la
+consulta en ese volumen sintético, sin medir la latencia de un entorno real.
+
 ### 4.7 Procedencia en app y ERP
 
 `GET /api/v1/me/measurements` incluye los campos por elemento de `items`.
