@@ -40,7 +40,7 @@ public sealed class Motor365HandlerTests
     public async Task Plan_diario_devuelve_cuatro_comidas_y_respeta_la_pausa()
     {
         SetUp();
-        PlanRead<(Motor365Person, MotorData, MotorPersonDto, Motor365EngineParams?, MotorServingCatalogs?)>();
+        PlanRead<(Motor365Person, MotorData, MotorPersonDto, Motor365EngineParams?, MotorServingCatalogs?, IReadOnlyList<Motor365EngineEvent>?)>();
         var log = new Motor365DailyLog { Day = 1, Adherence = .8m, SleepHours = 8, Energy = 5, Pain = 8 };
         var data = Existing() with { Logs = [log] };
         data.Person!.StartDate = data.Person.StartDate.AddDays(-1);

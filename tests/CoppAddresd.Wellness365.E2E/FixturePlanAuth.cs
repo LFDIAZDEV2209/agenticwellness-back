@@ -58,10 +58,11 @@ sealed class FixturePlanAuth
             new(ClaimTypes.Role, client switch
             {
                 "erp-admin" => "Admin",
-                "erp-clinical-admin" => "clinical_admin",
+                "erp-clinical-admin" or "erp-clinical-admin-assigned" => "clinical_admin",
                 "erp-content-reviewer" or "erp-content-reviewer-ineligible" or "erp-exercise-reviewer" or "erp-legal-reviewer" => "content_reviewer",
                 _ => isApp ? "Patient" : "coach",
             })];
+        if (client == "erp-clinical-admin-assigned") claims = [.. claims, new("preview_assigned", "yes")];
         return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken("motor365-test",
             isApp ? "app" : "erp", claims, expires: DateTime.UtcNow.AddMinutes(20),
             signingCredentials: new SigningCredentials(_key, SecurityAlgorithms.HmacSha256)));
@@ -75,8 +76,10 @@ sealed class FixturePlanActor(IHttpContextAccessor http) : IPatientScopeActor
     public bool IsAdmin => http.HttpContext?.User.IsInRole("Admin") == true;
     public Task<Guid?> ProfessionalIdAsync(CancellationToken ct) => Task.FromResult(UserId);
     public Task<bool> HasPermissionAsync(string permission, CancellationToken ct) =>
-        Task.FromResult((permission is "Program.Profile360View" or "Program.Export" or "Wellness.View") &&
-            (IsAdmin || http.HttpContext?.User.HasClaim("allowed", "yes") == true));
+        Task.FromResult(
+            (permission == "Program.Profile360View" && http.HttpContext?.User.HasClaim("preview_assigned", "yes") == true) ||
+            ((permission is "Program.Profile360View" or "Program.Export" or "Wellness.View") &&
+             (IsAdmin || http.HttpContext?.User.HasClaim("allowed", "yes") == true)));
 }
 
 sealed class FixturePatientScope(Func<Guid> patient, Func<Guid[]> cohort) : IPatientScopeStore

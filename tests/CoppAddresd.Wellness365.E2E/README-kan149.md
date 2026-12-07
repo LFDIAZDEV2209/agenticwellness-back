@@ -25,6 +25,8 @@ Los cambios están preparados sobre la API #54 y el ERP #28 de KAN-148 y Antares
 - Las entradas de `playwright.kan149.config.cjs` son **ficticias**. Para un entorno real, configurar las entradas válidas para ese entorno y usar firmas reales. La revisión de contenido real sigue en [AWA-167](https://fyatech.atlassian.net/browse/AWA-167).
 - El editor de [AWA-141](https://fyatech.atlassian.net/browse/AWA-141) guarda un borrador con `POST /api/v1/erp/motor365/parameters/drafts`, `params` (cambios parciales), `reason` y `expectedVersion`. La base es la última revisión publicada, aunque el plan esté sirviendo una anterior tras una revocación. Guardar no publica ni modifica el plan. El API también admite `params: {}` para renovar una firma sin cambiar valores clínicos ni reescribir el historial.
 
+La vista previa de impacto calcula hoy y hasta siete días siguientes para un solo plan activo autorizado, sin publicar, guardar proyecciones ni cambiar puntos o historial. Usa el borrador exacto y la versión vigente para esa persona; el permiso de borradores no concede acceso a su Perfil 360. El resultado no representa el impacto en todos los planes.
+
 ## Ejecución local
 
 Playwright usa Chromium, las interfaces reales del ERP y Antares, los controladores y repositorios del Motor 365 y PostgreSQL. El host de prueba firma JWT de actores ficticios y usa un reloj controlado. No se simulan las respuestas de publicación o del plan.

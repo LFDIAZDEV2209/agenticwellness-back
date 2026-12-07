@@ -145,6 +145,35 @@ public sealed class Motor365ContentPublication(IMotor365ContentStore content, IM
         return (await ReviewViewsAsync([row], user, hasSigningRole, ct))[0];
     }
 
+    internal async Task<(Motor365ParameterDraft Draft, string Status, Motor365EngineParams? Prospective)> ReadPreviewDraftAsync(
+        Guid id, WellnessGoal goal, DateTimeOffset now, CancellationToken ct)
+    {
+        RequireEnabled();
+        var user = User;
+        var row = await FindAsync(id, ct);
+        if (row.ContentKind != "parameters") throw new MotorException("draft_not_found");
+        if (row.PublishedVersion.HasValue || row.RevokedAt.HasValue ||
+            row.EngineVersion != WellnessEngine.ReferenceVersion || !MatchesHash(row))
+            throw new MotorException("draft_not_previewable");
+
+        var pending = !row.ApprovedAt.HasValue;
+        if (!pending && !await IsValidAsync(row, now, ct))
+            throw new MotorException("draft_not_previewable");
+        var latest = await parameters.FindParamsAsync(null, ct);
+        if ((latest?.Version ?? WellnessEngine.ReferenceParametersVersion) != row.BaseVersion)
+            throw new MotorException("version_conflict");
+
+        // Definición conserva el paquete v1 cuando se publica una revisión gobernada.
+        var prospective = goal == WellnessGoal.Tone
+            ? await parameters.FindParamsAsync(WellnessEngine.ReferenceParametersVersion, ct)
+            : new Motor365EngineParams
+            {
+                Version = checked(row.BaseVersion + 1), EngineVer = row.EngineVersion,
+                ParametersJson = row.ParametersJson, CreatedAt = now, ChangedBy = user, Reason = row.Reason,
+            };
+        return (row, pending ? "pending" : "approved", prospective);
+    }
+
     private async Task<IReadOnlyList<MotorDraftView>> ReviewViewsAsync(IReadOnlyList<Motor365ParameterDraft> rows,
         Guid user, bool hasSigningRole, CancellationToken ct)
     {

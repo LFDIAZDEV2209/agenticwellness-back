@@ -112,19 +112,40 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
   await checked(await request.put('/fixture/clock', { data: { instant } }), 204);
   const session = client => request.get('/fixture/session/' + client).then(checked);
   const [app, publisher, reviewer, ineligible] = await Promise.all(
-    ['app', 'erp-clinical-admin', 'erp-content-reviewer', 'erp-content-reviewer-ineligible'].map(session));
+    ['app', 'erp-clinical-admin-assigned', 'erp-content-reviewer', 'erp-content-reviewer-ineligible'].map(session));
   const appHeaders = headers(app);
-  await checked(await request.put('/api/v1/people/me/logs/14', { headers: appHeaders, data: {
-    adh: 0.9, sleep: 7, energy: 4, pain: 0, sym: [], w: 79, waist: 84, ex: true,
-  } }), 204);
-  const readRecordedLogs = async () => {
+  const closure = { adh: 0.9, sleep: 7, energy: 4, pain: 0, sym: [], w: 79, waist: 85, ex: true };
+  const weeks = [1, 2, 3, 8, 9, 10];
+  await checked(await request.put('/v1/people/' + app.patientId, { headers: appHeaders, data: {
+    log: Object.fromEntries(weeks.map(day => [day, { ...closure, waist: null, ex: 1 }])),
+  } }));
+  const closeDay = (day, data = closure) => request.put('/api/v1/people/me/logs/' + day, {
+    headers: appHeaders, data,
+  }).then(reply => checked(reply, 204));
+  await closeDay(14);
+  const readSync = async () => {
     const plan = await checked(await request.get('/api/v1/people/me/plan?includeSync=true', { headers: appHeaders }));
-    return plan.sync.logs;
+    return plan.sync;
   };
+  const readRecordedLogs = () => readSync().then(sync => sync.logs);
   const recordedLogs = await readRecordedLogs();
-  expect(recordedLogs).toEqual([{
-    day: 14, date: '2026-01-14', adherence: 0.9, weightKg: 79, waistCm: 84, completedExercise: true,
-  }]);
+  expect(recordedLogs.map(log => log.day)).toEqual([...weeks, 14]);
+  expect(recordedLogs.at(-1)).toEqual({
+    day: 14, date: '2026-01-14', adherence: 0.9, weightKg: 79, waistCm: 85, completedExercise: true,
+  });
+  const readWeek = () => request.get('/api/v1/people/me/weekly-events', { headers: appHeaders }).then(checked);
+  const persistedWeeks = () => request.get('/fixture/weekly-events').then(checked).then(rows => rows.sort(
+    (left, right) => left.d - right.d || left.planVersion - right.planVersion || left.paramsVersion - right.paramsVersion));
+  const recordedWeek = await readWeek();
+  expect(recordedWeek).toEqual([expect.objectContaining({ d: 14, k: 'ajuste', delta: -100, params_version: 1 })]);
+  const weeklyRows = await persistedWeeks();
+  const expectHistoryUnchanged = async () => {
+    const sync = await readSync();
+    expect(sync.events.filter(event => ['sin', 'ajuste'].includes(event.k))).toEqual(recordedWeek);
+    expect(await readWeek()).toEqual(recordedWeek);
+    expect(await persistedWeeks()).toEqual(weeklyRows);
+  };
+  await expectHistoryUnchanged();
   const before = await checked(await request.get(paramsPath, { headers: headers(publisher) }));
   const validUntil = '2026-01-16T00:00:00Z';
   const reason = 'Candidato AWA-141';
@@ -139,8 +160,15 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
     async function openReview(browserContext, auth, role, permission) {
       await browserContext.route('**/api/auth/me', route => route.fulfill({ json: {
         id: auth.userId, email: 'qa@example.invalid', firstName: 'Persona', lastName: 'QA',
-        roles: [role], permissions: [permission],
+        roles: [role], permissions: role === 'clinical_admin'
+          ? [permission, 'Program.Profile360View'] : [permission],
       } }));
+      if (role === 'clinical_admin') {
+        await browserContext.route('**/api/v1/patients?**', route => route.fulfill({ json: {
+          data: [{ id: app.patientId, firstName: 'Paciente', lastName: 'Ensayo', medicalRecordNumber: null }],
+          total: 1, page: 1, pageSize: 5, totalPages: 1,
+        } }));
+      }
       await routeParameterApi(browserContext);
       const page = await browserContext.newPage();
       await page.goto(erpOrigin + '/settings/motor365-parameters');
@@ -219,11 +247,32 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
     expect(day.nutrition.kcal).toBe(draft.parameters.floorF);
     expect(await readRecordedLogs()).toEqual(recordedLogs);
 
+    await expectHistoryUnchanged();
     const changedFloor = draft.parameters.floorF === 2500 ? 2400 : 2500;
     const next = await checked(await request.post(draftsPath, { headers: headers(publisher), data: {
-      params: { floorF: changedFloor }, reason: 'Revisión KAN-149 que se revocará', expectedVersion: published.publishedVersion,
+      params: { floorF: changedFloor, step: 40 }, reason: 'Revisión KAN-149 que se revocará', expectedVersion: published.publishedVersion,
     } }));
     const nextPath = draftsPath + '/' + next.id;
+    const impactPath = '/api/v1/people/' + app.patientId + '/plan/parameter-impact/' + next.id;
+    await erpPage.reload();
+    await review.getByRole('button').filter({ hasText: next.reason }).click();
+    const preview = review.getByRole('region', { name: 'Impacto estimado antes de publicar', exact: true });
+    await preview.getByLabel('Buscar persona con plan activo').fill('Ensayo');
+    await preview.getByRole('button', { name: 'Paciente Ensayo' }).click();
+    const [impactResponse] = await Promise.all([
+      erpPage.waitForResponse(response => new URL(response.url()).pathname === impactPath),
+      preview.getByRole('button', { name: 'Estimar impacto', exact: true }).click(),
+    ]);
+    const impact = await checked(impactResponse);
+    await expect(preview.getByText(/días cambian/)).toBeVisible();
+    expect(impact).toMatchObject({
+      draftId: next.id, draftHash: next.hash, currentVersion: published.publishedVersion, appliesDraft: true,
+    });
+    expect(impact.days[0]).toMatchObject({
+      day: day.day, before: { nutrition: { kcal: day.nutrition.kcal } }, after: { nutrition: { kcal: changedFloor } },
+    });
+    expect(await persistedWeeks()).toEqual(weeklyRows);
+    await expectHistoryUnchanged();
     await checked(await request.post(nextPath + '/approve', { headers: headers(reviewer), data: {
       ...approval, hash: next.hash,
     } }));
@@ -234,6 +283,13 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
     expect(changedDay.nutrition.kcal).toBe(changedFloor);
     expect(changedDay.nutrition.kcal).not.toBe(day.nutrition.kcal);
     expect(await readRecordedLogs()).toEqual(recordedLogs);
+    await expectHistoryUnchanged();
+    // Un cambio solo de ejercicio no debe recalcular la semana con el nuevo paso energético.
+    await closeDay(14, { ...closure, ex: false });
+    await expectHistoryUnchanged();
+    await closeDay(14);
+    expect(await readRecordedLogs()).toEqual(recordedLogs);
+    await expectHistoryUnchanged();
     const readRevision = version => request.get(historyPath + '/' + version, { headers: headers(publisher) }).then(checked);
     const historyBefore = await Promise.all([published.publishedVersion, replacement.publishedVersion].map(readRevision));
     const revoked = await checked(await request.post(nextPath + '/revoke', { headers: headers(reviewer), data: {
@@ -251,6 +307,22 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
       .toMatchObject({ currentVersion: published.publishedVersion });
     expect(await Promise.all([published.publishedVersion, replacement.publishedVersion].map(readRevision)))
       .toEqual(historyBefore);
+    await expectHistoryUnchanged();
+
+    // Cerrar otro día no vuelve a registrar la decisión anterior.
+    await closeDay(15);
+    await expectHistoryUnchanged();
+
+    // Una corrección al cierre de esa semana sí deja una nueva decisión, sin borrar la original.
+    await closeDay(14, { ...closure, sym: ['hambre'] });
+    const correctedWeek = await readWeek();
+    expect(correctedWeek).toEqual([
+      expect.objectContaining({ d: 14, k: 'sin', delta: 0, params_version: published.publishedVersion }),
+    ]);
+    expect((await readSync()).events.filter(event => ['sin', 'ajuste'].includes(event.k))).toEqual(correctedWeek);
+    expect(await persistedWeeks()).toEqual([
+      ...weeklyRows, expect.objectContaining({ d: 14, k: 'sin', delta: 0, paramsVersion: published.publishedVersion }),
+    ]);
 
     // La versión activa queda en la revisión previa; un borrador se basa en la última publicación.
     await erpPage.reload();
