@@ -61,6 +61,13 @@ public sealed record MotorSyncLog(int Day, DateOnly Date, decimal Adherence, dec
 public sealed record MotorNutritionTargets(double Kcal, double ProteinG, double CarbsG, double FatG,
     int FiberG, int WaterMl);
 
+public sealed record MotorParameterImpactPreview(Guid DraftId, string DraftHash, string DraftStatus, int BaseVersion,
+    int CurrentVersion, int ProspectiveVersion, bool AppliesDraft, IReadOnlyList<MotorParameterImpactDay> Days);
+
+public sealed record MotorParameterImpactDay(int Day, MotorParameterImpactTargets Before, MotorParameterImpactTargets After);
+
+public sealed record MotorParameterImpactTargets(MotorNutritionTargets Nutrition, bool ScheduledBreak, bool? Deload, int? ExerciseMinutes);
+
 public sealed record MotorMealPlanDto(bool Vegetarian, bool DairyFree, bool Simplified, MotorMealTotals Totals,
     IReadOnlyList<MotorMenuSlot> Meals);
 public sealed record MotorMenuSlot(string Id, MotorText Name, double TargetKcal, IReadOnlyList<MotorMenuDish> Options);

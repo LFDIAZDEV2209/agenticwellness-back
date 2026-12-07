@@ -72,6 +72,25 @@ public sealed class Motor365PlanController(IPatientScopeGuard scope, IPatientSco
         catch (MotorException ex) { return MotorError(ex); }
     }
 
+    [HttpGet("plan/parameter-impact/{draftId:guid}"), Authorize(Policy = Motor365Api.ReadContentDrafts)]
+    [EndpointSummary("Previsualizar el impacto de un borrador de parámetros en un plan activo autorizado")]
+    [ProducesResponseType<MotorParameterImpactPreview>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IResult> GetParameterImpact(string personId, Guid draftId, CancellationToken ct)
+    {
+        if (!User.HasClaim("aud", "erp") || User.HasClaim("aud", "app")) return Results.Forbid();
+        var (patientId, failure) = await ResolveAsync(personId, write: false, ct);
+        if (failure is not null) return failure;
+        var block = await gate.CheckAsync(patientId, ct);
+        if (block is not null) return Locked(block);
+        try { return Results.Ok(await people.PreviewParameterImpactAsync(patientId, draftId, ct)); }
+        catch (MotorException ex) { return MotorError(ex); }
+    }
+
     [HttpPost("plan/{day:int}/ai-adjustment"), Authorize(Policy = PatientWritePolicy)]
     [EnableRateLimiting(Motor365Api.AiAdjustmentRate)]
     [RequestSizeLimit(0)]
@@ -190,10 +209,12 @@ public sealed class Motor365PlanController(IPatientScopeGuard scope, IPatientSco
         "bad_day" => new WellnessPlanError(WellnessPlanErrorCode.BadDay).ToHttpResult(),
         "future_day" => new WellnessPlanError(WellnessPlanErrorCode.FutureDay).ToHttpResult(),
         "person_not_found" => Missing().Item2,
+        "draft_not_found" => Results.NotFound(),
         "plan_locked" when ex.Status is { Code: { } code, Message: { } message } =>
             Locked(new(code, new(message.Es, message.En))),
         "forbidden" => Results.Forbid(),
-        "version_conflict" or "log_already_recorded" or "adjustment_not_available" => Results.Conflict(new { error = ex.Code }),
+        "version_conflict" or "draft_not_previewable" or "log_already_recorded" or "adjustment_not_available" =>
+            Results.Conflict(new { error = ex.Code }),
         "service_unavailable" => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
         _ => throw ex
     };

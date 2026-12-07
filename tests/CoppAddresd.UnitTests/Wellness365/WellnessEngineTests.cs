@@ -135,6 +135,34 @@ public sealed class WellnessEngineTests
         Assert.Equal(1590, result.Days[14].Targets.Kcal);
     }
 
+    [Fact]
+    public void EvaluateRecordedTimeline_NutritionParametersChange_PreservesRecordedPointsAndStreak()
+    {
+        var profile = Profile("laura") with
+        {
+            CurrentDay = 4,
+            Parameters = WellnessParameters.Default,
+            Logs = new Dictionary<int, WellnessDailyLog>
+            {
+                [1] = new(.9, 7, 4, 0, 79, true),
+                [2] = new(.8, 7, 4, 0, null, false),
+                [3] = new(.5, 7, 4, 0, null, false),
+            },
+        };
+        var baseline = WellnessEngine.EvaluateRecordedTimeline(profile);
+        var revised = WellnessEngine.EvaluateRecordedTimeline(profile with
+        {
+            Parameters = WellnessParameters.Default with { FloorFemale = 2500 },
+        });
+
+        Assert.Equal(2500, revised.Days[^1].Targets.Kcal);
+        Assert.NotEqual(baseline.Days[^1].Targets.Kcal, revised.Days[^1].Targets.Kcal);
+        Assert.Equal(new (int? Points, int? Streak)[] { (38, 1), (56, 2), (68, 0), (null, null) },
+            baseline.Days.Select(day => (day.Points, day.Streak)));
+        Assert.Equal(baseline.Days.Select(day => (day.Points, day.Streak)),
+            revised.Days.Select(day => (day.Points, day.Streak)));
+    }
+
     internal static WellnessProfile Profile(string id)
     {
         var p = People.EnumerateArray().Single(x => x.GetProperty("id").GetString() == id);

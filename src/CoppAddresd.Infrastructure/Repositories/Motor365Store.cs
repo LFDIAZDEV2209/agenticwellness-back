@@ -196,6 +196,21 @@ public sealed class Motor365Store(AppDbContext db, IOptionsMonitor<AccountLegalC
                 (e.Kind == "sin" || e.Kind == "ajuste"))
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<Motor365EngineEvent>> ReadEffectiveWeeklyEventsAsync(
+        Guid personId, int fromDay, int throughDay, CancellationToken ct)
+    {
+        var events = db.Motor365EngineEvents.AsNoTracking().Where(row => row.PersonId == personId &&
+            row.Day >= fromDay && row.Day <= throughDay && (row.Kind == "sin" || row.Kind == "ajuste"));
+
+        // La misma precedencia que la bitácora ERP: una corrección sube la revisión del plan.
+        return await events.Where(row => row.Id == events.Where(revision => revision.Day == row.Day)
+                .OrderByDescending(revision => revision.PlanVersion).ThenByDescending(revision => revision.ParamsVersion)
+                .ThenByDescending(revision => revision.OccurredAt).ThenByDescending(revision => revision.Id)
+                .Select(revision => revision.Id).First())
+            .OrderBy(row => row.Day)
+            .ToArrayAsync(ct);
+    }
+
     public void AddEvents(IEnumerable<Motor365EngineEvent> events) => db.Motor365EngineEvents.AddRange(events);
 
     public async Task SavePauseDaysAsync(Guid personId, IReadOnlyList<Motor365PauseDay> days,

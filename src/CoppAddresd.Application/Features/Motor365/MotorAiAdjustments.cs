@@ -96,7 +96,7 @@ public sealed class MotorAiAdjustments(MotorPeople people, IMotorAiProposalSourc
             }
             return MotorPeople.ProjectCalendarDay(basis.View, basis.Calculation, effective, historyDays, includeMenu)
                 with { AiAdjustmentAvailable = basis.Eligible, AiAdjustment = summary };
-        }, ct);
+        }, ct, historyDays);
 
     public async Task<MotorAiDecision> RequestAsync(Guid id, int day, CancellationToken ct)
     {

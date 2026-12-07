@@ -60,7 +60,8 @@ public sealed class PutMotorLogHandler(MotorPeople people) : IRequestHandler<Put
     public Task<MotorLogResult> Handle(PutMotorLog request, CancellationToken ct) => people.CloseDayAsync(request, ct);
 }
 
-internal sealed record MotorView(MotorPersonDto Person, int Day, IReadOnlyList<Motor365DailyLog> Logs);
+internal sealed record MotorView(MotorPersonDto Person, int Day, IReadOnlyList<Motor365DailyLog> Logs,
+    IReadOnlyList<Motor365EngineEvent>? WeeklyHistory = null);
 internal sealed record MotorCalculation(WellnessProfile Profile, WellnessSimulation Result, int Version,
     bool RequiresLiveContentReview, MotorServingCatalogs? Catalogs);
 
@@ -104,6 +105,8 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             var person = data.Person ?? new Motor365Person { PatientId = subject.Id, StartDate = local };
             SyncCalendar(subject, person, now);
             var previous = created ? null : ToPerson(subject, person, data, local);
+            var priorProfile = publication is not null && previous?.Status.Ok == true
+                ? RecordedProfile(person, data, previous.Day) : null;
             var receipt = data.Receipts;
             if (input.Terms is not null && subject.UserId is { } owner)
             {
@@ -161,7 +164,7 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             var status = Status(person, data, day);
             if (status.Ok)
                 adjustments = await PublishRevisionAsync(person, data, day, firstChangedDay ?? day, now,
-                    journey?.Owner ?? actor.UserId, token);
+                    journey?.Owner ?? actor.UserId, token, priorProfile);
             Audit(subject.Id, created ? "person.create" : request.Id.HasValue ? "person.update" : "person.upsert",
                 now, journey?.Owner);
             return new(new(subject.Id, status, screening?.SubmissionId, person.PlanVersion), created);
@@ -276,7 +279,7 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
 
     internal Task<T> CalculateAsync<T>(Guid id, Func<MotorView, MotorCalculation, T> project, CancellationToken ct,
         int? requestedDay = null, string? readPermission = null, bool includeProjections = true, string operation = "calendar",
-        bool includeCurrentWeek = false) =>
+        bool includeCurrentWeek = false, int? historyDays = null) =>
         MeasureAsync(operation, id, async () =>
         {
             var inputs = await store.InPlanReadAsync(async token =>
@@ -289,9 +292,10 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
                 ValidateRequestedDay(requestedDay, dto.Day);
                 var parameters = await ServingParamsAsync(person.Goal, now, token);
                 var catalogs = await ServingCatalogsAsync(person.Goal, now, token);
-                return (person, data, dto, parameters, catalogs);
+                var history = await ReadSyncWeeklyHistoryAsync(person.PatientId, requestedDay ?? dto.Day, historyDays, token);
+                return (person, data, dto, parameters, catalogs, history);
             }, ct);
-            var result = project(new(inputs.dto, inputs.dto.Day, inputs.data.Logs), Calculate(inputs.person, inputs.data, inputs.dto.Day,
+            var result = project(new(inputs.dto, inputs.dto.Day, inputs.data.Logs, inputs.history), Calculate(inputs.person, inputs.data, inputs.dto.Day,
                 inputs.parameters, ct, includeProjections, includeCurrentWeek, inputs.catalogs));
             if (!includeProjections && inputs.parameters is not null && inputs.catalogs?.Governed != true) snapshots?.TryEnqueue(id);
             return result;
@@ -303,7 +307,49 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
     public Task<MotorCalendarDay> ReadCalendarDayAsync(Guid id, int? day, CancellationToken ct, int? historyDays = null, bool includeMenu = false) =>
         CalculateAsync(id, (view, computation) => ProjectCalendarDay(view, computation,
             computation.Result.Days[(day ?? view.Day) - 1], historyDays, includeMenu),
-            ct, day, "Program.Profile360View", includeProjections: false);
+            ct, day, "Program.Profile360View", includeProjections: false, historyDays: historyDays);
+
+    /// <summary>Compara un plan con un borrador sin guardar proyecciones ni modificar su historial.</summary>
+    public async Task<MotorParameterImpactPreview> PreviewParameterImpactAsync(Guid id, Guid draftId, CancellationToken ct)
+    {
+        if (actor.IsApp) throw new MotorException("forbidden");
+        if (publication is null) throw new MotorException("draft_not_found");
+
+        // Un solo snapshot de lectura para el plan, el borrador, la revisión efectiva y sus catálogos.
+        var input = await store.InTransactionAsync(false, async token =>
+        {
+            var (subject, person, data) = await ReadInputsAsync(id, write: false, token,
+                readPermission: "Program.Profile360View");
+            var now = clock.GetUtcNow();
+            SyncCalendar(subject, person, now);
+            var day = Day(person, LocalDate(subject, now));
+            RequirePlan(Status(person, data, day));
+            var (draft, status, prospective) = await publication.ReadPreviewDraftAsync(draftId, person.Goal, now, token);
+            var current = await ServingParamsAsync(person.Goal, now, token);
+            var catalogs = await ServingCatalogsAsync(person.Goal, now, token);
+            return (person, data, day, current, prospective, catalogs, draft.BaseVersion, draft.Hash, status);
+        }, ct);
+
+        var last = Math.Min(input.day + 7, WellnessEngine.PlanLength);
+        var before = Calculate(input.person, input.data, input.day, input.current, ct,
+            catalogs: input.catalogs, throughDay: last);
+        var after = Calculate(input.person, input.data, input.day, input.prospective, ct,
+            catalogs: input.catalogs, throughDay: last);
+        var days = Enumerable.Range(input.day, last - input.day + 1)
+            .Select(day => new MotorParameterImpactDay(day, Targets(before, day), Targets(after, day))).ToArray();
+        return new(draftId, input.Hash, input.status, input.BaseVersion, before.Version, after.Version,
+            input.person.Goal != WellnessGoal.Tone, days);
+
+        static MotorParameterImpactTargets Targets(MotorCalculation calculation, int day)
+        {
+            var value = calculation.Result.Days[day - 1];
+            var nutrition = new MotorNutritionTargets(value.Targets.Kcal, value.Targets.Protein, value.Targets.Carbs,
+                value.Targets.Fat, value.FiberGrams, value.WaterMl);
+            var exerciseUnavailable = calculation.Catalogs?.Unavailable?.Contains(MotorContentBundles.Exercise) == true;
+            return new(nutrition, value.Mode == WellnessMode.Break,
+                exerciseUnavailable ? null : value.Exercise.Deload, exerciseUnavailable ? null : value.Exercise.Minutes);
+        }
+    }
 
     public Task<StaffExerciseDay> ReadStaffExerciseDayAsync(Guid id, int? day, CancellationToken ct) =>
         CalculateAsync(id, (view, computation) =>
@@ -357,7 +403,7 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
     }
 
     internal Task<T> WithAiDayAsync<T>(Guid id, int? requestedDay, bool write,
-        Func<MotorAiBase, CancellationToken, Task<T>> operation, CancellationToken ct)
+        Func<MotorAiBase, CancellationToken, Task<T>> operation, CancellationToken ct, int? historyDays = null)
     {
         return write ? store.InConditionalLogWriteAsync(LoadAsync, ct) : store.InPlanReadAsync(LoadAsync, ct);
 
@@ -374,8 +420,10 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             var catalogs = await ServingCatalogsAsync(person.Goal, now, token);
             if (write) RequireCompleteCatalogs(catalogs);
             var calculation = Calculate(person, data, view.Day, parameters, token, includeProjections: false, catalogs: catalogs);
-            return await operation(new(new(view, view.Day, data.Logs), calculation,
-                calculation.Result.Days[(requestedDay ?? view.Day) - 1]), token);
+            var through = requestedDay ?? view.Day;
+            var history = await ReadSyncWeeklyHistoryAsync(person.PatientId, through, historyDays, token);
+            return await operation(new(new(view, view.Day, data.Logs, history), calculation,
+                calculation.Result.Days[through - 1]), token);
         }
     }
 
@@ -386,9 +434,29 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             .OrderBy(log => log.Day)
             .Select(log => new MotorSyncLog(log.Day, log.LogDate, log.Adherence, log.WeightKg, log.WaistCm, log.CompletedExercise))
             .ToArray();
-        var events = computation.Result.Events.Where(item => item.Day >= fromDay && item.Day <= throughDay)
-            .Select(item => MotorProjection.Event(item, computation.Version)).ToArray();
+        var computed = computation.Result.Events.Where(item => item.Day >= fromDay && item.Day <= throughDay);
+        var history = view.WeeklyHistory;
+        if (history is null)
+            return new(view.Person.Id, fromDay, throughDay, logs,
+                computed.Select(item => MotorProjection.Event(item, computation.Version)).ToArray());
+
+        var savedDays = history.Select(row => row.Day).ToHashSet();
+        var events = computed.Where(item => !IsWeekly(item.Kind) || !savedDays.Contains(item.Day))
+            .Select(item => MotorProjection.Event(item, computation.Version))
+            .Concat(history.Select(MotorProjection.Event)).OrderBy(item => item.D).ToArray();
         return new(view.Person.Id, fromDay, throughDay, logs, events);
+    }
+
+    private static bool IsWeekly(string kind) => kind is "sin" or "ajuste";
+
+    private async Task<bool> KeepsRecordedWeeklyHistoryAsync(CancellationToken ct) =>
+        publication is not null && await publication.LegacyWriteBlockedAsync(ct);
+
+    private async Task<IReadOnlyList<Motor365EngineEvent>?> ReadSyncWeeklyHistoryAsync(
+        Guid id, int throughDay, int? historyDays, CancellationToken ct)
+    {
+        if (historyDays is not { } days || !await KeepsRecordedWeeklyHistoryAsync(ct)) return null;
+        return await store.ReadEffectiveWeeklyEventsAsync(id, Math.Max(1, throughDay - days + 1), throughDay, ct);
     }
 
     private static void ValidateRequestedDay(int? requested, int today)
@@ -408,7 +476,24 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             RequirePlan(Status(person, data, day));
             var parameters = await ServingParamsAsync(person.Goal, now, token);
             var calculation = Calculate(person, data, day, parameters, token, includeProjections: false);
-            var weekly = calculation.Result.Events.Where(e => e.Kind is "sin" or "ajuste").ToArray();
+            var weekly = calculation.Result.Events.Where(e => IsWeekly(e.Kind)).ToArray();
+            if (await KeepsRecordedWeeklyHistoryAsync(token))
+            {
+                // Una publicación global recalcula el plan, pero no reemplaza una decisión ya registrada.
+                var history = await store.ReadEffectiveWeeklyEventsAsync(id, 1, day, token);
+                var savedDays = history.Select(row => row.Day).ToHashSet();
+                var missingDays = weekly.Where(e => !savedDays.Contains(e.Day)).ToArray();
+                if (missingDays.Length > 0 && parameters is null)
+                    store.AddParams(MotorParameterVersions.Initial(now, actor.UserId!.Value));
+                var newRows = missingDays.Select(e => EventEntry(person, MotorProjection.Event(e, calculation.Version), now)).ToArray();
+                if (newRows.Length > 0) store.AddEvents(newRows);
+                var effective = history.Concat(newRows).Select(MotorProjection.Event);
+                if (!weeklyOnly)
+                    effective = effective.Concat(calculation.Result.Events.Where(e => !IsWeekly(e.Kind))
+                        .Select(e => MotorProjection.Event(e, calculation.Version)));
+                return effective.OrderBy(e => e.D).ToArray();
+            }
+
             if (weekly.Length == 0)
                 return weeklyOnly ? [] : calculation.Result.Events.Select(e => MotorProjection.Event(e, calculation.Version)).ToArray();
 
@@ -453,12 +538,13 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             var day = Day(person, localDate);
             if (data.Receipts is null) RequirePlan(Status(person, data, day));
             var logs = data.Logs.ToDictionary(log => log.Day);
+            var priorProfile = publication is not null ? RecordedProfile(person, data, day) : null;
             if (ApplyLog(person, day, logs, request.Day, request.Input, request.CreateIfAbsent))
             {
                 person.PlanVersion++;
                 var revision = data with { Logs = logs.Values.ToArray() };
                 if (Status(person, revision, day).Ok)
-                    adjustments = await PublishRevisionAsync(person, revision, day, request.Day, now, actor.UserId, token);
+                    adjustments = await PublishRevisionAsync(person, revision, day, request.Day, now, actor.UserId, token, priorProfile);
                 Audit(person.PatientId, "log.put", now);
             }
             if (protocolRewards is not null && actor.IsApp)
@@ -508,7 +594,7 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
 
     private async Task<int> PublishRevisionAsync(
         Motor365Person person, MotorData data, int day, int firstObservedDay, DateTimeOffset now, Guid? actorUserId,
-        CancellationToken ct)
+        CancellationToken ct, WellnessProfile? priorProfile)
     {
         var parameters = await ServingParamsAsync(person.Goal, now, ct);
         if (parameters is null)
@@ -517,7 +603,25 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             store.AddParams(parameters);
         }
         var calculation = Calculate(person, data, day, parameters, ct, includeProjections: false);
-        store.AddEvents(calculation.Result.Events.Select(e =>
+        var events = calculation.Result.Events.AsEnumerable();
+        if (await KeepsRecordedWeeklyHistoryAsync(ct))
+        {
+            var history = await store.ReadEffectiveWeeklyEventsAsync(person.PatientId, 1, day, ct);
+            var savedDays = history.Select(row => row.Day).ToHashSet();
+            if (savedDays.Count > 0)
+            {
+                // Compare both inputs under the same parameters. Otherwise an unrelated check-in
+                // edit could replace a recorded decision solely because parameters were published.
+                var previous = priorProfile is not null && savedDays.Any(savedDay => savedDay >= firstObservedDay)
+                    ? WellnessEngine.EvaluateRecordedTimeline(priorProfile with { Parameters = calculation.Profile.Parameters },
+                        ct, includeProjections: false).Events.Where(e => IsWeekly(e.Kind)).ToDictionary(e => e.Day)
+                    : null;
+                events = events.Where(item => !IsWeekly(item.Kind) || !savedDays.Contains(item.Day) ||
+                    (item.Day >= firstObservedDay && previous is not null &&
+                        (!previous.TryGetValue(item.Day, out var prior) || prior != item)));
+            }
+        }
+        store.AddEvents(events.Select(e =>
             EventEntry(person, MotorProjection.Event(e, calculation.Version), now)));
         // Las fechas previas a una revisión conservan la decisión que ya quedó registrada.
         var pauseDays = calculation.Result.Days
@@ -552,25 +656,30 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
 
     private static MotorCalculation Calculate(Motor365Person person, MotorData data, int day,
         Motor365EngineParams? stored, CancellationToken ct, bool includeProjections = true, bool includeCurrentWeek = false,
-        MotorServingCatalogs? catalogs = null)
+        MotorServingCatalogs? catalogs = null, int? throughDay = null)
     {
         if (person.EngineVer != WellnessEngine.ReferenceVersion)
             throw new MotorException("service_unavailable");
         var version = stored?.Version ?? WellnessEngine.ReferenceParametersVersion;
-        var profile = Profile(person, day, data.BirthDate) with
+        var profile = RecordedProfile(person, data, day) with
         {
             Parameters = MotorParameterVersions.Read(stored),
             FoodCatalog = catalogs?.Food,
             ExerciseCatalog = catalogs?.Exercise,
+        };
+        throughDay ??= includeCurrentWeek ? ((day + 6) / 7) * 7 : null;
+        return new(profile, WellnessEngine.EvaluateRecordedTimeline(profile, ct, includeProjections, throughDay), version,
+            stored?.RequiresLiveContentReview == true || catalogs?.Governed == true, catalogs);
+    }
+
+    private static WellnessProfile RecordedProfile(Motor365Person person, MotorData data, int day) =>
+        Profile(person, day, data.BirthDate) with
+        {
             Logs = data.Logs.ToDictionary(log => log.Day, log =>
                 new WellnessDailyLog((double)log.Adherence, (double)log.SleepHours, log.Energy, log.Pain,
                     (double?)log.WeightKg, log.CompletedExercise)
                 { Symptoms = log.Symptoms, MeasuredWaistCm = log.WaistCm }),
         };
-        int? throughDay = includeCurrentWeek ? ((day + 6) / 7) * 7 : null;
-        return new(profile, WellnessEngine.EvaluateRecordedTimeline(profile, ct, includeProjections, throughDay), version,
-            stored?.RequiresLiveContentReview == true || catalogs?.Governed == true, catalogs);
-    }
 
     private static WellnessProfile Profile(Motor365Person person, int day, DateTime? birth) =>
         new(person.Sex, Age(person, birth), (double)person.HeightCm,

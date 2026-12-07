@@ -48,6 +48,12 @@ reconstruye el historial anterior a esta migración. El rollback de la
 restricción de tipos se rechaza si ya existen las transiciones, para conservar
 la evidencia. Primero desplegar la migración con la API y después el ERP.
 
+Con la publicación gobernada de parámetros (AWA-141), el plan activo se
+calcula con la versión efectiva, sin volver a registrar por ello las decisiones
+semanales ya guardadas. La bitácora conserva su versión de origen. Cerrar un
+día posterior no sustituye una decisión semanal anterior; corregir un cierre
+que afecta esa semana sí puede dejar una nueva revisión, sin borrar la previa.
+
 El recurso ERP privado `/api/v1/program/erp/patients/{patientId}/motor-timeline/follow-ups`
 registra una nota, contacto, adherencia o evolución como observación del equipo.
 `Professional` y `Nurse` reciben `Program.FollowUpView` y
@@ -330,8 +336,9 @@ El plan contiene `today`, `todayLocalDate`, `timeZoneId`, `engine_ver` y
 del historial por defecto, indicando `fromDay` y `throughDay`. En la vista anual
 de Antares se solicita `historyDays=365`. Los cierres incluyen fechas
 persistidas, adherencia, mediciones y ejercicio, con `null` para mediciones
-ausentes. Los eventos usan la proyección canónica del motor con los mismos
-parámetros del plan. Las listas vacías indican que no hay entradas en la ventana.
+ausentes. Los eventos proyectados usan los parámetros del plan. Con revisión
+gobernada, las decisiones semanales ya registradas conservan su propio
+`params_version`. Las listas vacías indican que no hay entradas en la ventana.
 La variante `/plan/{day}` termina la ventana en el día solicitado.
 El informe Año 365 sigue usando su lectura histórica mensual.
 
