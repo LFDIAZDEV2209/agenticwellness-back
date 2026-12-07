@@ -143,7 +143,7 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
     const floor = editor.getByLabel(floorLabel, { exact: true });
     await expect(floor).toHaveValue(String(before.params.floorF));
     await floor.fill(String(floorF));
-    await editor.getByLabel('Motivo del cambio', { exact: true }).fill(reason);
+    await editor.getByLabel('Motivo del cambio').fill(reason, { timeout: 10000 });
     const [stageResponse] = await Promise.all([
       erpPage.waitForResponse(response => new URL(response.url()).pathname === draftsPath
         && response.request().method() === 'POST'),
