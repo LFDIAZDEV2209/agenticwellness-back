@@ -77,5 +77,16 @@ public sealed class WhatsAppLinkCodes(WhatsAppDbContext db, ISender mediator, Ti
         return claimed == 0 ? null : await db.LinkCodes.AsNoTracking().SingleAsync(x => x.CodeHash == hash, ct);
     }
 
+    /// <summary>
+    /// Invalida un código vigente que llegó por un número ya vinculado: no crea vínculo y el
+    /// texto ya pasó por la cola, así que no debe poder canjearse después desde otro número.
+    /// </summary>
+    internal static Task<int> BurnAsync(WhatsAppDbContext db, string code, DateTimeOffset now, CancellationToken ct)
+    {
+        var hash = Hash(code);
+        return db.LinkCodes.Where(x => x.CodeHash == hash && x.UsedAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.UsedAt, now), ct);
+    }
+
     private static byte[] Hash(string code) => SHA256.HashData(Encoding.UTF8.GetBytes(code));
 }

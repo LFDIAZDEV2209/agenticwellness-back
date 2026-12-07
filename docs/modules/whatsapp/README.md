@@ -46,8 +46,20 @@ guarda el código en claro.
 `true` por defecto) mantiene la vinculación por documento y SMS que se describe
 abajo. Ponlo en `false` junto con `Auth__LegacyPatientIdentityEnabled=false`.
 Con el valor `false`, el bot solo acepta el código de la app y no llama a
-`id-lookup`, `send-otp` ni `verify-otp`. La vinculación automática por el
-teléfono registrado del paciente no cambia.
+`id-lookup`, `send-otp` ni `verify-otp`.
+
+`WhatsApp:Binding:AutoLinkProfilePhone` (env
+`WhatsApp__Binding__AutoLinkProfilePhone`, `true` por defecto) vincula sin código
+un número que coincide con el teléfono de un único perfil activo. Sin el acceso
+por documento y OTP por SMS nadie comprueba ese teléfono: un número mal escrito o
+reasignado llegaría al asistente de otra persona. Ponlo en `false` en el mismo
+corte; desde entonces todo número nuevo se vincula con el código de la app. Los
+vínculos existentes se conservan.
+
+Si un número ya vinculado envía un código de la app, el bot no lo pasa al
+asistente: invalida el código, borra el texto del evento y responde que el número
+ya está vinculado. El texto del evento queda en claro solo mientras el worker lo
+procesa.
 
 ### Vinculación por SMS (fase 10)
 

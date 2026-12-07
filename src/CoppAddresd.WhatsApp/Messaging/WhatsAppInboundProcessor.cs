@@ -25,6 +25,11 @@ public sealed class WhatsAppInboundProcessor(
 {
     private const int MaxAttempts = 5;
 
+    internal static string AlreadyLinked(string language) =>
+        language == "en"
+            ? "This number is already linked to your Agentic Wellness IA account, so you don't need a code. Write to me whenever you like."
+            : "Este número ya está vinculado a tu cuenta de Agentic Wellness IA, así que no necesitas un código. Escríbeme cuando quieras.";
+
     public async Task<bool> ProcessNextAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
@@ -172,6 +177,15 @@ public sealed class WhatsAppInboundProcessor(
             }
 
             previousLanguage = link.Language;
+            // Un código de la app enviado desde un número ya vinculado no llega al asistente ni
+            // queda en claro: se invalida, se borra el texto y se responde sin vincular nada.
+            if (Binding.WhatsAppLinkCodes.TryParse(input.Text, out var appCode))
+            {
+                await Binding.WhatsAppLinkCodes.BurnAsync(db, appCode, clock.GetUtcNow(), ct);
+                input.Reply = AlreadyLinked(link.Language);
+                Binding.WhatsAppBindingFlow.Scrub(input);
+                return;
+            }
             if (reminders is not null)
                 await reminders.CancelForPatientAsync(link.PatientId, ct);
             var conversation = await db.Conversations.SingleAsync(x => x.PatientId == link.PatientId, ct);

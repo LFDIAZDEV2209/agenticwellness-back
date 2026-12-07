@@ -375,6 +375,59 @@ public sealed class BindingFlowTests(PostgresFixture fixture) : IClassFixture<Po
     }
 
     [Fact]
+    public async Task AppCode_FromAlreadyLinkedNumber_IsBurnedScrubbedAndNeverReachesTheAgent()
+    {
+        await Turn((await IssueCode()).Code);
+        Assert.Contains("Número vinculado", sent[^1]);
+        var second = await IssueCode();
+        await Turn(second.Code);
+        Assert.Equal(WhatsAppInboundProcessor.AlreadyLinked("es"), sent[^1]);
+        await ai.DidNotReceive().ChatAsync(Arg.Any<ChatRequest>(), Arg.Any<CancellationToken>());
+        await using var db = fixture.CreateDb();
+        Assert.All(await db.LinkCodes.ToListAsync(), code => Assert.NotNull(code.UsedAt));
+        Assert.All(await db.RawEvents.ToListAsync(), input => Assert.Equal("[vinculación]", input.Text));
+        // El código quemado tampoco sirve desde otro número.
+        await TurnFrom("573110000000", second.Code);
+        Assert.Contains("no es válido", sent[^1]);
+        Assert.Single(await db.PatientLinks.ToListAsync());
+    }
+
+    [Fact]
+    public async Task ProfilePhoneAutoLinkDisabled_RequiresAppCode()
+    {
+        services.GetRequiredService<WhatsAppBindingOptions>().LegacyDocumentEnabled = false;
+        services.GetRequiredService<WhatsAppBindingOptions>().AutoLinkProfilePhone = false;
+        var phone = await UniqueProfilePhone();
+        await TurnFrom(phone, "hola");
+        Assert.Equal(WhatsAppBindingFlow.GuideAppOnly, sent[^1]);
+        await using var db = fixture.CreateDb();
+        Assert.Empty(await db.PatientLinks.ToListAsync());
+        await ai.DidNotReceive().ChatAsync(Arg.Any<ChatRequest>(), Arg.Any<CancellationToken>());
+
+        await TurnFrom(phone, (await IssueCode()).Code);
+        Assert.Contains("Número vinculado", sent[^1]);
+        await TurnFrom(phone, "hola");
+        Assert.Equal("Respuesta del agente", sent[^1]);
+    }
+
+    [Fact]
+    public async Task ProfilePhoneAutoLink_StaysOnByDefault()
+    {
+        Assert.True(new WhatsAppBindingOptions().AutoLinkProfilePhone);
+        await TurnFrom(await UniqueProfilePhone(), "hola");
+        Assert.Equal("Respuesta del agente", sent[^1]);
+    }
+
+    /// <summary>Los perfiles de la clase comparten base; un teléfono propio evita coincidencias ambiguas.</summary>
+    private async Task<string> UniqueProfilePhone()
+    {
+        var local = "31" + RandomNumberGenerator.GetInt32(10000000, 99999999);
+        await using var app = fixture.CreateAppDb();
+        await app.PatientProfiles.Where(p => p.Id == patientId).ExecuteUpdateAsync(set => set.SetProperty(p => p.PhoneNumber, local));
+        return "57" + local;
+    }
+
+    [Fact]
     public async Task IssueCode_RequiresTheActivePatientOfThatAccount()
     {
         using var scope = services.CreateScope();

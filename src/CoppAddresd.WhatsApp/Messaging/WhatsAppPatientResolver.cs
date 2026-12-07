@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CoppAddresd.WhatsApp.Messaging;
 
 public sealed class WhatsAppPatientResolver(WhatsAppDbContext db, ISender mediator,
-    IWhatsAppMessageSender sender, TimeProvider clock)
+    IWhatsAppMessageSender sender, TimeProvider clock, Binding.WhatsAppBindingOptions? options = null)
 {
     public async Task<PatientLink?> ResolveAsync(string phone, DateTimeOffset inboundAt, CancellationToken ct)
     {
@@ -19,6 +19,8 @@ public sealed class WhatsAppPatientResolver(WhatsAppDbContext db, ISender mediat
         var now = clock.GetUtcNow();
         if (link is null)
         {
+            // Sin vínculo previo solo el código de la app crea uno cuando el teléfono del perfil no está verificado.
+            if (options is { AutoLinkProfilePhone: false }) return null;
             var patient = await mediator.Send(new FindActivePatientByPhoneQuery(waId), ct);
             if (patient is null) return null;
             var id = Guid.NewGuid();
