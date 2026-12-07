@@ -65,6 +65,9 @@ public class AuthService : IAuthService
     {
         if (!string.IsNullOrWhiteSpace(request.DocumentNumber))
         {
+            if (!_authSettings.Value.LegacyPatientIdentityEnabled)
+                return null;
+
             var patient = await _patientLookup.FindByDocumentNumberAsync(
                 request.DocumentNumber,
                 ct

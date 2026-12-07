@@ -98,14 +98,15 @@ public sealed class AuthServicePatientAccessTests
         ITokenService tokenService,
         IPermissionService permissionService,
         ILogger<AuthService>? logger = null,
-        AuthSettings? authSettings = null
+        AuthSettings? authSettings = null,
+        IPatientLookupService? patientLookup = null
     ) =>
         new(
             userManager,
             signInManager,
             tokenService,
             permissionService,
-            Substitute.For<IPatientLookupService>(),
+            patientLookup ?? Substitute.For<IPatientLookupService>(),
             guard,
             seed.Db,
             Options.Create(new JwtSettings { AccessTokenExpirationMinutes = 15 }),
@@ -178,8 +179,35 @@ public sealed class AuthServicePatientAccessTests
             .GenerateAccessToken(default!, default!, default!, default!);
     }
 
-    [Fact]
-    public async Task LoginAsync_SinPerfilInactivo_EmiteTokens()
+    [Theory]
+    [InlineData("app")]
+    [InlineData("erp")]
+    public async Task LoginAsync_CortePorCorreo_RechazaDocumentoAntesDeConsultarPaciente(string application)
+    {
+        var seed = new Seed();
+        var users = IdentityTestDoubles.CreateUserManager(seed.User);
+        var patientLookup = Substitute.For<IPatientLookupService>();
+        var service = CreateAuthService(seed, Substitute.For<IPatientAccessGuard>(), users,
+            IdentityTestDoubles.CreateSignInManager(users), Substitute.For<ITokenService>(),
+            Substitute.For<IPermissionService>(),
+            authSettings: new AuthSettings { LegacyPatientIdentityEnabled = false },
+            patientLookup: patientLookup);
+
+        var result = await service.LoginAsync(new LoginRequest
+        {
+            DocumentNumber = "SYNTHETIC-ID",
+            Password = "Synthetic!Pass2026",
+            Application = application,
+        });
+
+        Assert.Null(result);
+        await patientLookup.DidNotReceiveWithAnyArgs().FindByDocumentNumberAsync(default!, default);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LoginAsync_SinPerfilInactivo_EmiteTokens(bool legacyEnabled)
     {
         var seed = new Seed();
         var guard = Substitute.For<IPatientAccessGuard>(); // IsBlockedAsync => false
@@ -218,7 +246,8 @@ public sealed class AuthServicePatientAccessTests
             userManager,
             signInManager,
             tokenService,
-            permissionService
+            permissionService,
+            authSettings: new AuthSettings { LegacyPatientIdentityEnabled = legacyEnabled }
         );
 
         var result = await authService.LoginAsync(

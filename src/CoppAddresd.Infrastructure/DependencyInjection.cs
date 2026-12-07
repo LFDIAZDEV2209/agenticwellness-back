@@ -47,6 +47,8 @@ public static class DependencyInjection
         services.AddScoped<IWellnessAssessmentStore, WellnessAssessmentStore>();
         services.AddScoped<IPilotAnalyticsStore, PilotAnalyticsStore>();
         services.AddScoped<IPatientScopeGuard, PatientScopeGuard>();
+        services.Configure<Motor365LegacyPilotSettings>(configuration.GetSection(Motor365LegacyPilotSettings.SectionName));
+        services.AddScoped<Motor365LegacyPilot>();
         services.AddScoped<IWellnessPlanGate, WellnessPlanGate>();
         services.AddScoped<IProtocolRewards, ProtocolRewardsRepository>();
         services.Configure<CoppAddresd.Application.Features.Medications.MedicationControlSettings>(

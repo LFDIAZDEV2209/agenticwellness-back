@@ -25,6 +25,23 @@ public sealed class PaidCheckoutController(
     IEmailSender sender,
     ILogger<PaidCheckoutController> logger) : ControllerBase
 {
+    [HttpPost("availability")]
+    [EnableRateLimiting("paid-checkout-availability")]
+    public async Task<IActionResult> Availability(AvailabilityRequest request, CancellationToken ct)
+    {
+        if (!CheckoutAllowed()) return NotFound();
+        var email = request.Email.Trim();
+        if (!MailAddress.TryCreate(email, out var address) || address.Address != email)
+            return BadRequest(new { code = "invalid_checkout_email" });
+        if (!settings.AllowsRecipient(email))
+            return StatusCode(403, new { code = "demo_recipient_not_enabled" });
+
+        // One response for any existing account or active payment. No emails are sent here.
+        if (await activations.CheckoutEmailInUseAsync(email, ct))
+            return Ok(new { inUse = true });
+        return Ok(new { inUse = false, availabilityToken = links.IssueCheckoutAvailability(email) });
+    }
+
     [HttpPost("start")]
     [EnableRateLimiting("paid-checkout-email")]
     public async Task<IActionResult> Start(StartRequest request, CancellationToken ct)
@@ -105,6 +122,7 @@ public sealed class PaidCheckoutController(
     }
 
     public sealed record StartRequest([Required, MaxLength(254)] string Email, [Required, MaxLength(2)] string Language);
+    public sealed record AvailabilityRequest([Required, MaxLength(254)] string Email);
     public sealed record VerificationRequest([Required, MaxLength(2048)] string VerificationToken);
 }
 

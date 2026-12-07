@@ -89,6 +89,16 @@ public static class RoleSeeder
         "Nutritionist",
         "Psychologist",
         "Coordinator",
+        "clinical_admin",
+        "OrganizationAdmin",
+        "ClinicAdmin",
+        "ClinicalDirector",
+        "Professional",
+        "NutritionReviewer",
+        "Nurse",
+        "Receptionist",
+        "CareCoordinator",
+        "Finance",
     ];
 
     /// <summary>
@@ -97,10 +107,20 @@ public static class RoleSeeder
     /// </summary>
     private static readonly Dictionary<string, string> LegacyConversionMap = new()
     {
-        ["Physician"] = "Professional",
-        ["Nutritionist"] = "Professional",
-        ["Psychologist"] = "Professional",
-        ["Coordinator"] = "CareCoordinator",
+        ["Physician"] = "coach",
+        ["Nutritionist"] = "coach",
+        ["Psychologist"] = "coach",
+        ["Coordinator"] = "coach",
+        ["clinical_admin"] = "Admin",
+        ["OrganizationAdmin"] = "Admin",
+        ["ClinicAdmin"] = "Admin",
+        ["ClinicalDirector"] = "Admin",
+        ["Professional"] = "coach",
+        ["NutritionReviewer"] = "content_reviewer",
+        ["Nurse"] = "coach",
+        ["Receptionist"] = "coach",
+        ["CareCoordinator"] = "coach",
+        ["Finance"] = "Auditor",
     };
 
     /// <summary>
@@ -325,11 +345,16 @@ public static class RoleSeeder
                 await dbContext.SaveChangesAsync(ct);
             }
 
-            // Obtener todos los holders del rol legado (UserRoles).
-            var holderIds = await dbContext
+            // Holders globales y scoped: ambos pasan al rol global destino.
+            var globalHolderIds = await dbContext
                 .UserRoles.Where(ur => ur.RoleId == legacyRole.Id)
                 .Select(ur => ur.UserId)
                 .ToListAsync(ct);
+            var scopedHolderIds = await dbContext
+                .ScopedRoleAssignments.Where(sr => sr.RoleId == legacyRole.Id)
+                .Select(sr => sr.UserId)
+                .ToListAsync(ct);
+            var holderIds = globalHolderIds.Concat(scopedHolderIds).Distinct().ToList();
 
             var convertedCount = 0;
             foreach (var userId in holderIds)

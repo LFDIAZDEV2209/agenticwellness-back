@@ -80,6 +80,47 @@ Fuera de Development, configurar SMTP y montar la misma ruta absoluta
 persistir entre despliegues y quedar protegido en reposo. Verificar el acceso
 por HTTPS a la página y a las dos rutas de Auth antes de activar el flujo.
 
+### Corte del acceso por identificación (AWA-110)
+
+`Auth__LegacyPatientIdentityEnabled` conserva su valor por defecto `true`
+durante la transición. Antes de ponerlo en `false` en el entorno que atiende
+a la app, verifica lo siguiente en ese mismo entorno:
+
+- La página HTTPS recibe el enlace emitido por Auth. Una réplica genera el
+  enlace y otra lo canjea. Un segundo canje falla y la sesión anterior no
+  puede renovarse. El usuario vuelve a entrar por correo con el mismo perfil.
+- Una activación nueva y una de correo existente conservan un solo usuario.
+  El enlace abre la app instalada, puede canjearse y lleva desde la asociación
+  de cuenta y los consentimientos hasta el cuestionario. Verifica que las
+  cuentas heredadas afectadas tienen correo recuperable, con la reconciliación
+  de [AWA-115](../motor-365/awa-115-migration.md) antes de retirar la ruta
+  alternativa.
+- Verifica la recuperación desde cada variante de alta. El código de compra
+  o un enlace emitido en el checkout no confirma que la persona controle ese
+  buzón. Esas cuentas empiezan con `EmailConfirmed=false` y el
+  restablecimiento no les envía correo. Después de crear la cuenta, Auth
+  vuelve a encolar el enlace de bienvenida por SMTP. Al abrir ese enlace y
+  continuar con la cuenta vinculada, la app confirma el correo sin repetir
+  el alta. Comprueba envío, canje de un solo uso y recuperación para ambas
+  variantes antes de anunciar el corte.
+- El cliente de vinculación de WhatsApp deja de usar `id-lookup`, `send-otp`
+  y `verify-otp`, o ya no está habilitado en ese entorno. Verifica también que
+  la eliminación de cuenta desde la web se completa sin consultar el documento
+  ni enviar OTP por esas rutas. Las versiones de la app que dependan de estos
+  pasos deben quedar fuera de uso.
+
+En `false`, Auth deja de publicar `id-lookup`, `send-otp`, `verify-otp`,
+`recovery-code`, `recover-password` y `set-first-password` y rechaza el login
+por documento en la ruta compartida. `OtpService` también deja de resolver
+pacientes por documento (consulta, envío y verificación), de modo que las dos
+alternativas de eliminación de cuenta por documento (contraseña y OTP) quedan
+cerradas por igual. La eliminación desde la app, que parte de la sesión por
+correo, sigue disponible. El login por correo, ERP, la activación
+pagada y el OTP independiente para eliminar una cuenta quedan intactos.
+Auth rechaza una configuración de corte si la recuperación por enlace no está
+habilitada. Para volver atrás, restaura el flag a `true` y reinicia Auth en
+todas las réplicas. No reviertas la unicidad de correo ni recrees perfiles.
+
 ## Bienvenida de membresía simulada
 
 La prueba de KAN-116, KAN-58 y KAN-86 usa el checkout de demostración

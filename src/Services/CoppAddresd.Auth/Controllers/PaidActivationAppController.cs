@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Net.Mail;
 using System.Security.Claims;
 using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Constants;
@@ -21,6 +22,62 @@ public sealed class PaidActivationAppController(
     PaidActivationLinks links,
     PaidActivationSignupService signup) : ControllerBase
 {
+    [AllowAnonymous]
+    [HttpPost("check-activation")]
+    [EnableRateLimiting("paid-checkout-email")]
+    public async Task<IActionResult> CheckActivation(
+        CheckAppActivation request, [FromServices] PaidCheckoutEmailThrottle throttle, CancellationToken ct)
+    {
+        var email = request.Email?.Trim();
+        if (ManualRequestError(email, throttle, "app-activation-check") is { } error)
+            return error;
+        var check = await activations.CheckManualActivationAsync(email!, ct);
+        return ManualEligibilityError(check) ?? Ok(new { status = "eligible", check.CodeAvailable });
+    }
+
+    [AllowAnonymous]
+    [HttpPost("complete-manual")]
+    [EnableRateLimiting("paid-checkout-email")]
+    public async Task<IActionResult> CompleteManual(
+        CompleteManualSetup request, [FromServices] PaidCheckoutEmailThrottle throttle, CancellationToken ct)
+    {
+        var email = request.Email?.Trim();
+        if (ManualRequestError(email, throttle, "app-activation-complete") is { } error)
+            return error;
+        var check = await activations.CheckManualActivationAsync(email!, ct);
+        if (ManualEligibilityError(check) is { } ineligible)
+            return ineligible;
+        if (check.PaymentId is not { } paymentId || !check.CodeAvailable)
+            return BadRequest(new { code = "invalid_activation_code" });
+        var result = await signup.CompleteManualAccountAsync(paymentId, email!, request.Code,
+            request.FirstName, request.LastName, request.Password, ct);
+        return result.ErrorCode switch
+        {
+            "sign_in_required" =>
+                Conflict(new { code = "activation_already_registered" }),
+            "activation_paid_membership_not_found" =>
+                NotFound(new { code = "activation_paid_membership_not_found" }),
+            _ => SignupResponse(result),
+        };
+    }
+
+    private IActionResult? ManualRequestError(string? email, PaidCheckoutEmailThrottle throttle, string action)
+    {
+        if (email is null || email.Length > 254
+            || !MailAddress.TryCreate(email, out var address) || address.Address != email)
+            return BadRequest(new { code = "invalid_activation_email" });
+        if (settings.WebOrigin is null || !settings.AllowsRecipient(email))
+            return StatusCode(503, new { code = "activation_unavailable" });
+        return throttle.TryAcquire(action, email) ? null : StatusCode(429, new { code = "activation_rate_limited" });
+    }
+
+    private IActionResult? ManualEligibilityError(PaidManualActivation check) => check.Status switch
+    {
+        "registered" => Conflict(new { code = "activation_already_registered" }),
+        "no_membership" => NotFound(new { code = "activation_paid_membership_not_found" }),
+        _ => null,
+    };
+
     [AllowAnonymous]
     [HttpPost("prepare")]
     public async Task<IActionResult> Prepare(PaidActivationWelcomeLink request, CancellationToken ct)
@@ -121,6 +178,13 @@ public sealed class PaidActivationAppController(
     private BadRequestObjectResult InvalidLink() => BadRequest(new { code = "invalid_activation_link" });
 
     public sealed record AppSetupTicket([Required, MaxLength(2048)] string SetupTicket);
+    public sealed record CheckAppActivation(string? Email);
+    public sealed record CompleteManualSetup(
+        string? Email,
+        [Required, MaxLength(16)] string Code,
+        [Required, MaxLength(100)] string FirstName,
+        [Required, MaxLength(100)] string LastName,
+        [Required, MaxLength(128)] string Password);
 
     public sealed record CompleteAppAccountSetup(
         [Required, MaxLength(2048)] string SetupTicket,

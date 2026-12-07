@@ -28,6 +28,14 @@ con `FOR SHARE` la cuenta original y verifica la audiencia, el usuario,
 el stamp y la versión de sesión de acceso a la app. Solo después vincula
 el pago y cancela los envíos pendientes. Un usuario ajeno no muta el estado.
 
+En el canje de confirmación de correo de AWA-110, la transacción Read Committed
+bloquea primero el pago, luego la identidad con `FOR UPDATE` y el acceso
+vigente con `FOR SHARE`. Verifica el destinatario actual, audiencia, sello
+y versión de sesión. Guarda `EmailConfirmed` y el recibo de consumo de esa
+revisión en `auth."UserTokens"` sin tocar el perfil, la membresía ni la
+sesión. La repetición no puede aplicar otra confirmación. Error o cancelación
+revierte ambas escrituras. El SMTP no participa de esta transacción.
+
 En `PaidActivationEmailWorker` el envío SMTP se realiza sin transacción
 abierta. Al terminar, la transacción corta Read Committed guarda el resultado
 observado y ajusta la cola únicamente si coinciden la revisión y el lease

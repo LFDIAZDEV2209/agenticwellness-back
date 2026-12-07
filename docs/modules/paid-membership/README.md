@@ -1,6 +1,6 @@
 # Membresía web de demostración
 
-[KAN-116](https://diomedescerda.atlassian.net/browse/KAN-116) cubre el inicio
+[AWA-109](https://fyatech.atlassian.net/browse/AWA-109) cubre el inicio
 del recorrido de bienestar después del pago. El checkout conectado se activa
 explícitamente en Development con un buzón SMTP local, o en un Staging aislado
 con SMTP real y destinatarios de prueba autorizados. La interfaz muestra el
@@ -46,7 +46,7 @@ Este control no redefine permisos de otras funciones de la app.
 
 ## Consulta de trazabilidad en ERP
 
-[KAN-189](https://diomedescerda.atlassian.net/browse/KAN-189) expone lecturas
+[AWA-182](https://fyatech.atlassian.net/browse/AWA-182) expone lecturas
 sin caché bajo `/api/auth/erp/subscriptions`, solo para una sesión con
 audiencia ERP y permiso `System.AdminSettings`. Todos los registros se
 identifican como `simulated`. No existe cobro ni integración de pagos reales.
@@ -91,7 +91,7 @@ web configurado y aplica límites por IP y destinatario. La ventana y
 el código de la prueba privada no cambian. Desactiva el flag público
 cuando dejen de ofrecerse suscripciones simuladas en la web.
 
-[KAN-195](https://diomedescerda.atlassian.net/browse/KAN-195) añade
+[AWA-190](https://fyatech.atlassian.net/browse/AWA-190) añade
 verificación de correo antes de la confirmación pública. Bajo el mismo
 prefijo, `POST checkout/start` envía un enlace genérico con prueba de corta
 duración en el fragmento. `POST checkout/status` requiere esa prueba y
@@ -99,11 +99,22 @@ devuelve `eligible`, `active_membership` o `activation_pending` sin exponer
 el identificador de otra compra. `POST checkout/recover` envía instrucciones
 de acceso o reencola la activación de la misma referencia.
 
-`confirm-public` requiere `verificationToken` para el correo de compra.
+En el flujo con enlace, `confirm-public` requiere `verificationToken` para el correo de compra.
 La comprobación de membresía se repite bajo un bloqueo de PostgreSQL por
 correo normalizado. Una confirmación distinta con membresía vigente se
 rechaza con 409. Repetir la misma referencia, correo, plan y clave devuelve
 el mismo recibo. El checkout privado de pruebas conserva su contrato.
+
+La variante que usa el formulario clásico llama a `POST checkout/availability`
+con el correo. La respuesta `inUse: true` es idéntica para una cuenta existente
+o una compra vigente. No envía correos ni devuelve información de la cuenta o
+de la compra. Para un correo disponible devuelve `availabilityToken`, que se
+usa en `confirm-public` en lugar de `verificationToken`. En esta variante, Auth
+vuelve a comprobar tanto la cuenta como la compra antes de registrar el pago.
+Una compra concurrente devuelve `checkout_email_in_use`. La prueba de
+disponibilidad solo sirve para confirmar una compra simulada, no para consultar
+el estado ni recuperar el acceso. La vinculación sigue requiriendo la
+invitación enviada al correo.
 
 La protección cubre la compra simulada. No hay proveedor externo, orden
 pendiente de cobro ni captura monetaria en este flujo. Para habilitar
@@ -127,12 +138,57 @@ Se guarda el nombre de contacto enviado con el checkout, separado del
 nombre del titular de la tarjeta. No se guardan ni se envían datos de
 tarjeta, incluido el nombre del titular, número, vencimiento y CVC.
 
+## Registro manual desde la app
+
+`confirm-public` con la comprobación de disponibilidad muestra un código
+privado de ocho caracteres (formato `XXXX-XXXX`) por 48 horas, separado de la
+referencia de soporte. El código viene de la clave aleatoria del checkout, por
+lo que un reintento autorizado devuelve el mismo código. El pago conserva solo
+un hash protegido con el anillo de claves del servicio y la fecha de vencimiento.
+El comprobante también permite continuar en la app con el enlace vigente.
+
+`POST /api/auth/paid-activation/demo/app/check-activation` recibe el correo
+ingresado en «Activa tu cuenta». Distingue cuenta registrada, ausencia de
+membresía activa pagada y compra no vinculada; solo informa si se puede usar un
+código, nunca lo devuelve ni envía correo. `complete-manual` verifica el
+código y crea la cuenta en la misma transacción que vincula el pago y limpia
+los dos campos del código. La comprobación y el alta tienen límites por IP y
+por correo. La referencia de soporte por sí sola no sirve como comprobante.
+El código prueba la compra, no el acceso a la bandeja de correo. El flujo
+anterior del enlace de bienvenida sigue disponible para compras sin código.
+
+### Confirmación del buzón después del alta (AWA-110)
+
+El alta con código o enlace del comprobante deja el correo sin confirmar.
+La transacción de alta conserva el vínculo y encola otra revisión del
+correo de bienvenida. Al abrir el enlace recibido en ese buzón, la app
+reutiliza `prepare-account` y su flujo de inicio de sesión existente. El
+ticket resultante solo puede canjearse en `/app/redeem` por la misma cuenta
+vinculada con sesión de app vigente. No se vuelve a crear la cuenta, el
+perfil ni el vínculo. Los enlaces ya consumidos o de una revisión pasada
+no se aceptan, y el código o enlace del checkout nunca sustituyen al correo.
+
+Un operador autorizado de ERP puede usar
+`POST /api/auth/erp/subscriptions/{paymentId}/resend-email` para enviar una
+revisión nueva a la dirección original si sigue siendo el correo no confirmado
+de la cuenta vinculada y activa. No se cambia el destinatario ni se reabre
+el canje del pago. El reenvío público no habilita esta operación para cuentas
+vinculadas. El restablecimiento de contraseña requiere el correo confirmado.
+
 ## Verificación y pendientes de lanzamiento
 
 Para preparar Staging y el enlace móvil, consulta [la configuración del
 correo de membresía](../communications/transactional-email-v1.md#bienvenida-de-membresía-simulada).
 La [prueba Playwright de Auth](../../../tests/CoppAddresd.Auth.E2EHost/paid-welcome.mjs)
 verifica el checkout, la entrega SMTP y el contrato del alta nativa.
+La prueba PostgreSQL `PaidLinkedEmailVerificationTests` comprueba ambas variantes
+de alta, separación de comprobantes, vigencia de la sesión, canje concurrente,
+reenvío de ERP y recuperación condicionada a la confirmación.
+Para verificar la entrega real en Mailpit, ejecutar
+`tests/CoppAddresd.Auth.E2EHost/app-email-activation.mjs` con
+`COP_CHECKOUT_QA_AUTH`, `COP_CHECKOUT_QA_ORIGIN` y `COP_CHECKOUT_QA_MAILPIT`
+apuntando a servicios de prueba en loopback. La prueba no usa destinatarios
+reales ni abre el dominio del enlace.
 
 El repositorio web también contiene pruebas Playwright de checkout.
 `e2e/paid-membership-lifecycle.mjs` verifica ciclo, recarga, replay, conflicto,

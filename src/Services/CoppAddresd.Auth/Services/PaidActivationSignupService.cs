@@ -23,7 +23,8 @@ public sealed record PaidSignupResult(PaidSetupView? View, string? ErrorCode = n
 public sealed partial class PaidActivationSignupService(
     AuthDbContext db,
     UserManager<ApplicationUser> users,
-    PaidActivationDemoSettings settings)
+    PaidActivationDemoSettings settings,
+    PaidActivationLinks links)
 {
     public Task<PaidSetupView?> GetAsync(PaidSetupProof proof, CancellationToken ct) =>
         GetCoreAsync(proof, forApp: false, deferConsent: false, ct);
@@ -41,6 +42,10 @@ public sealed partial class PaidActivationSignupService(
         if (activation is null || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow)
             || !settings.AllowsRecipient(activation.Email) || !proof.Matches(activation))
             return null;
+        if (proof.VerifyEmailFor is { } owner)
+            return forApp && !proof.FromCheckout && activation.RedeemedAt is not null && activation.LinkedUserId == owner
+                && await PaidActivationService.CanPrepareLinkedEmailAsync(db, users, activation, owner, ct)
+                ? new(activation.PaymentId, "sign_in_required", activation.Email) : null;
         if (!forApp && activation.RedeemedAt is null)
             return new(activation.PaymentId, "welcome", activation.Email);
         if (activation.RedeemedAt is not null)
@@ -74,10 +79,20 @@ public sealed partial class PaidActivationSignupService(
         CompleteCoreAsync(proof, new(firstName, lastName, "", "", password, []), null, "",
             forApp: true, deferConsent: true, ct);
 
+    public Task<PaidSignupResult> CompleteManualAccountAsync(Guid paymentId, string email, string code,
+        string firstName, string lastName, string password, CancellationToken ct) =>
+        CompleteCoreAsync(null, new(firstName, lastName, "", "", password, []), null, "",
+            forApp: true, deferConsent: true, ct, new ManualProof(paymentId, email, code));
+
+    private sealed record ManualProof(Guid PaymentId, string Email, string Code);
+
     private async Task<PaidSignupResult> CompleteCoreAsync(
-        PaidSetupProof proof, PaidSignupDetails request, string? ip, string userAgent,
-        bool forApp, bool deferConsent, CancellationToken ct)
+        PaidSetupProof? proof, PaidSignupDetails request, string? ip, string userAgent,
+        bool forApp, bool deferConsent, CancellationToken ct, ManualProof? manual = null)
     {
+        if (proof?.VerifyEmailFor is not null)
+            return new(null, "invalid_activation_link");
+
         var firstName = request.FirstName.Trim();
         var lastName = request.LastName.Trim();
         var emergencyName = request.EmergencyName.Trim();
@@ -87,19 +102,34 @@ public sealed partial class PaidActivationSignupService(
             return new(null, "invalid_contact_details");
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var paymentId = manual?.PaymentId ?? proof!.PaymentId;
         var activation = await db.PaidActivations
-            .FromSqlInterpolated($"""SELECT * FROM auth."PaidActivations" WHERE "PaymentId" = {proof.PaymentId} FOR UPDATE""")
+            .FromSqlInterpolated($"""SELECT * FROM auth."PaidActivations" WHERE "PaymentId" = {paymentId} FOR UPDATE""")
             .SingleOrDefaultAsync(ct);
         if (activation is null || !PaidMembershipDemoService.IsActive(activation, DateTime.UtcNow)
             || !settings.AllowsRecipient(activation.Email))
-            return new(null, "invalid_activation_link");
+            return new(null, manual is null ? "invalid_activation_link" : "activation_paid_membership_not_found");
         // En la app, abrir o verificar el enlace no lo canjea. Solo se consume
         // junto con el alta. Un reintento del mismo ticket ya canjeado puede continuar.
-        var unredeemedAppLink = forApp && activation.RedeemedAt is null && proof.Matches(activation);
-        if (!unredeemedAppLink && !proof.OwnsRedeemedSession(activation))
-            return new(null, "invalid_activation_link");
-        if (activation.LinkedUserId is not null)
-            return new(Linked(activation));
+        var unredeemedAppLink = forApp && activation.RedeemedAt is null && proof?.Matches(activation) == true;
+        if (manual is not null)
+        {
+            if (!string.Equals(users.NormalizeEmail(activation.Email), users.NormalizeEmail(manual.Email), StringComparison.Ordinal))
+                return new(null, "invalid_activation_code");
+            if (activation.LinkedUserId is not null)
+                return new(null, "sign_in_required");
+            if (!links.MatchesActivationCode(activation, manual.Code, DateTime.UtcNow))
+                return new(null, "invalid_activation_code");
+        }
+        else
+        {
+            if (forApp && proof?.OwnsCompletedCheckout(activation) == true)
+                return new(Linked(activation));
+            if (!unredeemedAppLink && proof?.OwnsRedeemedSession(activation) != true)
+                return new(null, "invalid_activation_link");
+            if (activation.LinkedUserId is not null)
+                return new(Linked(activation));
+        }
 
         PaidAccountLegalDocumentCodes? codes = null;
         IReadOnlyList<PaidSetupDocument> documents = [];
@@ -130,7 +160,7 @@ public sealed partial class PaidActivationSignupService(
             Id = Guid.NewGuid(),
             UserName = activation.Email,
             Email = activation.Email,
-            EmailConfirmed = true,
+            EmailConfirmed = manual is null && proof?.FromCheckout != true,
             FirstName = firstName,
             LastName = lastName
         };
@@ -170,9 +200,25 @@ public sealed partial class PaidActivationSignupService(
                 """, ct);
         }
 
-        if (unredeemedAppLink)
-            activation.RecordRedemption(now, proof.SessionId, proof.ExpiresAt.UtcDateTime);
+        if (manual is not null)
+            activation.RecordRedemption(now, null, null);
+        else if (unredeemedAppLink)
+            activation.RecordRedemption(now, proof!.SessionId, proof.ExpiresAt.UtcDateTime);
         activation.LinkedUserId = user.Id;
+        activation.ActivationCodeHash = null;
+        activation.ActivationCodeExpiresAt = null;
+        if (!user.EmailConfirmed)
+        {
+            // La prueba de compra no demuestra acceso al buzón. Se emite un
+            // correo nuevo después del alta sin reabrir el vínculo del pago.
+            activation.LastEmailRequestedAt = now;
+            activation.NextEmailAttemptAt = now;
+            // Un envío de bienvenida en curso lleva el enlace de la revisión anterior:
+            // liberar el arrendamiento evita esperar a que venza para el correo nuevo.
+            activation.EmailLeaseUntil = null;
+            activation.EmailRevision++;
+            activation.EmailAttempts = 0;
+        }
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new(Linked(activation));

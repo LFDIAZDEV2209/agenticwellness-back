@@ -7,6 +7,8 @@ public sealed class PaidActivation
     public bool MembershipPaid { get; set; } = true;
     public int MembershipRevision { get; set; }
     public byte[]? CheckoutKeyHash { get; set; }
+    public byte[]? ActivationCodeHash { get; set; }
+    public DateTime? ActivationCodeExpiresAt { get; set; }
 
     public Guid PaymentId { get; set; }
     public string SupportReference { get; set; } = null!;

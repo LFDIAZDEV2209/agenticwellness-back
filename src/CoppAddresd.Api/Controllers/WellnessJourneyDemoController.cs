@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CoppAddresd.Api.BackgroundJobs;
 using CoppAddresd.Api.Configuration;
 using CoppAddresd.Api.Context;
@@ -26,21 +27,22 @@ public sealed class WellnessJourneyDemoController(
         if (request.SubmissionId == Guid.Empty || request.Draft is null)
             return BadRequest(new { code = "invalid_submission" });
 
-        var draft = request.Draft;
+        var draft = request.Draft with { Name = request.Draft.Name?.Trim() };
         if (Validate(draft) is { } issue)
             return UnprocessableEntity(new { issue.Code, issues = new[] { issue } });
 
         // El aviso pertenece al cuestionario. El backend ya verificó ambos
-        // recibos legales reales. Ignorar el reloj del cliente al reintentar.
+        // recibos legales reales. El nombre es una captura de perfil, no una
+        // entrada de generación; excluirlo conserva la identidad de envíos previos.
         var data = JsonSerializer.Serialize(draft, JsonSerializerOptions.Web);
         var comparable = JsonSerializer.SerializeToUtf8Bytes(
-            draft with { Terms = draft.Terms! with { AcceptedAt = null } }, JsonSerializerOptions.Web);
+            draft with { Name = null, Terms = draft.Terms! with { AcceptedAt = null } }, JsonSerializerOptions.Web);
         var hash = Convert.ToHexStringLower(SHA256.HashData(comparable));
         var job = await store.SubmitAsync(access!, request.SubmissionId, hash, data, ct);
         if (job is null)
             return Conflict(new { code = "submission_conflict" });
 
-        return JobResponse(job);
+        return JobResponse(await store.RecoverMissingMotorAsync(access!, job, ct));
     }
 
     [HttpGet("latest")]
@@ -71,7 +73,8 @@ public sealed class WellnessJourneyDemoController(
         if (error is not null)
             return error;
         var job = await store.GetAsync(access!, generationId, ct);
-        return job is null ? NotFound(new { code = "no_generation" }) : Ok(ToResult(job));
+        return job is null ? NotFound(new { code = "no_generation" })
+            : Ok(ToResult(await store.RecoverMissingMotorAsync(access!, job, ct)));
     }
 
     private async Task<(WellnessJourneyAccess?, IActionResult?)> GetAccessAsync(CancellationToken ct)
@@ -119,11 +122,11 @@ public sealed class WellnessJourneyDemoController(
         };
     }
 
-    private static GateIssue? Validate(JourneyDraft draft)
+    internal static GateIssue? Validate(JourneyDraft draft)
     {
         if (draft.Terms is not { Version: "wellness-v1-2026-11", AcceptedAt: not null })
             return new("terms", 6, "terms", "Falta aceptar los términos y el aviso de bienestar.");
-        if (draft.Goal != "bajar")
+        if (draft.Goal is not ("bajar" or "masa" or "def"))
             return new("unsupported_goal", 0, "goal", "Selecciona tu objetivo.");
         if (draft.Sex is not ("F" or "M"))
             return new("unanswered", 1, "sex", "Indica tu sexo para calcular el gasto energético.");
@@ -148,7 +151,8 @@ public sealed class WellnessJourneyDemoController(
         // Los umbrales replican la compuerta del cuestionario que usa la app.
         if (draft.Age < 18)
             return new("age", 1, "age", "Esta versión es para mayores de 18 años.");
-        if (draft.WeightKg.Value < 18.5m * draft.HeightCm.Value * draft.HeightCm.Value / 10_000m)
+        if (draft.Goal is ("bajar" or "def")
+            && draft.WeightKg.Value < 18.5m * draft.HeightCm.Value * draft.HeightCm.Value / 10_000m)
             return new("bmi", 0, "goal", "Con tu IMC actual no se recomienda un objetivo de bajar o definir. Elige subir masa muscular o consulta a un profesional.");
         if (draft.Parq.Contains(1) && !draft.DoctorConfirmed)
             return new("doctor", 4, "doctorConfirmed", "Marcaste una respuesta de seguridad del ejercicio. Consulta primero a tu médico y confírmalo para continuar.");
@@ -157,12 +161,13 @@ public sealed class WellnessJourneyDemoController(
         return null;
     }
 
-    private sealed record GateIssue(string Code, int Step, string Field, string MessageKey);
+    internal sealed record GateIssue(string Code, int Step, string Field, string MessageKey);
     public sealed record SubmitJourneyRequest(Guid SubmissionId, JourneyDraft? Draft);
     public sealed record RetryJourneyRequest(int ExpectedAttempts);
     public sealed record JourneyTerms(string? Version, DateTimeOffset? AcceptedAt);
     public sealed record JourneyDraft(
         string? Goal, string? Sex, int? Age, decimal? HeightCm, decimal? WeightKg, decimal? WaistCm,
         decimal? TargetWeightKg, int? Activity, string? Pace, bool Vegetarian, bool DairyFree,
-        int?[]? Parq, int?[]? Nqs, bool DoctorConfirmed, bool NutritionistConfirmed, JourneyTerms? Terms);
+        int?[]? Parq, int?[]? Nqs, bool DoctorConfirmed, bool NutritionistConfirmed, JourneyTerms? Terms,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null);
 }
