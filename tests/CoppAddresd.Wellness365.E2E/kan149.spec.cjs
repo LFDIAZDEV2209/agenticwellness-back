@@ -9,6 +9,17 @@ const paramsPath = '/v1/engine/params';
 const historyPath = '/api/v1/erp/motor365/parameters/versions';
 const draftsPath = '/api/v1/erp/motor365/parameters/drafts';
 const headers = ({ accessToken }) => ({ Authorization: 'Bearer ' + accessToken });
+const draftEditorName = 'Crear borrador de parámetros';
+const floorLabel = 'Piso energético femenino';
+
+async function routeParameterApi(browserContext) {
+  for (const path of [paramsPath, historyPath, draftsPath]) {
+    await browserContext.route('**' + path + '**', async route => {
+      const url = new URL(route.request().url());
+      await route.fulfill({ response: await route.fetch({ url: api + url.pathname + url.search }) });
+    });
+  }
+}
 
 async function checked(reply, status = 200) {
   expect(reply.status(), await reply.text()).toBe(status);
@@ -44,12 +55,9 @@ test('un cambio de parámetros sin revisión no se publica ni llega al plan de A
     await connectClients(appContext, app, erpContext, erp, { api, erpOrigin, appOrigin, instant });
     await erpContext.route('**/api/auth/me', route => route.fulfill({ json: {
       id: erp.userId, email: 'qa@example.invalid', firstName: 'Admin', lastName: 'QA',
-      roles: ['clinical_admin'], permissions: [],
+      roles: ['clinical_admin'], permissions: ['Wellness.Parameters.Publish'],
     } }));
-    await erpContext.route('**' + historyPath + '**', async route => {
-      const url = new URL(route.request().url());
-      await route.fulfill({ response: await route.fetch({ url: api + url.pathname + url.search }) });
-    });
+    await routeParameterApi(erpContext);
     const [erpPage, appPage] = await Promise.all([erpContext.newPage(), appContext.newPage()]);
     await appPage.clock.setFixedTime(new Date(instant));
     const initialDay = await readAntaresDay(appPage, () => appPage.goto(appOrigin));
@@ -62,8 +70,7 @@ test('un cambio de parámetros sin revisión no se publica ni llega al plan de A
     });
     await expect(current).toContainText('Versión 1');
 
-    // Este cliente puede editar parámetros; eso no acredita una revisión del contenido.
-    // El ERP actual solo permite consultar el historial, por eso se usa la ruta real de escritura.
+    // Intentar la escritura legada comprueba que ni un editor autorizado puede omitir la revisión.
     const reason = 'KAN-149 · cambio sin firma';
     const attempt = await request.put(paramsPath, { ...options, data: {
       params: { floorF: 2500 }, expectedVersion: before.params_version, reason,
@@ -98,7 +105,7 @@ test('un cambio de parámetros sin revisión no se publica ni llega al plan de A
   }
 });
 
-test('solo una firma elegible habilita la publicación; Antares muestra el aviso al vencer', async ({ browser, request }) => {
+test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al vencer', async ({ browser, request }) => {
   await checked(await request.post('/fixture/reset', {
     data: { postgres: true, instant: '2026-01-01T18:00:00Z' },
   }), 204);
@@ -108,39 +115,52 @@ test('solo una firma elegible habilita la publicación; Antares muestra el aviso
     ['app', 'erp-clinical-admin', 'erp-content-reviewer', 'erp-content-reviewer-ineligible'].map(session));
   const before = await checked(await request.get(paramsPath, { headers: headers(publisher) }));
   const validUntil = '2026-01-16T00:00:00Z';
-  const draft = await checked(await request.post(draftsPath, { headers: headers(publisher), data: {
-    params: { floorF: before.params.floorF === 2500 ? 2400 : 2500 }, reason: 'Candidato KAN-149',
-    expectedVersion: before.params_version,
-  } }));
-  const draftPath = draftsPath + '/' + draft.id;
-  expect(draft).toMatchObject({ area: 'nutrition', status: 'pending', baseVersion: before.params_version });
-  expect(draft.hash).toMatch(/^[a-f0-9]{64}$/);
-  await checked(await request.post(draftPath + '/publish', { headers: headers(publisher) }), 409);
+  const reason = 'Candidato AWA-141';
+  const floorF = before.params.floorF === 2500 ? 2400 : 2500;
+  const expectedDraft = { params: { floorF }, reason, expectedVersion: before.params_version };
   const erpContext = await browser.newContext({ locale: 'es-CO', timezoneId: 'UTC' });
   const reviewerContext = await browser.newContext({ locale: 'es-CO', timezoneId: 'UTC' });
   const context = await browser.newContext({ locale: 'es-CO', viewport: { width: 390, height: 844 } });
   try {
     await connectClients(context, app, erpContext, publisher, { api, appOrigin, erpOrigin, instant });
     await connectClients(reviewerContext, reviewer, null, null, { api, appOrigin: erpOrigin, instant });
-    async function openReview(browserContext, auth, role) {
+    async function openReview(browserContext, auth, role, permission) {
       await browserContext.route('**/api/auth/me', route => route.fulfill({ json: {
         id: auth.userId, email: 'qa@example.invalid', firstName: 'Persona', lastName: 'QA',
-        roles: [role], permissions: [],
+        roles: [role], permissions: [permission],
       } }));
-      for (const path of [draftsPath, historyPath]) {
-        await browserContext.route('**' + path + '**', async route => {
-          const url = new URL(route.request().url());
-          await route.fulfill({ response: await route.fetch({ url: api + url.pathname + url.search }) });
-        });
-      }
+      await routeParameterApi(browserContext);
       const page = await browserContext.newPage();
       await page.goto(erpOrigin + '/settings/motor365-parameters');
       const review = page.getByRole('region', { name: 'Revisión profesional de parámetros' });
       await expect(review).toBeVisible();
-      await review.getByText('Candidato KAN-149', { exact: true }).click();
       return { page, review };
     }
-    const { page: erpPage, review } = await openReview(erpContext, publisher, 'clinical_admin');
+
+    const { page: erpPage, review } = await openReview(
+      erpContext, publisher, 'clinical_admin', 'Wellness.Parameters.Publish');
+    const editor = erpPage.getByRole('region', { name: draftEditorName, exact: true });
+    const floor = editor.getByLabel(floorLabel, { exact: true });
+    await expect(floor).toHaveValue(String(before.params.floorF));
+    await floor.fill(String(floorF));
+    await editor.getByLabel('Motivo del cambio', { exact: true }).fill(reason);
+    const [stageResponse] = await Promise.all([
+      erpPage.waitForResponse(response => new URL(response.url()).pathname === draftsPath
+        && response.request().method() === 'POST'),
+      editor.getByRole('button', { name: 'Guardar borrador', exact: true }).click(),
+    ]);
+    expect(stageResponse.request().postDataJSON()).toEqual(expectedDraft);
+    const draft = await checked(stageResponse);
+    expect(draft).toMatchObject({
+      area: 'nutrition', status: 'pending', baseVersion: before.params_version, parameters: { floorF },
+    });
+    expect(draft.hash).toMatch(/^[a-f0-9]{64}$/);
+    const draftPath = draftsPath + '/' + draft.id;
+    await checked(await request.post(draftPath + '/publish', { headers: headers(publisher) }), 409);
+    expect(await checked(await request.get(paramsPath, { headers: headers(publisher) }))).toEqual(before);
+
+    const draftButton = panel => panel.getByRole('button').filter({ hasText: reason });
+    await draftButton(review).click();
     await expect(review.getByRole('button', { name: 'Publicar revisión' })).toBeDisabled();
     const approval = { hash: draft.hash, validUntil, notes: 'Firma sintética QA' };
     await checked(await request.post(draftPath + '/approve', { headers: headers(publisher), data: approval }), 403);
@@ -148,7 +168,11 @@ test('solo una firma elegible habilita la publicación; Antares muestra el aviso
     await checked(await request.post(draftPath + '/approve', { headers: headers(reviewer), data: {
       ...approval, hash: '0'.repeat(64),
     } }), 409);
-    const signer = await openReview(reviewerContext, reviewer, 'content_reviewer');
+    const signer = await openReview(
+      reviewerContext, reviewer, 'content_reviewer', 'Wellness.Content.Approve');
+    await draftButton(signer.review).click();
+    await expect(signer.page.getByRole('region', { name: draftEditorName, exact: true })).toHaveCount(0);
+    await checked(await request.post(draftsPath, { headers: headers(reviewer), data: expectedDraft }), 403);
     await expect(signer.review.getByRole('table', { name: 'Diferencias de parámetros' })).toBeVisible();
     await signer.review.getByLabel('Válido hasta').fill(validUntil.slice(0, 16));
     await signer.review.getByLabel('Notas de revisión').fill(approval.notes);
@@ -164,7 +188,7 @@ test('solo una firma elegible habilita la publicación; Antares muestra el aviso
     expect(Date.parse(approved.approval.validUntil)).toBe(Date.parse(validUntil));
     await checked(await request.post(draftPath + '/publish', { headers: headers(reviewer) }), 403);
     await erpPage.reload();
-    await review.getByText('Candidato KAN-149', { exact: true }).click();
+    await draftButton(review).click();
     await expect(review.getByText('QA-NUT-149', { exact: true })).toBeVisible();
     const [publicationResponse] = await Promise.all([
       erpPage.waitForResponse(response => new URL(response.url()).pathname === draftPath + '/publish'),
@@ -212,6 +236,10 @@ test('solo una firma elegible habilita la publicación; Antares muestra el aviso
       .toMatchObject({ currentVersion: published.publishedVersion });
     expect(await Promise.all([published.publishedVersion, replacement.publishedVersion].map(readRevision)))
       .toEqual(historyBefore);
+
+    // La versión activa queda en la revisión previa; un borrador se basa en la última publicación.
+    await erpPage.reload();
+    await expect(floor).toHaveValue(String(changedFloor));
 
     await checked(await request.put('/fixture/clock', { data: { instant: validUntil } }), 204);
     const [response] = await Promise.all([

@@ -20,10 +20,10 @@ El plan conectado de Antares y Perfil 360 omiten únicamente el catálogo afecta
 
 Los cambios están preparados sobre la API #54 y el ERP #28 de KAN-148 y Antares `dev`. Cada entorno configura `Motor365ContentReview:Enabled=true` para habilitar el flujo y bloquear la escritura directa `PUT /v1/engine/params`. Antes de habilitarlo, la referencia existente sigue operativa. Una vez hecha una publicación gobernada, deshabilitar la interfaz no reactiva el PUT legado ni permite servir revisiones vencidas o revocadas.
 
-- El rol global ERP `clinical_admin` prepara y publica. `content_reviewer` firma. El mismo actor no puede crear y firmar, ni firmar y publicar la misma revisión.
+- El ERP exige el permiso global `Wellness.Parameters.Publish` para preparar y publicar, y `Wellness.Content.Approve` para firmar. El host aislado de pruebas representa estos permisos con los roles `clinical_admin` y `content_reviewer`. El mismo actor no puede crear y firmar, ni firmar y publicar la misma revisión.
 - Cada entrada de `Motor365ContentReview:Matrix` contiene `Area`, `OrganizationId`, `ProfessionalTypeId`, `StateId` y `LicenseType`. No hay comodines ni entradas por defecto. El servidor verifica el empleado activo, la licencia, su jurisdicción y sus fechas con el reloj UTC. La fecha de fin de la aprobación es exclusiva.
 - Las entradas de `playwright.kan149.config.cjs` son **ficticias**. Para un entorno real, configurar las entradas válidas para ese entorno y usar firmas reales. La revisión de contenido real sigue en [AWA-167](https://fyatech.atlassian.net/browse/AWA-167).
-- El futuro editor de parámetros entrega el borrador a `POST /api/v1/erp/motor365/parameters/drafts` con `params` (cambios parciales), `reason` y `expectedVersion`. La publicación requiere que la base siga siendo la última publicada. Un objeto `params` vacío mantiene la misma huella para renovar la firma sin cambiar valores clínicos, manteniendo la evidencia de la revisión anterior. El editor completo de parámetros sigue en [AWA-141](https://fyatech.atlassian.net/browse/AWA-141).
+- El editor de [AWA-141](https://fyatech.atlassian.net/browse/AWA-141) guarda un borrador con `POST /api/v1/erp/motor365/parameters/drafts`, `params` (cambios parciales), `reason` y `expectedVersion`. La base es la última revisión publicada, aunque el plan esté sirviendo una anterior tras una revocación. Guardar no publica ni modifica el plan. El API también admite `params: {}` para renovar una firma sin cambiar valores clínicos ni reescribir el historial.
 
 ## Ejecución local
 
