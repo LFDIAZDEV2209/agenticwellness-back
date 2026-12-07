@@ -182,15 +182,22 @@ test('solo una firma elegible habilita la publicación; Antares muestra el aviso
     expect(day).not.toHaveProperty('approval');
     expect(day.nutrition.kcal).toBe(draft.parameters.floorF);
 
+    const changedFloor = draft.parameters.floorF === 2500 ? 2400 : 2500;
     const next = await checked(await request.post(draftsPath, { headers: headers(publisher), data: {
-      params: { floorF: 2400 }, reason: 'Revisión KAN-149 que se revocará', expectedVersion: published.publishedVersion,
+      params: { floorF: changedFloor }, reason: 'Revisión KAN-149 que se revocará', expectedVersion: published.publishedVersion,
     } }));
     const nextPath = draftsPath + '/' + next.id;
     await checked(await request.post(nextPath + '/approve', { headers: headers(reviewer), data: {
       ...approval, hash: next.hash,
     } }));
-    await checked(await request.post(nextPath + '/publish', { headers: headers(publisher) }));
-    expect((await readAntaresDay(page, () => page.reload())).params_version).toBe(published.publishedVersion + 1);
+    const replacement = await checked(await request.post(nextPath + '/publish', { headers: headers(publisher) }));
+    const changedDay = await readAntaresDay(page, () => page.reload());
+    expect(replacement.publishedVersion).toBe(published.publishedVersion + 1);
+    expect(changedDay.params_version).toBe(replacement.publishedVersion);
+    expect(changedDay.nutrition.kcal).toBe(changedFloor);
+    expect(changedDay.nutrition.kcal).not.toBe(day.nutrition.kcal);
+    const readRevision = version => request.get(historyPath + '/' + version, { headers: headers(publisher) }).then(checked);
+    const historyBefore = await Promise.all([published.publishedVersion, replacement.publishedVersion].map(readRevision));
     const revoked = await checked(await request.post(nextPath + '/revoke', { headers: headers(reviewer), data: {
       reason: 'Retiro sintético QA',
     } }));
@@ -198,9 +205,13 @@ test('solo una firma elegible habilita la publicación; Antares muestra el aviso
       status: 'revoked', revocation: { revokedBy: reviewer.userId, reason: 'Retiro sintético QA' },
     });
     await checked(await request.post(nextPath + '/publish', { headers: headers(publisher) }), 409);
-    expect((await readAntaresDay(page, () => page.reload())).params_version).toBe(published.publishedVersion);
+    const restoredDay = await readAntaresDay(page, () => page.reload());
+    expect(restoredDay.params_version).toBe(published.publishedVersion);
+    expect(restoredDay.nutrition).toEqual(day.nutrition);
     expect(await checked(await request.get(historyPath, { headers: headers(publisher) })))
       .toMatchObject({ currentVersion: published.publishedVersion });
+    expect(await Promise.all([published.publishedVersion, replacement.publishedVersion].map(readRevision)))
+      .toEqual(historyBefore);
 
     await checked(await request.put('/fixture/clock', { data: { instant: validUntil } }), 204);
     const [response] = await Promise.all([
@@ -209,7 +220,8 @@ test('solo una firma elegible habilita la publicación; Antares muestra el aviso
     ]);
     await checked(response, 409);
     expect(await response.json()).toMatchObject({ status: { code: 'content_review_unavailable' } });
-    await expect(page.getByText('Parte de tu plan está pendiente de revisión profesional.', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Tu Plan de Bienestar', { exact: true })
+      .getByText('Parte de tu plan está pendiente de revisión profesional.', { exact: true })).toBeVisible();
     expect(await checked(await request.get(draftPath, { headers: headers(publisher) })))
       .toMatchObject({ status: 'expired', publishedVersion: published.publishedVersion });
     await erpPage.reload();
