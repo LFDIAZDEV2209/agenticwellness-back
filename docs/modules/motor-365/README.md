@@ -178,7 +178,9 @@ terminar.
 ## API v1 (KAN-130)
 
 La API de CoppAddresd publica el OpenAPI de Motor 365 en
-`/swagger/motor365/swagger.json`. El [contrato versionado](../../api/motor365/v1/openapi.json)
+`/swagger/motor365/swagger.json`. Fuera de desarrollo también lo publica en
+`/api/v1/openapi/motor365.json`, que es la ruta que el balanceador de producción
+envía a la API (solo reenvía `/api/v1/*`; AWA-123). El [contrato versionado](../../api/motor365/v1/openapi.json)
 describe las 13 operaciones y la [matriz de paridad](../../api/KAN-130-parity.md)
 registra las diferencias con el kit v5.2. El listado de personas del ERP
 usa `GET /api/v1/patients` con paginación y alcance.
