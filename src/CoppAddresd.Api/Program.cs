@@ -320,8 +320,14 @@ if (app.Environment.IsDevelopment())
 }
 
 if (!app.Environment.IsDevelopment())
+{
     app.UseWhen(context => context.Request.Path.Equals("/swagger/motor365/swagger.json"),
         branch => branch.UseSwagger());
+    // El ALB de producción solo envía /api/v1/* a esta API, así que la ruta
+    // /swagger/... nunca llega. Se publica el mismo documento bajo /api/v1.
+    app.UseWhen(context => context.Request.Path.Equals("/api/v1/openapi/motor365.json"),
+        branch => branch.UseSwagger(options => options.RouteTemplate = "api/v1/openapi/{documentName}.json"));
+}
 
 app.UseCors(ApplicationServiceExtensions.CorsPolicyName);
 app.UseHttpsRedirection();

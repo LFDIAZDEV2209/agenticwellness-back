@@ -101,6 +101,10 @@ public sealed class Motor365ApiContractTests
         });
         using var client = app.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         var published = await client.GetStringAsync("/swagger/motor365/swagger.json");
+        // Ruta que el ALB de producción sí envía a la API (solo reenvía /api/v1/*).
+        var publishedUnderApi = await client.GetStringAsync("/api/v1/openapi/motor365.json");
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(published), JsonNode.Parse(publishedUnderApi)),
+            "/api/v1/openapi/motor365.json debe servir el mismo documento que /swagger/motor365/swagger.json.");
         var document = app.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("motor365");
         Assert.Empty(document.Validate(ValidationRuleSet.GetDefaultRuleSet()));
 
