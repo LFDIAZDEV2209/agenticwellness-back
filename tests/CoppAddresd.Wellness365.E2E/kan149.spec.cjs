@@ -113,6 +113,18 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
   const session = client => request.get('/fixture/session/' + client).then(checked);
   const [app, publisher, reviewer, ineligible] = await Promise.all(
     ['app', 'erp-clinical-admin', 'erp-content-reviewer', 'erp-content-reviewer-ineligible'].map(session));
+  const appHeaders = headers(app);
+  await checked(await request.put('/api/v1/people/me/logs/14', { headers: appHeaders, data: {
+    adh: 0.9, sleep: 7, energy: 4, pain: 0, sym: [], w: 79, waist: 84, ex: true,
+  } }), 204);
+  const readRecordedLogs = async () => {
+    const plan = await checked(await request.get('/api/v1/people/me/plan?includeSync=true', { headers: appHeaders }));
+    return plan.sync.logs;
+  };
+  const recordedLogs = await readRecordedLogs();
+  expect(recordedLogs).toEqual([{
+    day: 14, date: '2026-01-14', adherence: 0.9, weightKg: 79, waistCm: 84, completedExercise: true,
+  }]);
   const before = await checked(await request.get(paramsPath, { headers: headers(publisher) }));
   const validUntil = '2026-01-16T00:00:00Z';
   const reason = 'Candidato AWA-141';
@@ -205,6 +217,7 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
     expect(day.requiresLiveContentReview).toBe(true);
     expect(day).not.toHaveProperty('approval');
     expect(day.nutrition.kcal).toBe(draft.parameters.floorF);
+    expect(await readRecordedLogs()).toEqual(recordedLogs);
 
     const changedFloor = draft.parameters.floorF === 2500 ? 2400 : 2500;
     const next = await checked(await request.post(draftsPath, { headers: headers(publisher), data: {
@@ -220,6 +233,7 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
     expect(changedDay.params_version).toBe(replacement.publishedVersion);
     expect(changedDay.nutrition.kcal).toBe(changedFloor);
     expect(changedDay.nutrition.kcal).not.toBe(day.nutrition.kcal);
+    expect(await readRecordedLogs()).toEqual(recordedLogs);
     const readRevision = version => request.get(historyPath + '/' + version, { headers: headers(publisher) }).then(checked);
     const historyBefore = await Promise.all([published.publishedVersion, replacement.publishedVersion].map(readRevision));
     const revoked = await checked(await request.post(nextPath + '/revoke', { headers: headers(reviewer), data: {
@@ -232,6 +246,7 @@ test('un borrador del ERP requiere firma; Antares recalcula, revierte y avisa al
     const restoredDay = await readAntaresDay(page, () => page.reload());
     expect(restoredDay.params_version).toBe(published.publishedVersion);
     expect(restoredDay.nutrition).toEqual(day.nutrition);
+    expect(await readRecordedLogs()).toEqual(recordedLogs);
     expect(await checked(await request.get(historyPath, { headers: headers(publisher) })))
       .toMatchObject({ currentVersion: published.publishedVersion });
     expect(await Promise.all([published.publishedVersion, replacement.publishedVersion].map(readRevision)))
