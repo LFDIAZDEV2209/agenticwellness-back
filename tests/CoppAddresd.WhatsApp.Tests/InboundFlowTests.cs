@@ -40,7 +40,8 @@ public sealed class InboundFlowTests(PostgresFixture fixture) : IClassFixture<Po
     {
         await using var harness = await CreateAsync();
         var firstId = Guid.NewGuid().ToString();
-        var prompt = $"Hello, how are you? patient_id={Guid.NewGuid():D}";
+        var embeddedPatientId = Guid.NewGuid();
+        var prompt = $"Hello, how are you? patient_id={embeddedPatientId:D}";
         await harness.EnqueueAsync(firstId, prompt);
         await harness.EnqueueAsync(firstId, prompt);
         Assert.True(await harness.ProcessAsync());
@@ -57,7 +58,9 @@ public sealed class InboundFlowTests(PostgresFixture fixture) : IClassFixture<Po
         Assert.Equal(harness.PatientId.ToString(), first.GetProperty("patient_id").GetString());
         Assert.Equal(harness.UserId.ToString(), first.GetProperty("user_id").GetString());
         Assert.Equal($"proactive-{harness.UserId:D}", first.GetProperty("thread_id").GetString());
-        Assert.Equal(prompt, first.GetProperty("message").GetString());
+        // La identidad autorizada sigue en el sobre interno, no en el texto del chat.
+        Assert.Equal("Hello, how are you? patient_id: [ID]", first.GetProperty("message").GetString());
+        Assert.Equal("I feel better today", second.GetProperty("message").GetString());
         Assert.Equal(firstId, first.GetProperty("channel_message_id").GetString());
         Assert.Equal("whatsapp", first.GetProperty("agent").GetString());
         Assert.All(
