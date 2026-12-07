@@ -27,7 +27,7 @@ public sealed class TransactionalEmailTests
     [InlineData("BIEN-01", "Bienvenido a Agentic Wellness IA, Ana. Tu acceso ya está listo", "Welcome to Agentic Wellness IA, Ana. Your account is ready")]
     [InlineData("ACT-01", "Tu cuenta de Agentic Wellness IA está activa", "Your Agentic Wellness IA account is active")]
     [InlineData("ACT-02", "Ana, te falta un paso para empezar", "Ana, you’re one step away from getting started")]
-    [InlineData("PWD-01", "Restablece tu contraseña de Agentic Wellness IA", "Reset your Agentic Wellness IA password")]
+    [InlineData("PWD-01", "Crea una contraseña para tu cuenta de Agentic Wellness IA", "Create a password for your Agentic Wellness IA account")]
     [InlineData("NUT-01", "Ana, tu plan nutricional ya está listo", "Ana, your nutrition plan is ready")]
     [InlineData("NUT-02", "Tu plan nutricional fue actualizado", "Your nutrition plan was updated")]
     [InlineData("INV-01", "Inventario bajo: 6 días de A", "Low inventory: 6 days of A left")]

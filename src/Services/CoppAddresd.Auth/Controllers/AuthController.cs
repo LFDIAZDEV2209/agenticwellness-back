@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using CoppAddresd.Auth.Exceptions;
 using CoppAddresd.Auth.Interfaces;
 using CoppAddresd.Auth.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -49,9 +50,12 @@ public class AuthController : ControllerBase
         {
             result = await _authService.LoginAsync(request, ct);
         }
+        catch (AccountLockedException ex)
+        {
+            return Unauthorized(new { code = "account_locked", message = ex.Message });
+        }
         catch (InvalidOperationException ex)
         {
-            // Credenciales inválidas o cuenta bloqueada: mismo 401, mensaje claro.
             return Unauthorized(new { message = ex.Message });
         }
 

@@ -94,6 +94,14 @@ public sealed class EmailPasswordResetService(
                 ? PasswordResetResult.PasswordPolicy
                 : PasswordResetResult.InvalidLink;
 
+        // El canje acredita el control del buzón. Solo las cuentas sin
+        // contraseña pueden llegar al restablecimiento con correo no confirmado.
+        if (!user.EmailConfirmed)
+        {
+            user.EmailConfirmed = true;
+            await db.SaveChangesAsync(ct);
+        }
+
         var revokedAt = DateTime.UtcNow;
         await db.RefreshTokens.Where(t => t.UserId == user.Id && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, revokedAt), ct);
@@ -107,8 +115,7 @@ public sealed class EmailPasswordResetService(
 
     private async Task<bool> CanRecoverAsync(ApplicationUser user, CancellationToken ct) =>
         user.IsActive
-        && user.EmailConfirmed
-        && !string.IsNullOrWhiteSpace(user.Email)
+        && HasRecoverableEmail(user)
         && await db.UserApplications.AnyAsync(
             a => a.UserId == user.Id
                 && !a.IsSuspended
@@ -116,6 +123,10 @@ public sealed class EmailPasswordResetService(
                 && a.Application.Code == ApplicationCodes.App,
             ct)
         && !await patientAccess.IsBlockedAsync(user.Id, ct);
+
+    internal static bool HasRecoverableEmail(ApplicationUser user) =>
+        !string.IsNullOrWhiteSpace(user.Email)
+        && (user.EmailConfirmed || user.PasswordHash is null);
 
     private static string? Decode(string? value)
     {
