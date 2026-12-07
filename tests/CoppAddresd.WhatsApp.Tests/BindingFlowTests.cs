@@ -1,8 +1,14 @@
 using System.Collections.Concurrent;
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using CoppAddresd.Api.Controllers;
 using CoppAddresd.Application.Common;
+using CoppAddresd.Application.Services;
 using CoppAddresd.Application.DTOs.Ai;
 using CoppAddresd.Application.Features.Chat;
 using CoppAddresd.Application.Features.Patients;
@@ -17,6 +23,7 @@ using CoppAddresd.WhatsApp.Binding;
 using CoppAddresd.WhatsApp.Messaging;
 using CoppAddresd.WhatsApp.Persistence;
 using CoppAddresd.WhatsApp.Webhook;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -24,7 +31,9 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -100,25 +109,7 @@ public sealed class BindingFlowTests(PostgresFixture fixture) : IClassFixture<Po
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["ConnectionStrings:DefaultConnection"] = fixture.ConnectionString, ["WhatsApp:Auth:BaseUrl"] = "http://auth.test" }).Build();
         var collection = new ServiceCollection();
-        collection.AddLogging(builder => builder.AddProvider(logs));
-        collection.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<ChatCommand>());
-        collection.AddWhatsApp(config, options: WebhookTests.Options);
-        collection.AddSingleton<TimeProvider>(clock);
-        collection.AddDbContext<CoppAddresd.Infrastructure.Persistence.AppDbContext>(options => options.UseNpgsql(fixture.ConnectionString));
-        collection.AddScoped<IPatientBindingQuery, PatientBindingQuery>();
-        collection.AddScoped<IPatientChannelQuery, PatientChannelQuery>();
-        collection.AddSingleton(Substitute.For<IProgramAccompanimentQuery>());
-        collection.AddSingleton(Substitute.For<IAgentCatalogRepository>());
-        collection.AddSingleton(Substitute.For<IAgentRuntimeSyncService>());
-        collection.AddSingleton(Substitute.For<IProgramControlRepository>());
-        collection.AddSingleton<IOptions<ProgramControlSettings>>(Options.Create(new ProgramControlSettings()));
-        ai.ChatAsync(Arg.Any<ChatRequest>(), Arg.Any<CancellationToken>()).Returns(c => new ChatResponse("Respuesta del agente", c.Arg<ChatRequest>().ThreadId!));
-        collection.AddSingleton(ai);
-        var sender = Substitute.For<IWhatsAppMessageSender>();
-        sender.SendTextAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(c =>
-        { sent.Add(c.ArgAt<string>(1)); return new WhatsAppSendResult("wamid.reply"); });
-        collection.AddSingleton(sender);
-        collection.AddHttpClient<IWhatsAppOtpClient, AuthOtpClient>().ConfigurePrimaryHttpMessageHandler(() => authHost.GetTestServer().CreateHandler());
+        Register(collection, config);
         services = collection.BuildServiceProvider();
     }
 
@@ -411,6 +402,111 @@ public sealed class BindingFlowTests(PostgresFixture fixture) : IClassFixture<Po
         await Turn((await IssueCode()).Code);
         Assert.Contains("Número vinculado", sent[^1]);
         Assert.Empty(calls);
+    }
+
+    [Fact]
+    public async Task LinkEndpoints_IssueCodeForTheSignedInPatient_AndBotLinksWithIt()
+    {
+        var key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseTestServer();
+        builder.Host.UseDefaultServiceProvider(options => options.ValidateOnBuild = false);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["ConnectionStrings:DefaultConnection"] = fixture.ConnectionString, ["WhatsApp:Auth:BaseUrl"] = "http://auth.test" }).Build();
+        Register(builder.Services, config);
+        // El bot de esta prueba es el proveedor `services`; el host HTTP solo atiende la app.
+        builder.Services.RemoveAll<IHostedService>();
+        builder.Services.AddControllers().AddApplicationPart(typeof(WhatsAppLinkController).Assembly);
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<IPatientScopeActor, JwtActor>();
+        builder.Services.AddScoped<IPatientScopeStore, PatientScopeStore>();
+        builder.Services.AddScoped<IPatientScopeGuard, PatientScopeGuard>();
+        builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+        {
+            options.MapInboundClaims = false;
+            options.TokenValidationParameters = new()
+            {
+                ValidIssuer = "whatsapp-link-test", ValidAudiences = ["app", "erp"],
+                IssuerSigningKey = key, ValidateIssuerSigningKey = true
+            };
+        });
+        builder.Services.AddAuthorizationBuilder().AddPolicy(Motor365PlanController.PatientWritePolicy,
+            policy => policy.RequireAuthenticatedUser().RequireClaim("aud", "app"));
+        await using var app = builder.Build();
+        app.UseMiddleware<CoppAddresd.Api.Middleware.ExceptionHandlingMiddleware>();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapControllers();
+        await app.StartAsync();
+        using var http = app.GetTestClient();
+
+        string Token(Guid subject, string audience = "app") => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            "whatsapp-link-test", audience, [new Claim("sub", subject.ToString())], expires: DateTime.UtcNow.AddMinutes(5),
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)));
+        async Task<HttpResponseMessage> Send(HttpMethod method, string path, string? token)
+        {
+            using var request = new HttpRequestMessage(method, "/api/v1/people/me/whatsapp-link" + path);
+            if (token is not null) request.Headers.Authorization = new("Bearer", token);
+            return await http.SendAsync(request);
+        }
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(HttpMethod.Post, "/code", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Post, "/code", Token(userId, "erp"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Post, "/code", Token(Guid.NewGuid()))).StatusCode);
+
+        var token = Token(userId);
+        var status = await (await Send(HttpMethod.Get, "", token)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(status.GetProperty("available").GetBoolean());
+        Assert.False(status.GetProperty("linked").GetBoolean());
+        using var issued = await Send(HttpMethod.Post, "/code", token);
+        Assert.Equal(HttpStatusCode.OK, issued.StatusCode);
+        Assert.Contains("no-store", issued.Headers.CacheControl?.ToString());
+        var body = await issued.Content.ReadFromJsonAsync<JsonElement>();
+        var code = body.GetProperty("code").GetString()!;
+        Assert.Equal(clock.Now.AddMinutes(10), body.GetProperty("expiresAt").GetDateTimeOffset());
+
+        await Turn(code);
+        Assert.Contains("Número vinculado", sent[^1]);
+        Assert.Empty(calls);
+        status = await (await Send(HttpMethod.Get, "", token)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(status.GetProperty("linked").GetBoolean());
+        using var again = await Send(HttpMethod.Post, "/code", token);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal("already_linked", (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        await Turn("hola");
+        Assert.Equal("Respuesta del agente", sent[^1]);
+    }
+
+    private sealed class JwtActor(IHttpContextAccessor accessor) : IPatientScopeActor
+    {
+        public Guid? UserId => Guid.TryParse(accessor.HttpContext?.User.FindFirst("sub")?.Value, out var id) ? id : null;
+        public bool IsAdmin => false;
+        public Task<Guid?> ProfessionalIdAsync(CancellationToken ct) => Task.FromResult<Guid?>(null);
+        public Task<bool> HasPermissionAsync(string permission, CancellationToken ct) => Task.FromResult(false);
+    }
+
+    private void Register(IServiceCollection collection, IConfiguration config)
+    {
+        collection.AddLogging(builder => builder.AddProvider(logs));
+        collection.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<ChatCommand>());
+        collection.AddWhatsApp(config, options: WebhookTests.Options);
+        collection.AddSingleton<TimeProvider>(clock);
+        collection.AddDbContext<CoppAddresd.Infrastructure.Persistence.AppDbContext>(options => options.UseNpgsql(fixture.ConnectionString));
+        collection.AddScoped<IPatientBindingQuery, PatientBindingQuery>();
+        collection.AddScoped<IPatientChannelQuery, PatientChannelQuery>();
+        collection.AddSingleton(Substitute.For<IProgramAccompanimentQuery>());
+        collection.AddSingleton(Substitute.For<IAgentCatalogRepository>());
+        collection.AddSingleton(Substitute.For<IAgentRuntimeSyncService>());
+        collection.AddSingleton(Substitute.For<IProgramControlRepository>());
+        collection.AddSingleton<IOptions<ProgramControlSettings>>(Options.Create(new ProgramControlSettings()));
+        ai.ChatAsync(Arg.Any<ChatRequest>(), Arg.Any<CancellationToken>()).Returns(c => new ChatResponse("Respuesta del agente", c.Arg<ChatRequest>().ThreadId!));
+        collection.AddSingleton(ai);
+        var sender = Substitute.For<IWhatsAppMessageSender>();
+        sender.SendTextAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(c =>
+        { sent.Add(c.ArgAt<string>(1)); return new WhatsAppSendResult("wamid.reply"); });
+        collection.AddSingleton(sender);
+        collection.AddHttpClient<IWhatsAppOtpClient, AuthOtpClient>().ConfigurePrimaryHttpMessageHandler(() => authHost.GetTestServer().CreateHandler());
     }
 
     private async Task<WhatsAppLinkCode> IssueCode()
