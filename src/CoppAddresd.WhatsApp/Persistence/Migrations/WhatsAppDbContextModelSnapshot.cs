@@ -34,6 +34,13 @@ namespace CoppAddresd.WhatsApp.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("attempts");
 
+                    b.PrimitiveCollection<DateTimeOffset[]>("CodeAttemptsAt")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone[]")
+                        .HasColumnName("code_attempts_at")
+                        .HasDefaultValueSql("ARRAY[]::timestamptz[]");
+
                     b.Property<string>("ContactId")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
@@ -129,6 +136,57 @@ namespace CoppAddresd.WhatsApp.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("conversations", "whatsapp");
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.WhatsApp.LinkCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<byte[]>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("first_name");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("PatientId");
+
+                    b.ToTable("link_codes", "whatsapp", t =>
+                        {
+                            t.HasCheckConstraint("ck_link_codes_hash", "octet_length(code_hash) = 32");
+                        });
                 });
 
             modelBuilder.Entity("CoppAddresd.Domain.Entities.WhatsApp.MessageReceipt", b =>

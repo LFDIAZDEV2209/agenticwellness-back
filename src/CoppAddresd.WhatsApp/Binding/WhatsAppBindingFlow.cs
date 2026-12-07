@@ -10,9 +10,16 @@ using Microsoft.EntityFrameworkCore;
 namespace CoppAddresd.WhatsApp.Binding;
 
 public sealed class WhatsAppBindingFlow(WhatsAppDbContext db, ISender mediator, IPatientBindingQuery patients,
-    IWhatsAppOtpClient auth, TimeProvider clock)
+    IWhatsAppOtpClient auth, TimeProvider clock, WhatsAppLinkCodes codes, WhatsAppBindingOptions options)
 {
-    public const string Guide = "Puedes vincular este número sin contraseña: envía VINCULAR y después tu número de documento. Te enviaremos un código por SMS al teléfono registrado. También puedes registrarte en la app Agentic Wellness IA. Nunca envíes contraseñas.";
+    private const string AppCodeSteps = "Para vincular este número, abre la app Agentic Wellness IA, entra a Perfil > WhatsApp y envía aquí el código que aparece (por ejemplo AW-ABCD-2345).";
+    public const string Guide = AppCodeSteps + " También puedes enviar VINCULAR y después tu número de documento para recibir un código por SMS en el teléfono registrado. Nunca envíes contraseñas.";
+    /// <summary>Guía cuando la vinculación por documento está retirada (AWA-110).</summary>
+    public const string GuideAppOnly = AppCodeSteps + " El código vence a los 10 minutos. Nunca envíes contraseñas.";
+    private string CurrentGuide => options.LegacyDocumentEnabled ? Guide : GuideAppOnly;
+    private const string InvalidAppCode = "Ese código no es válido o ya venció. Genera uno nuevo en la app Agentic Wellness IA (Perfil > WhatsApp) y envíalo aquí.";
+    private const string AppCodeLimit = "Alcanzaste el límite de 5 códigos por hora. Intenta de nuevo cuando se libere la ventana de una hora.";
+    private const string AlreadyLinkedElsewhere = "Tu cuenta ya tiene otro número de WhatsApp vinculado. Escríbenos desde ese número o pide ayuda en la app Agentic Wellness IA.";
     internal static string GuideInApp(string language) =>
         language == "en"
             ? "This number isn't linked. Open the Agentic Wellness IA app to register or check the phone number on your account."
@@ -52,6 +59,18 @@ public sealed class WhatsAppBindingFlow(WhatsAppDbContext db, ISender mediator, 
         {
             session.State = BindingState.Ended;
             await FinishAsync(session, input, "Vinculación cancelada. Puedes registrarte en la app Agentic Wellness IA o enviar VINCULAR cuando quieras.", ct);
+            return;
+        }
+        if (WhatsAppLinkCodes.TryParse(text, out var appCode))
+        {
+            await RedeemAppCodeAsync(session, input, appCode, ct);
+            return;
+        }
+        if (!options.LegacyDocumentEnabled)
+        {
+            // Sin documento ni SMS: cualquier otro mensaje recibe la guía del código de la app.
+            await FinishAsync(session, input, command.Contains("contrasena") || command.Contains("password")
+                ? "No envíes contraseñas. " + GuideAppOnly : GuideAppOnly, ct);
             return;
         }
         if (command is "vincular" or "link")
@@ -101,6 +120,55 @@ public sealed class WhatsAppBindingFlow(WhatsAppDbContext db, ISender mediator, 
         if (!session.IsActive) session.Begin(now);
         var patient = await mediator.Send(new FindActivePatientForBindingQuery(text), ct);
         await SendAsync(session, input, patient, ct);
+    }
+
+    private async Task RedeemAppCodeAsync(BindingSession session, WhatsAppRawEvent input, string code, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        if (!session.CanTryCode(now)) { await FinishAsync(session, input, AppCodeLimit, ct); return; }
+        // Intento durable antes del canje: un fallo posterior no libera cupo para adivinar códigos.
+        session.RecordCodeAttempt(now);
+        await db.SaveChangesAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var owned = await db.BindingSessions.FromSqlInterpolated($"""
+            SELECT * FROM whatsapp.binding_sessions
+            WHERE id = {session.Id} AND lease_owner = {session.LeaseOwner} AND lease_until > {clock.GetUtcNow()}
+            FOR UPDATE
+            """).AsNoTracking().ToListAsync(ct);
+        if (owned.Count == 0)
+        {
+            db.Entry(session).State = EntityState.Unchanged;
+            input.Reply = Unavailable;
+            Scrub(input);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
+        var redeemed = await codes.RedeemAsync(code, ct);
+        string reply;
+        if (redeemed is null)
+            reply = InvalidAppCode;
+        else if (!await mediator.Send(new VerifyPatientChannelLinkQuery(redeemed.PatientId, redeemed.UserId), ct))
+        {
+            session.State = BindingState.Ended;
+            reply = Unavailable;
+        }
+        else
+        {
+            var linkId = Guid.NewGuid();
+            var linkedAt = clock.GetUtcNow();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO whatsapp.patient_links (id, patient_id, user_id, wa_id, first_name, language, opt_out, created_at, updated_at)
+                VALUES ({linkId}, {redeemed.PatientId}, {redeemed.UserId}, {input.WaId}, {redeemed.FirstName}, 'es', false, {linkedAt}, {linkedAt})
+                ON CONFLICT DO NOTHING
+                """, ct);
+            var linked = await db.PatientLinks.AsNoTracking().AnyAsync(x => x.WaId == input.WaId && x.PatientId == redeemed.PatientId, ct);
+            session.State = linked ? BindingState.Approved : BindingState.Ended;
+            reply = linked ? "Número vinculado. Ya puedes conversar con tu asistente en tu siguiente mensaje."
+                : await db.PatientLinks.AsNoTracking().AnyAsync(x => x.PatientId == redeemed.PatientId, ct) ? AlreadyLinkedElsewhere : Unavailable;
+        }
+        await FinishAsync(session, input, reply, ct);
+        await transaction.CommitAsync(ct);
     }
 
     private Task<PatientBindingIdentity?> CurrentPatientAsync(BindingSession session, CancellationToken ct) => session.PatientId is { } id

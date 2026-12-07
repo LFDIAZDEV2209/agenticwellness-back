@@ -54,7 +54,7 @@ public sealed class BindingFlowTests(PostgresFixture fixture) : IClassFixture<Po
     {
         await fixture.CreateAppSchemaAsync(CancellationToken.None);
         await using var db = fixture.CreateDb();
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM whatsapp.binding_sessions; DELETE FROM whatsapp.reminder_deliveries; DELETE FROM whatsapp.reminders; DELETE FROM whatsapp.raw_events; DELETE FROM whatsapp.conversations; DELETE FROM whatsapp.patient_links;", CancellationToken.None);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM whatsapp.link_codes; DELETE FROM whatsapp.binding_sessions; DELETE FROM whatsapp.reminder_deliveries; DELETE FROM whatsapp.reminders; DELETE FROM whatsapp.raw_events; DELETE FROM whatsapp.conversations; DELETE FROM whatsapp.patient_links;", CancellationToken.None);
         await using var app = fixture.CreateAppDb();
         app.PatientProfiles.Add(new PatientProfile { Id = patientId, UserId = userId, FirstName = "Paciente", LastName = "QA",
             DocumentNumber = document, PhoneCountryCode = "57", PhoneNumber = "3001234567" });
@@ -304,6 +304,125 @@ public sealed class BindingFlowTests(PostgresFixture fixture) : IClassFixture<Po
         await Process();
         Assert.False(await Process());
         Assert.Single(calls.Where(x => x.EndsWith("send-otp")));
+    }
+
+    [Theory]
+    [InlineData("{0}")]
+    [InlineData("vincular {0}")]
+    [InlineData("lower")]
+    public async Task AppCode_LinksWithoutDocumentSmsOrAuth_AndIsSingleUse(string shape)
+    {
+        var issued = await IssueCode();
+        var text = shape == "lower" ? issued.Code.ToLowerInvariant().Replace("-", " ") : string.Format(shape, issued.Code);
+        await Turn(text);
+        Assert.Contains("Número vinculado", sent[^1]);
+        Assert.Empty(calls);
+        await using var db = fixture.CreateDb();
+        var link = await db.PatientLinks.SingleAsync();
+        Assert.Equal((patientId, userId), (link.PatientId, link.UserId));
+        Assert.NotNull((await db.LinkCodes.SingleAsync()).UsedAt);
+        Assert.All(await db.RawEvents.ToListAsync(), input => Assert.Equal("[vinculación]", input.Text));
+        Assert.DoesNotContain(logs.Messages, x => x.Contains(issued.Code[3..7]));
+
+        await TurnFrom("573110000000", issued.Code);
+        Assert.Contains("no es válido", sent[^1]);
+        Assert.Single(await db.PatientLinks.ToListAsync());
+    }
+
+    [Fact]
+    public async Task AppCode_ExpiresAfterTenMinutes_AndNewCodeReplacesPendingOne()
+    {
+        var first = await IssueCode();
+        var second = await IssueCode();
+        await Turn(first.Code);
+        Assert.Contains("no es válido", sent[^1]);
+        clock.Now = clock.Now.AddMinutes(11);
+        await Turn(second.Code);
+        Assert.Contains("no es válido", sent[^1]);
+        var third = await IssueCode();
+        await Turn(third.Code);
+        Assert.Contains("Número vinculado", sent[^1]);
+    }
+
+    [Fact]
+    public async Task AppCode_AttemptsAreLimitedPerNumber()
+    {
+        for (var i = 0; i < BindingSession.MaxCodeAttemptsPerHour; i++)
+        {
+            await Turn("AW-ZZZZ-ZZZ" + (char)('2' + i));
+            Assert.Contains("no es válido", sent[^1]);
+        }
+        var valid = await IssueCode();
+        await Turn(valid.Code);
+        Assert.Contains("límite de 5 códigos", sent[^1]);
+        await using var db = fixture.CreateDb();
+        Assert.Empty(await db.PatientLinks.ToListAsync());
+        // La ventana de una hora libera el cupo; el código anterior ya venció, así que se pide otro.
+        clock.Now = clock.Now.AddMinutes(61);
+        await Turn((await IssueCode()).Code);
+        Assert.Contains("Número vinculado", sent[^1]);
+    }
+
+    [Fact]
+    public async Task AppCode_ForInactivePatientOrAccountLinkedElsewhere_DoesNotLink()
+    {
+        var issued = await IssueCode();
+        await using (var app = fixture.CreateAppDb())
+            await app.PatientProfiles.Where(p => p.Id == patientId).ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, "Inactivo"));
+        await Turn(issued.Code);
+        Assert.DoesNotContain("Número vinculado", sent[^1]);
+        await using var db = fixture.CreateDb();
+        Assert.Empty(await db.PatientLinks.ToListAsync());
+
+        await using (var app = fixture.CreateAppDb())
+            await app.PatientProfiles.Where(p => p.Id == patientId).ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, "Activo"));
+        db.PatientLinks.Add(new PatientLink { PatientId = patientId, UserId = userId, WaId = "573119999999", FirstName = "Paciente" });
+        await db.SaveChangesAsync();
+        await Turn((await IssueCode()).Code);
+        Assert.Contains("ya tiene otro número", sent[^1]);
+        Assert.Single(await db.PatientLinks.AsNoTracking().ToListAsync());
+    }
+
+    [Fact]
+    public async Task IssueCode_RequiresTheActivePatientOfThatAccount()
+    {
+        using var scope = services.CreateScope();
+        var codes = scope.ServiceProvider.GetRequiredService<WhatsAppLinkCodes>();
+        Assert.Null(await codes.IssueAsync(patientId, Guid.NewGuid(), CancellationToken.None));
+        var issued = await codes.IssueAsync(patientId, userId, CancellationToken.None);
+        Assert.NotNull(issued);
+        Assert.Matches("^AW-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$", issued.Code);
+        Assert.Equal(clock.Now.AddMinutes(10), issued.ExpiresAt);
+        await using var db = fixture.CreateDb();
+        Assert.DoesNotContain(await db.LinkCodes.Select(x => x.FirstName).ToListAsync(), x => x != "Paciente");
+    }
+
+    [Fact]
+    public async Task LegacyDocumentDisabled_GuidesToAppCode_AndNeverCallsAuth()
+    {
+        services.GetRequiredService<WhatsAppBindingOptions>().LegacyDocumentEnabled = false;
+        await Turn("VINCULAR");
+        Assert.Equal(WhatsAppBindingFlow.GuideAppOnly, sent[^1]);
+        await Turn(document);
+        Assert.Equal(WhatsAppBindingFlow.GuideAppOnly, sent[^1]);
+        await Turn("mi contraseña es abc");
+        Assert.StartsWith("No envíes contraseñas", sent[^1]);
+        Assert.DoesNotContain("documento", WhatsAppBindingFlow.GuideAppOnly);
+        await Turn((await IssueCode()).Code);
+        Assert.Contains("Número vinculado", sent[^1]);
+        Assert.Empty(calls);
+    }
+
+    private async Task<WhatsAppLinkCode> IssueCode()
+    {
+        using var scope = services.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<WhatsAppLinkCodes>().IssueAsync(patientId, userId, CancellationToken.None))!;
+    }
+
+    private async Task TurnFrom(string from, string text)
+    {
+        await Enqueue(WebhookTests.Payload(Guid.NewGuid().ToString(), text, from: from));
+        Assert.True(await Process());
     }
 
     private async Task Turn(string text)
