@@ -17,6 +17,50 @@ al habilitar el módulo. Con el flag apagado no registra servicios del canal.
 
 ## Persistencia
 
+### Vinculación con código de la app (AWA-110)
+
+El paciente, con sesión iniciada en la app, pide un código con
+`POST /api/v1/people/me/whatsapp-link/code` (política `Motor365PatientWrite`).
+La respuesta es `{ code, expiresAt }` con formato `AW-XXXX-XXXX`. El código vence
+en 10 minutos, es de un solo uso y emitir uno nuevo anula los anteriores sin usar
+del paciente. `GET /api/v1/people/me/whatsapp-link` devuelve
+`{ available, linked }`. Con el canal apagado, `available=false` y el POST
+responde 404 `whatsapp_unavailable`. Si el paciente ya tiene un número vinculado,
+responde 409 `already_linked`. Si el perfil no está activo, responde 409
+`patient_inactive`.
+
+El paciente envía el código al bot, con o sin guiones, en mayúsculas o
+minúsculas y opcionalmente precedido de `VINCULAR`. El bot canjea el código de
+forma atómica y revalida que el perfil siga activo y pertenezca al usuario. Luego
+crea el vínculo con la misma unicidad que el flujo por SMS. No se reasigna un
+vínculo existente: si la cuenta ya tiene otro número, el bot lo indica. Cada
+número admite cinco códigos por hora móvil, registrados en
+`binding_sessions.code_attempts_at`, para frenar la adivinación. El intervalo es
+deslizante.
+
+`whatsapp.link_codes` guarda solo el SHA-256 del código (32 bytes, único), el
+paciente, el usuario, el nombre, la emisión, el vencimiento y el canje. Nunca
+guarda el código en claro.
+
+`WhatsApp:Binding:LegacyDocumentEnabled` (env `WhatsApp__Binding__LegacyDocumentEnabled`,
+`true` por defecto) mantiene la vinculación por documento y SMS que se describe
+abajo. Ponlo en `false` junto con `Auth__LegacyPatientIdentityEnabled=false`.
+Con el valor `false`, el bot solo acepta el código de la app y no llama a
+`id-lookup`, `send-otp` ni `verify-otp`.
+
+`WhatsApp:Binding:AutoLinkProfilePhone` (env
+`WhatsApp__Binding__AutoLinkProfilePhone`, `true` por defecto) vincula sin código
+un número que coincide con el teléfono de un único perfil activo. Sin el acceso
+por documento y OTP por SMS nadie comprueba ese teléfono: un número mal escrito o
+reasignado llegaría al asistente de otra persona. Ponlo en `false` en el mismo
+corte; desde entonces todo número nuevo se vincula con el código de la app. Los
+vínculos existentes se conservan.
+
+Si un número ya vinculado envía un código de la app, el bot no lo pasa al
+asistente: invalida el código, borra el texto del evento y responde que el número
+ya está vinculado. El texto del evento queda en claro solo mientras el worker lo
+procesa.
+
 ### Vinculación por SMS (fase 10)
 
 Para un número desconocido: `VINCULAR` → documento → SMS al teléfono registrado →

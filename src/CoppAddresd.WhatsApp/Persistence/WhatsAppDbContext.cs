@@ -12,6 +12,7 @@ public sealed class WhatsAppDbContext(DbContextOptions<WhatsAppDbContext> option
     public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<ReminderDelivery> ReminderDeliveries => Set<ReminderDelivery>();
     public DbSet<BindingSession> BindingSessions => Set<BindingSession>();
+    public DbSet<LinkCode> LinkCodes => Set<LinkCode>();
     public DbSet<MessageReceipt> MessageReceipts => Set<MessageReceipt>();
     public DbSet<OutboundMessage> OutboundMessages => Set<OutboundMessage>();
 
@@ -33,7 +34,15 @@ public sealed class WhatsAppDbContext(DbContextOptions<WhatsAppDbContext> option
         binding.Property(x => x.State).HasConversion<string>().HasMaxLength(30);
         binding.Property(x => x.LastReply).HasMaxLength(1000);
         binding.Ignore(x => x.IsActive);
+        // La sesión se crea con INSERT explícito; el arreglo nuevo necesita valor por defecto.
+        binding.Property(x => x.CodeAttemptsAt).HasDefaultValueSql("ARRAY[]::timestamptz[]");
         binding.HasIndex(x => x.WaId).IsUnique();
+        var code = model.Entity<LinkCode>();
+        code.ToTable("link_codes", t => t.HasCheckConstraint("ck_link_codes_hash", "octet_length(code_hash) = 32"));
+        code.HasKey(x => x.Id);
+        code.Property(x => x.FirstName).HasMaxLength(200);
+        code.HasIndex(x => x.CodeHash).IsUnique();
+        code.HasIndex(x => x.PatientId);
         var raw = model.Entity<WhatsAppRawEvent>();
         raw.ToTable("raw_events");
         raw.HasKey(x => x.Id);

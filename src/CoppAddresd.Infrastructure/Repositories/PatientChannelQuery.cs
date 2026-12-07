@@ -11,6 +11,13 @@ public sealed class PatientChannelQuery(AppDbContext db) : IPatientChannelQuery
         db.PatientProfiles.AnyAsync(patient => patient.Id == patientId && patient.UserId == userId
             && patient.Status == "Activo" && patient.DeletedAt == null, ct);
 
+    public Task<PatientChannelIdentity?> FindActiveAsync(Guid patientId, Guid userId, CancellationToken ct) =>
+        db.PatientProfiles.AsNoTracking()
+            .Where(patient => patient.Id == patientId && patient.UserId == userId
+                && patient.Status == "Activo" && patient.DeletedAt == null)
+            .Select(patient => new PatientChannelIdentity(patient.Id, patient.UserId, patient.FirstName))
+            .SingleOrDefaultAsync(ct);
+
     public async Task<PatientChannelIdentity?> FindActiveByPhoneAsync(string e164, CancellationToken ct)
     {
         var digits = e164.TrimStart('+');

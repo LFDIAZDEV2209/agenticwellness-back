@@ -123,7 +123,12 @@ a la app, verifica lo siguiente en ese mismo entorno:
   el alta. Comprueba envío, canje de un solo uso y recuperación para ambas
   variantes antes de anunciar el corte.
 - El cliente de vinculación de WhatsApp deja de usar `id-lookup`, `send-otp`
-  y `verify-otp`, o ya no está habilitado en ese entorno. Verifica también que
+  y `verify-otp`, o ya no está habilitado en ese entorno. Para eso, pon
+  `WhatsApp__Binding__LegacyDocumentEnabled=false` junto con el corte. El bot
+  vincula entonces solo con el código de un solo uso que la app emite en
+  `POST /api/v1/people/me/whatsapp-link/code` (ver
+  [WhatsApp](../whatsapp/README.md#vinculación-con-código-de-la-app-awa-110)).
+  Verifica que la versión de la app publicada muestra ese código. Verifica también que
   la eliminación de cuenta desde la web se completa sin consultar el documento
   ni enviar OTP por esas rutas. Las versiones de la app que dependan de estos
   pasos deben quedar fuera de uso.

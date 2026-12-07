@@ -25,7 +25,9 @@ public static class DependencyInjection
         services.AddScoped<Messaging.WhatsAppInboundProcessor>();
         var auth = configuration.GetSection("WhatsApp:Auth").Get<Binding.WhatsAppAuthOptions>() ?? new();
         var authBase = auth.GetBaseUri();
+        services.AddSingleton(configuration.GetSection("WhatsApp:Binding").Get<Binding.WhatsAppBindingOptions>() ?? new());
         services.AddScoped<Binding.WhatsAppBindingFlow>();
+        services.AddScoped<Binding.WhatsAppLinkCodes>();
         services.AddHttpClient<CoppAddresd.Application.WhatsApp.Binding.IWhatsAppOtpClient, Binding.AuthOtpClient>(client =>
         {
             client.BaseAddress = authBase;

@@ -18,6 +18,17 @@ public sealed class BindingSession
     public DateTimeOffset? LeaseUntil { get; set; }
     public Guid? LastEventId { get; set; }
     public string? LastReply { get; set; }
+    /// <summary>Intentos de canje de código de la app en la última hora (AWA-110).</summary>
+    public DateTimeOffset[] CodeAttemptsAt { get; set; } = [];
+
+    public const int MaxCodeAttemptsPerHour = 5;
+    public bool CanTryCode(DateTimeOffset now) => CodeAttemptsAt.Count(t => t > now.AddHours(-1)) < MaxCodeAttemptsPerHour;
+
+    public void RecordCodeAttempt(DateTimeOffset now)
+    {
+        if (!CanTryCode(now)) throw new InvalidOperationException("Límite de intentos de código del canal.");
+        CodeAttemptsAt = CodeAttemptsAt.Where(t => t > now.AddHours(-1)).Append(now).ToArray();
+    }
 
     public bool IsActive => State is BindingState.AwaitingDocument or BindingState.AwaitingCode;
     public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;

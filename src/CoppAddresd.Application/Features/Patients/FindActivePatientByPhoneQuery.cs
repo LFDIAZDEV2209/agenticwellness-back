@@ -9,6 +9,7 @@ public interface IPatientChannelQuery
 {
     Task<PatientChannelIdentity?> FindActiveByPhoneAsync(string e164, CancellationToken ct);
     Task<bool> IsActiveLinkAsync(Guid patientId, Guid userId, CancellationToken ct);
+    Task<PatientChannelIdentity?> FindActiveAsync(Guid patientId, Guid userId, CancellationToken ct);
 }
 
 public sealed record FindActivePatientByPhoneQuery(string Phone) : IRequest<PatientChannelIdentity?>;
@@ -24,6 +25,16 @@ public sealed class FindActivePatientByPhoneQueryHandler(IPatientChannelQuery pa
 }
 
 public sealed record VerifyPatientChannelLinkQuery(Guid PatientId, Guid UserId) : IRequest<bool>;
+
+/// <summary>Identidad del paciente activo cuya cuenta es <paramref name="UserId"/>; para el código de vinculación emitido en la app.</summary>
+public sealed record FindActivePatientForChannelQuery(Guid PatientId, Guid UserId) : IRequest<PatientChannelIdentity?>;
+
+public sealed class FindActivePatientForChannelQueryHandler(IPatientChannelQuery patients)
+    : IRequestHandler<FindActivePatientForChannelQuery, PatientChannelIdentity?>
+{
+    public Task<PatientChannelIdentity?> Handle(FindActivePatientForChannelQuery request, CancellationToken ct) =>
+        patients.FindActiveAsync(request.PatientId, request.UserId, ct);
+}
 
 public sealed class VerifyPatientChannelLinkQueryHandler(IPatientChannelQuery patients)
     : IRequestHandler<VerifyPatientChannelLinkQuery, bool>
