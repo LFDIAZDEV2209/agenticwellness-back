@@ -36,7 +36,7 @@ jobs:
           SQL_B64=$(base64 -w0 ops/awa-110-count.sql)
           SCRIPT='set -e; CS="$DBCS"; IFS=";"; for kv in $CS; do k=$(echo "${kv%%=*}" | tr "A-Z" "a-z" | tr -d " "); v="${kv#*=}"; case "$k" in host|server) export PGHOST="$v";; port) export PGPORT="$v";; database) export PGDATABASE="$v";; username|userid|user) export PGUSER="$v";; password) export PGPASSWORD="$v";; esac; done; unset IFS; export PGSSLMODE=require; echo "$SQL_B64" | base64 -d | psql -X -v ON_ERROR_STOP=1 -P pager=off'
           jq -n --arg exec "$(jq -r .executionRoleArn td.json)" --argjson sec "$SECRET" --argjson log "$LOG" --arg sql "$SQL_B64" --arg script "$SCRIPT" '{
-            family: "ops-awa-110-count", networkMode: "awsvpc", requiresCompatibilities: ["FARGATE"],
+            family: "cooppadresd-medication-demo", networkMode: "awsvpc", requiresCompatibilities: ["FARGATE"],
             cpu: "256", memory: "512", executionRoleArn: $exec,
             containerDefinitions: [{ name: "count", image: "public.ecr.aws/docker/library/postgres:17-alpine", essential: true,
               entryPoint: ["sh","-c"], command: [$script],
