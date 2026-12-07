@@ -95,7 +95,7 @@ public sealed class FoodAiClient : IFoodAiClient
         var imageContent = new StreamContent(image);
         imageContent.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
         form.Add(imageContent, "image", uploadName);
-        // El contrato multipart conserva este campo con un UUID aleatorio de un solo env?o.
+        // El contrato multipart conserva este campo con un UUID aleatorio de un solo envío.
         form.Add(new StringContent(Guid.NewGuid().ToString()), "analysis_id");
 
         using var request = new HttpRequestMessage(HttpMethod.Post, _settings.AnalyzeEndpoint)
@@ -112,7 +112,7 @@ public sealed class FoodAiClient : IFoodAiClient
             var body = await response.Content.ReadFromJsonAsync<FoodAiAnalyzeResponseJson>(
                 JsonOpts, cancellationToken: ct);
             if (body is null || string.IsNullOrWhiteSpace(body.AnalysisId))
-                throw new FoodAiException(502, "Respuesta inv?lida del Food AI Service.");
+                throw new FoodAiException(502, "Respuesta inválida del Food AI Service.");
 
             return new FoodAiAnalyzeResult(
                 analysisId.ToString(),
@@ -147,7 +147,7 @@ public sealed class FoodAiClient : IFoodAiClient
         }
         catch (JsonException)
         {
-            throw new FoodAiException(502, "Respuesta inv?lida del Food AI Service.");
+            throw new FoodAiException(502, "Respuesta inválida del Food AI Service.");
         }
     }
 

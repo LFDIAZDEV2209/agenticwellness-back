@@ -60,6 +60,48 @@ public sealed class FoodAiClientSendImageTests
     }
 
     [Fact]
+    public async Task SendImageAsync_ParsesDetectionsVersionsAndBilingualFields()
+    {
+        using var transport = new StubTransport((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                """{"analysis_id":"3f3f0f0f-1111-2222-3333-444444444444","status":"completed","model_version":"food-detector-v1","inference_time_ms":182,"classifier_version":"detector-based-v1","seg_model_version":"food-segmenter-v1","provider":"llm","foods":[{"name":"Arroz con pollo","name_en":"Chicken and rice","nutrition_query":"chicken rice cooked","estimated_nutrients_per_100g":{"calories":150,"protein_g":10,"carbs_g":20,"fat_g":3,"fiber_g":1},"confidence":0.94,"bounding_box":{"x":120,"y":80,"width":300,"height":180},"segmentation":{"mask":"aGVsbG8=","area_pixels":52341},"portion":{"portion_size":"medium","estimated_grams":118,"min_grams":94,"max_grams":142,"confidence":0.55,"method":"basic_reference"}},{"name":"banana","confidence":0.61,"bounding_box":{"x":30,"y":400,"width":90,"height":140}}]}"""),
+        }));
+        using var http = new HttpClient(transport);
+        var analysisId = Guid.NewGuid();
+
+        var result = await CreateClient(http).SendImageAsync(
+            analysisId, new MemoryStream([1, 2, 3]), "plato.png", "image/png");
+
+        Assert.Equal(analysisId.ToString(), result.AnalysisId);
+        Assert.Equal("completed", result.Status);
+        Assert.Equal("food-detector-v1", result.ModelVersion);
+        Assert.Equal(182, result.InferenceTimeMs);
+        Assert.Equal("food-segmenter-v1", result.SegModelVersion);
+        Assert.Equal("detector-based-v1", result.ClassifierVersion);
+        Assert.Equal("llm", result.Provider);
+        Assert.Equal(2, result.Foods.Count);
+        var food = result.Foods[0];
+        Assert.Equal("Arroz con pollo", food.Name);
+        Assert.Equal("Chicken and rice", food.NameEn);
+        Assert.Equal("chicken rice cooked", food.NutritionQuery);
+        Assert.Equal(new CoppAddresd.Application.DTOs.FoodAi.EstimatedNutrientsDto(150m, 10m, 20m, 3m, 1m),
+            food.EstimatedNutrients);
+        Assert.Equal(0.94, food.Confidence);
+        Assert.Equal((120, 80, 300, 180),
+            (food.BoundingBox.X, food.BoundingBox.Y, food.BoundingBox.Width, food.BoundingBox.Height));
+        Assert.Equal("aGVsbG8=", food.Segmentation!.Mask);
+        Assert.Equal(52341, food.Segmentation.AreaPixels);
+        Assert.Equal("medium", food.Portion!.PortionSize);
+        Assert.Equal(118, food.Portion.EstimatedGrams);
+        Assert.Equal(0.55, food.Portion.Confidence);
+        Assert.Equal("basic_reference", food.Portion.Method);
+        Assert.Null(result.Foods[1].Portion);
+        Assert.Null(result.Foods[1].Segmentation);
+        Assert.Null(result.Foods[1].NameEn);
+    }
+
+    [Fact]
     public async Task SendImageAsync_BlocksImageBeforeAnyProviderOrFallback()
     {
         using var transport = new RejectingTransport();

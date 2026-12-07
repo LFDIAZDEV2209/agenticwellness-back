@@ -71,9 +71,9 @@ internal static class ProgramControlChatHooks
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex,
-                "Program.Controls: hook de chat degradado (best-effort). userId={UserId}",
-                userId);
+            logger.LogWarning(
+                "Program.Controls: hook de chat degradado (best-effort). ErrorType={ErrorType}",
+                ex.GetType().Name);
             return null;
         }
     }

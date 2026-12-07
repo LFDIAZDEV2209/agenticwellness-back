@@ -296,7 +296,7 @@ public class AiServiceClient : IAiServiceClient
         {
             user_id = userId.ToString(),
             agent_type_id = string.IsNullOrWhiteSpace(agentTypeId) ? "base" : agentTypeId,
-            message = AiPromptPrivacy.Redact(message, userId.ToString()),
+            message = AiPromptPrivacy.RedactKnownIdentifiers(message, userId.ToString()),
             role,
         };
 
@@ -569,6 +569,11 @@ public class AiServiceClient : IAiServiceClient
         var isPdf = fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
             || mediaType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase);
         content.Add(streamContent, "file", isPdf ? "exam.pdf" : "exam.bin");
+
+        // El AI Service anterior a AWA-158 exige estos campos aunque no los usa. Se
+        // envían UUID aleatorios de un solo uso para no depender del orden de despliegue.
+        content.Add(new StringContent(Guid.NewGuid().ToString()), "patient_id");
+        content.Add(new StringContent(Guid.NewGuid().ToString()), "batch_id");
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, _settings.LabExamEndpoint)
         {

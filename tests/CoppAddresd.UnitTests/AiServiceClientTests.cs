@@ -325,9 +325,10 @@ public class AiServiceClientTests
         var request = handler.Requests.Single();
         Assert.Equal("secret-internal-key", request.Headers["X-Internal-Key"]);
         Assert.Equal("/chat/lab-exam", request.Path);
-        Assert.DoesNotContain("patient_id", request.Body);
+        // El AI Service anterior exige patient_id y batch_id: viajan UUID aleatorios.
+        Assert.Contains("name=patient_id", request.Body);
         Assert.DoesNotContain(patientId.ToString(), request.Body);
-        Assert.DoesNotContain("batch_id", request.Body);
+        Assert.Contains("name=batch_id", request.Body);
         Assert.DoesNotContain(batchId.ToString(), request.Body);
         Assert.DoesNotContain("thread_id", request.Body);
         Assert.DoesNotContain("exam.jpg", request.Body);

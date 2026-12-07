@@ -40,6 +40,7 @@ public class AnalyzeFoodImageCommandHandlerTests
         public IReadOnlyList<DetectedFoodDto>? TestFoods { get; set; }
         public FoodAiAnalyzeResult? SentResult { get; private set; }
         public Guid? SentAnalysisId { get; private set; }
+        public FoodAiException? ThrowOnSend { get; set; }
 
         public Task<FoodAiHealthStatus> GetHealthAsync(CancellationToken ct = default)
             => Task.FromResult(new FoodAiHealthStatus(true, "food-ai-service"));
@@ -48,6 +49,8 @@ public class AnalyzeFoodImageCommandHandlerTests
             Guid analysisId, Stream image, string fileName, string contentType,
             CancellationToken ct = default)
         {
+            if (ThrowOnSend is not null)
+                throw ThrowOnSend;
             SentAnalysisId = analysisId;
             SentResult = new FoodAiAnalyzeResult(
                 analysisId.ToString(), "completed", "food-detector-v1", "food-segmenter-v1", "detector-based-v1", 182,
@@ -281,6 +284,26 @@ public class AnalyzeFoodImageCommandHandlerTests
 
         var analysis = Assert.Single(repository.Saved);
         Assert.Equal(userId, analysis.UserId);
+    }
+
+    [Fact]
+    public async Task Handle_foto_bloqueada_por_privacidad_no_se_guarda_ni_persiste()
+    {
+        var storage = new FakeImageStorage();
+        var repository = new FakeAnalysisRepository();
+        var client = new FakeFoodAiClient
+        {
+            ThrowOnSend = new FoodAiException(503, FoodAiException.ImagePrivacyUnavailable),
+        };
+        var handler = BuildHandler(storage, client, analysisRepository: repository);
+
+        var ex = await Assert.ThrowsAsync<FoodAiException>(() => handler.Handle(
+            new AnalyzeFoodImageCommand(new MemoryStream(Png1x1), "plato.png", "image/png", Png1x1.Length),
+            CancellationToken.None));
+
+        Assert.Equal(503, ex.StatusCode);
+        Assert.Null(storage.SavedAnalysisId);
+        Assert.Empty(repository.Saved);
     }
 
     [Fact]
