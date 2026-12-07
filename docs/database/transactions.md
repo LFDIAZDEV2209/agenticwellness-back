@@ -463,3 +463,12 @@ comprueba la verificación y la elegibilidad confirmada. Borra la fila
 conteo en la misma transacción. Si falla la auditoría, el DB revierte también
 la supresión. No hay I/O externo dentro del bloqueo. Dos ejecuciones del mismo
 paso se serializan y el reintento devuelve el asiento ya persistido.
+
+## Conciliación de signos vitales (AWA-152)
+
+El reporte de auditoría usa `REPEATABLE READ READ ONLY` para leer la marca
+de migración, el catálogo, las tomas respaldadas y el puente canónico en el
+mismo snapshot. No escribe. Cancela la consulta después de 60 s por sentencia
+o 3 s de espera por bloqueo y falla si las políticas RLS pueden recortar el
+inventario. Se puede volver a ejecutar tras un error sin limpiar estado.
+Ver el [runbook del módulo](../modules/clinical-measurements/README.md#awa-152--conciliación-del-histórico).
