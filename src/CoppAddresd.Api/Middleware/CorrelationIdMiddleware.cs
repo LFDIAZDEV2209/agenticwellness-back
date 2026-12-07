@@ -14,7 +14,10 @@ public sealed class CorrelationIdMiddleware(
 {
     public async Task InvokeAsync(HttpContext context)
     {
-        var correlationId = context.Request.Headers["X-Correlation-ID"].FirstOrDefault();
+        // Una cabecera aportada por el cliente puede ser un correo o un ID de cuenta.
+        var correlationId = RequestLogPath.IsAiRequest(context.Request.Path)
+            ? null
+            : context.Request.Headers["X-Correlation-ID"].FirstOrDefault();
         if (string.IsNullOrWhiteSpace(correlationId))
         {
             correlationId = Guid.NewGuid().ToString("N");

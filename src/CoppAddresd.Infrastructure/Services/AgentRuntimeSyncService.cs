@@ -106,10 +106,9 @@ public sealed class AgentRuntimeSyncService(
                     result.Status, result.ChunksCreated, result.ReplacedChunks, result.Error);
             }
 
-            logger.LogWarning("Ingestión de {DocumentId} rechazada: {Status} {Body}",
-                payload.DocumentId, response.StatusCode, responseBody);
+            logger.LogWarning("Ingestión rechazada: {Status}", response.StatusCode);
             return new AgentDocumentIngestResult("error", 0, 0,
-                $"AI Service respondió {(int)response.StatusCode}: {responseBody}");
+                $"AI Service respondió {(int)response.StatusCode}.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -117,8 +116,8 @@ public sealed class AgentRuntimeSyncService(
         }
         catch (Exception exc) when (exc is HttpRequestException or TaskCanceledException or JsonException)
         {
-            logger.LogWarning(exc, "No se pudo contactar al AI Service para indexar {DocumentId}",
-                payload.DocumentId);
+            logger.LogWarning("No se pudo contactar al AI Service para indexar: {ErrorType}",
+                exc.GetType().Name);
             return new AgentDocumentIngestResult("error", 0, 0,
                 "AI Service no disponible.");
         }

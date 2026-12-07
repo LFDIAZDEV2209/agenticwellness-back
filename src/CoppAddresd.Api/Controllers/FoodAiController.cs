@@ -153,9 +153,8 @@ public class FoodAiController : ControllerBase
         catch (InvalidImageException ex)
         {
             _logger.LogInformation(
-                "Imagen inválida en /foodai/analyze: {Code} — {Message}",
-                ex.Code,
-                ex.Message
+                "Imagen inválida en /foodai/analyze: {Code}",
+                ex.Code
             );
             return BadRequest(ErrorResponse(ex.Code, ex.Message));
         }
@@ -163,12 +162,11 @@ public class FoodAiController : ControllerBase
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (FoodAiException ex)
         {
-            _logger.LogError(
-                ex,
-                "Food AI Service rechazó el análisis (status {Status}): {Detail}",
-                ex.StatusCode,
-                ex.Detail
-            );
+            if (ex is { StatusCode: 503, Detail: FoodAiException.ImagePrivacyUnavailable })
+                return StatusCode(503, ErrorResponse(
+                    "IMAGE_PRIVACY_UNAVAILABLE", "El análisis de fotos no está disponible."));
+
+            _logger.LogWarning("Food AI Service rechazó el análisis (status {Status})", ex.StatusCode);
             return StatusCode(
                 502,
                 ErrorResponse(
@@ -180,7 +178,7 @@ public class FoodAiController : ControllerBase
         catch (CoppAddresd.Domain.Exceptions.AiConsentException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Fallo al analizar imagen de comida");
+            _logger.LogError("Fallo al analizar imagen de comida: {ErrorType}", ex.GetType().Name);
             return StatusCode(
                 500,
                 ErrorResponse("INTERNAL_ERROR", "No fue posible procesar la solicitud.")

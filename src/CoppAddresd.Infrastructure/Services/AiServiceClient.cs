@@ -52,7 +52,9 @@ public class AiServiceClient : IAiServiceClient
     private static object BuildChatPayload(ChatRequest request) =>
         new
         {
-            message = request.Message,
+            message = AiPromptPrivacy.Redact(
+                request.Message, request.UserId, request.PatientId,
+                request.ThreadId, request.ChannelMessageId),
             // `agent` no admite null (schema del AI Service, default "base").
             agent = string.IsNullOrWhiteSpace(request.Agent) ? "base" : request.Agent,
             thread_id = request.ThreadId,
@@ -135,7 +137,7 @@ public class AiServiceClient : IAiServiceClient
                 if (withAttachments)
                     throw await VitaAttachmentHttpErrors.ReadAsync(response, ct, forChat: true)
                         ?? (Exception)new AiServiceException((int)response.StatusCode, "Error en el chat Vita.");
-                await ThrowForResponseAsync(response, ct);
+                ThrowForResponse(response);
             }
 
             var result = await response.Content.ReadFromJsonAsync<ChatResponseJson>(JsonOpts, ct);
@@ -174,7 +176,7 @@ public class AiServiceClient : IAiServiceClient
 
         using var response = await _httpClient.SendAsync(httpRequest, ct);
         if (!response.IsSuccessStatusCode)
-            await ThrowForResponseAsync(response, ct);
+            ThrowForResponse(response);
 
         var result = await response.Content.ReadFromJsonAsync<GeneratePlanResponseJson>(
             JsonOpts,
@@ -242,7 +244,7 @@ public class AiServiceClient : IAiServiceClient
             ct
         );
         if (!response.IsSuccessStatusCode)
-            await ThrowForResponseAsync(response, ct);
+            ThrowForResponse(response);
 
         using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream);
@@ -285,7 +287,7 @@ public class AiServiceClient : IAiServiceClient
         CancellationToken ct = default
     )
     {
-        _logger.LogDebug("Injecting proactive message for userId={UserId}", userId);
+        _logger.LogDebug("Injecting proactive message");
 
         // `thread_id` NO se envía: el AI Service resuelve el thread estable
         // `proactive-{userId}`. El payload respeta el contrato del endpoint
@@ -294,7 +296,7 @@ public class AiServiceClient : IAiServiceClient
         {
             user_id = userId.ToString(),
             agent_type_id = string.IsNullOrWhiteSpace(agentTypeId) ? "base" : agentTypeId,
-            message,
+            message = AiPromptPrivacy.RedactKnownIdentifiers(message, userId.ToString()),
             role,
         };
 
@@ -309,16 +311,13 @@ public class AiServiceClient : IAiServiceClient
 
         using var response = await _httpClient.SendAsync(httpRequest, ct);
         if (!response.IsSuccessStatusCode)
-            await ThrowForResponseAsync(response, ct);
+            ThrowForResponse(response);
 
         var result = await response.Content.ReadFromJsonAsync<ProactiveMessageResponseJson>(
             JsonOpts,
             ct
         );
-        _logger.LogDebug(
-            "AI service injected proactive message: ThreadId={ThreadId}",
-            result?.ThreadId
-        );
+        _logger.LogDebug("AI service injected proactive message");
         return new ProactiveMessageResult(result!.ThreadId, result.MessageId);
     }
 
@@ -329,8 +328,7 @@ public class AiServiceClient : IAiServiceClient
     )
     {
         _logger.LogDebug(
-            "Enviando feedback al AI service: ThreadId={ThreadId} Rating={Rating}",
-            request.ThreadId,
+            "Enviando feedback al AI service: Rating={Rating}",
             request.Rating
         );
 
@@ -339,7 +337,9 @@ public class AiServiceClient : IAiServiceClient
             execution_id = request.ExecutionId,
             thread_id = request.ThreadId,
             rating = request.Rating,
-            comment = request.Comment,
+            comment = request.Comment is null
+                ? null
+                : AiPromptPrivacy.Redact(request.Comment, userId, request.ThreadId),
             user_id = userId,
         };
 
@@ -352,7 +352,7 @@ public class AiServiceClient : IAiServiceClient
 
         using var response = await _httpClient.SendAsync(httpRequest, ct);
         if (!response.IsSuccessStatusCode)
-            await ThrowForResponseAsync(response, ct);
+            ThrowForResponse(response);
 
         var result = await response.Content.ReadFromJsonAsync<FeedbackResponseJson>(
             JsonOpts,
@@ -372,14 +372,8 @@ public class AiServiceClient : IAiServiceClient
         );
     }
 
-    private static async Task ThrowForResponseAsync(
-        HttpResponseMessage response,
-        CancellationToken ct
-    )
-    {
-        var detail = await response.Content.ReadAsStringAsync(ct);
-        throw new AiServiceException((int)response.StatusCode, detail);
-    }
+    private static void ThrowForResponse(HttpResponseMessage response) =>
+        throw new AiServiceException((int)response.StatusCode, "El servicio de IA no pudo procesar la solicitud.");
 
     /// <summary>
     /// Emite una sesión de voz (ElevenLabs) vía canal interno. El payload viaja
@@ -392,11 +386,7 @@ public class AiServiceClient : IAiServiceClient
         CancellationToken ct = default
     )
     {
-        _logger.LogDebug(
-            "Solicitando sesión de voz al AI service: UserId={UserId} ThreadId={ThreadId}",
-            request.UserId,
-            request.ThreadId
-        );
+        _logger.LogDebug("Solicitando sesión de voz al AI service");
 
         var payload = new
         {
@@ -422,7 +412,7 @@ public class AiServiceClient : IAiServiceClient
 
         using var response = await _httpClient.SendAsync(httpRequest, ct);
         if (!response.IsSuccessStatusCode)
-            await ThrowForResponseAsync(response, ct);
+            ThrowForResponse(response);
 
         var result = await response.Content.ReadFromJsonAsync<VoiceSessionResponseJson>(
             JsonOpts,
@@ -448,7 +438,7 @@ public class AiServiceClient : IAiServiceClient
             $"{_settings.VoiceSessionEndpoint.TrimEnd('/')}/{Uri.EscapeDataString(sessionId)}?user_id={Uri.EscapeDataString(userId)}");
         AddInternalKeyHeader(request);
         using var response = await _httpClient.SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode) await ThrowForResponseAsync(response, ct);
+        if (!response.IsSuccessStatusCode) ThrowForResponse(response);
     }
 
     public Task<ThreadStateResult> GetThreadStateAsync(
@@ -475,7 +465,7 @@ public class AiServiceClient : IAiServiceClient
         request.Options.Set(AiConsentHttpHandler.ThreadHistoryDeletion, true);
         AddInternalKeyHeader(request);
         using var response = await _httpClient.SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode) await ThrowForResponseAsync(response, ct);
+        if (!response.IsSuccessStatusCode) ThrowForResponse(response);
         if (response.StatusCode != System.Net.HttpStatusCode.OK)
             throw new AiServiceException(502, "Limpieza de historial sin confirmación válida.");
 
@@ -531,7 +521,7 @@ public class AiServiceClient : IAiServiceClient
 
         using var response = await _httpClient.SendAsync(httpRequest, ct);
         if (!response.IsSuccessStatusCode)
-            await ThrowForResponseAsync(response, ct);
+            ThrowForResponse(response);
 
         var result = await response.Content.ReadFromJsonAsync<ThreadStateResponseJson>(
             JsonOpts,
@@ -567,12 +557,7 @@ public class AiServiceClient : IAiServiceClient
         CancellationToken ct = default
     )
     {
-        _logger.LogInformation(
-            "Extracting lab metrics via AI service: PatientId={PatientId}, BatchId={BatchId}, File={FileName}",
-            patientId,
-            batchId,
-            fileName
-        );
+        _logger.LogInformation("Extracting lab metrics via AI service");
 
         using var content = new MultipartFormDataContent();
 
@@ -581,15 +566,14 @@ public class AiServiceClient : IAiServiceClient
             ? "application/octet-stream"
             : contentType.Split(';')[0].Trim();
         streamContent.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
-        content.Add(streamContent, "file", fileName);
+        var isPdf = fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
+            || mediaType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase);
+        content.Add(streamContent, "file", isPdf ? "exam.pdf" : "exam.bin");
 
-        content.Add(new StringContent(patientId.ToString()), "patient_id");
-        content.Add(new StringContent(batchId.ToString()), "batch_id");
-
-        if (!string.IsNullOrWhiteSpace(threadId))
-        {
-            content.Add(new StringContent(threadId), "thread_id");
-        }
+        // El AI Service anterior a AWA-158 exige estos campos aunque no los usa. Se
+        // envían UUID aleatorios de un solo uso para no depender del orden de despliegue.
+        content.Add(new StringContent(Guid.NewGuid().ToString()), "patient_id");
+        content.Add(new StringContent(Guid.NewGuid().ToString()), "batch_id");
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, _settings.LabExamEndpoint)
         {
@@ -601,7 +585,7 @@ public class AiServiceClient : IAiServiceClient
         using var response = await _httpClient.SendAsync(httpRequest, ct);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowForResponseAsync(response, ct);
+            ThrowForResponse(response);
         }
 
         var result = await response.Content.ReadFromJsonAsync<LabExamAiResponse>(JsonOpts, ct);
@@ -653,7 +637,7 @@ public class AiServiceClient : IAiServiceClient
             using var response = await _httpClient.SendAsync(httpRequest, linkedCts.Token);
             if (!response.IsSuccessStatusCode)
             {
-                await ThrowForResponseAsync(response, linkedCts.Token);
+                ThrowForResponse(response);
             }
 
             var result = await response.Content.ReadFromJsonAsync<NarrateResponseJson>(
@@ -666,13 +650,10 @@ public class AiServiceClient : IAiServiceClient
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             // Fallo de narración ≠ fallo de ai-service (spec R12): se registra y
-            // se devuelve vacío para que el handler use el summary. No se loguea
-            // contenido del mensaje, solo latencia y contexto del lote.
+            // se devuelve vacío para que el handler use el summary.
             _logger.LogWarning(
-                ex,
-                "Lab exam narration unavailable: PatientId={PatientId} BatchId={BatchId} LatencyMs={LatencyMs}",
-                patientId,
-                batchId,
+                "Lab exam narration unavailable: ErrorType={ErrorType} LatencyMs={LatencyMs}",
+                ex.GetType().Name,
                 stopwatch.ElapsedMilliseconds
             );
             return string.Empty;
@@ -712,9 +693,9 @@ public class AiServiceClient : IAiServiceClient
                         return new SseEvent(SseEventType.Token, Content: msg.Content);
                 }
             }
-            catch (Exception ex)
+            catch (JsonException)
             {
-                _logger.LogWarning(ex, "Error parsing SSE data: {Data}", data);
+                _logger.LogWarning("Error parsing SSE data");
             }
         }
 

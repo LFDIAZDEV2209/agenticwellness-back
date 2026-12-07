@@ -155,9 +155,8 @@ public sealed class SendPushNotificationCommandHandler(
         catch (Exception ex)
         {
             logger.LogWarning(
-                ex,
-                "Inyección proactiva falló (best-effort) para userId={UserId}.",
-                request.UserId
+                "Inyección proactiva falló (best-effort). ErrorType={ErrorType}",
+                ex.GetType().Name
             );
         }
 

@@ -196,13 +196,18 @@ public sealed class ExceptionHandlingMiddleware(
     }
 
     /// <summary>
-    /// Error inesperado: se loguea completo (con correlation ID) pero el
-    /// cliente solo recibe un mensaje genérico, sin stack ni detalles.
+    /// El cliente recibe un mensaje genérico. Las rutas de IA registran
+    /// únicamente el tipo del error, dado que el mensaje puede incluir PII.
     /// </summary>
     private async Task WriteUnexpectedAsync(HttpContext context, Exception ex)
     {
-        logger.LogError(ex, "Excepción no controlada en {Method} {Path}",
-            context.Request.Method, RequestLogPath.Redact(context.Request.Path));
+        var path = RequestLogPath.Redact(context.Request.Path);
+        if (RequestLogPath.IsAiRequest(context.Request.Path))
+            logger.LogError("Excepción {ErrorType} en {Method} {Path}",
+                ex.GetType().Name, context.Request.Method, path);
+        else
+            logger.LogError(ex, "Excepción no controlada en {Method} {Path}",
+                context.Request.Method, path);
         await WriteProblemAsync(
             context,
             StatusCodes.Status500InternalServerError,

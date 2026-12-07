@@ -135,8 +135,7 @@ public sealed class WhatsAppInboundProcessor(
         catch (Exception ex)
         {
             logger.LogWarning(
-                "Procesamiento WhatsApp fallido para {Phone}: {Cause}",
-                MessagePolicy.MaskPhone(input.WaId),
+                "Procesamiento WhatsApp fallido: {Cause}",
                 ex.GetType().Name
             );
             failureCode = IsTimeout(ex) ? "processing_timeout" : "processing_failed";
@@ -437,8 +436,8 @@ public sealed class WhatsAppInboundProcessor(
     {
         input.Reply = SafeFailure(language);
         input.ErrorCode = code;
-        logger.LogWarning("Respuesta segura de WhatsApp para evento {EventId}, {Phone}: {Code}, {Cause}",
-            input.Id, MessagePolicy.MaskPhone(input.WaId), code, cause?.GetType().Name);
+        logger.LogWarning("Respuesta segura de WhatsApp: {Code}, {Cause}",
+            code, cause?.GetType().Name);
     }
 
     private static bool IsTimeout(Exception exception) => exception is OperationCanceledException

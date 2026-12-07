@@ -235,11 +235,13 @@ public class UploadLabExamCommandHandler
                     try { await _storageService.DeleteDocumentArchiveObjectAsync(key, CancellationToken.None); }
                     catch (Exception cleanupError)
                     {
-                        _logger.LogError(cleanupError, "No se pudo compensar el objeto de examen {StorageKey}", key);
+                        _logger.LogError("No se pudo compensar un objeto de examen: {ErrorType}",
+                            cleanupError.GetType().Name);
                     }
                 }
             }
-            _logger.LogWarning(error, "No se pudo archivar la extracción pendiente del examen {BatchId}", batchId);
+            _logger.LogWarning("No se pudo archivar la extracción pendiente del examen: {ErrorType}",
+                error.GetType().Name);
             throw;
         }
     }
@@ -257,7 +259,8 @@ public class UploadLabExamCommandHandler
         catch (Exception error) when (!ct.IsCancellationRequested)
         {
             // Sin historia disponible no se afirma falsamente que se trata del primer registro.
-            _logger.LogWarning(error, "No se pudo consultar el historial para comparar el examen {BatchId}", batchId);
+            _logger.LogWarning("No se pudo consultar el historial para comparar el examen: {ErrorType}",
+                error.GetType().Name);
             return new Dictionary<string, MetricEvolution>();
         }
     }
