@@ -94,6 +94,35 @@ public sealed class AuthPasswordResetStartupTests
     }
 
     [Fact]
+    public async Task SesActivation_ReplacesOnlyTheActivationSender()
+    {
+        var directory = Directory.CreateTempSubdirectory("auth-ses-activation-");
+        try
+        {
+            await using var host = CreateHost(null, directory.FullName, "Smtp", "smtp.example.test", ResetUrl,
+                "", "us-east-2", "info@coppadresd.com", activation: "Ses");
+            using var client = host.CreateClient();
+            using var scope = host.Services.CreateScope();
+
+            Assert.IsType<SmtpEmailSender>(scope.ServiceProvider.GetRequiredService<IEmailSender>());
+            Assert.IsType<SesPasswordResetSender>(scope.ServiceProvider.GetRequiredService<PaidActivationEmailSender>().Sender);
+            Assert.Null(scope.ServiceProvider.GetService<SesPasswordResetSender>());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SesActivation_RejectsUnapprovedConfiguration()
+    {
+        await using var host = CreateHost("Database", null, "Smtp", "smtp.example.test", ResetUrl,
+            "", "us-east-1", "info@coppadresd.com", activation: "Ses");
+        Assert.Contains("Email:PasswordResetSesRegion", Assert.Throws<InvalidOperationException>(() => host.CreateClient()).Message);
+    }
+
+    [Fact]
     public async Task DefaultReset_DoesNotConfigureSes()
     {
         var directory = Directory.CreateTempSubdirectory("auth-smtp-keyring-");
@@ -103,6 +132,7 @@ public sealed class AuthPasswordResetStartupTests
             using var client = host.CreateClient();
             using var scope = host.Services.CreateScope();
             Assert.Null(scope.ServiceProvider.GetService<SesPasswordResetSender>());
+            Assert.Null(scope.ServiceProvider.GetService<PaidActivationEmailSender>());
             Assert.IsType<SmtpEmailSender>(scope.ServiceProvider.GetRequiredService<IEmailSender>());
         }
         finally
@@ -113,7 +143,7 @@ public sealed class AuthPasswordResetStartupTests
 
     private static WebApplicationFactory<AuthDbContext> CreateHost(
         string? store, string? path, string provider, string smtpHost, string url,
-        string transport = "", string sesRegion = "", string from = "") =>
+        string transport = "", string sesRegion = "", string from = "", string activation = "") =>
         new WebApplicationFactory<AuthDbContext>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Production")
             .UseSetting("ConnectionStrings:DefaultConnection", "Host=127.0.0.1;Port=1;Database=unused")
@@ -126,6 +156,7 @@ public sealed class AuthPasswordResetStartupTests
             .UseSetting("Email:Provider", provider)
             .UseSetting("Email:SmtpHost", smtpHost)
             .UseSetting("Email:PasswordResetTransport", transport)
+            .UseSetting("Email:ActivationTransport", activation)
             .UseSetting("Email:PasswordResetSesRegion", sesRegion)
             .UseSetting("Email:From", from)
             .UseSetting("Email:PasswordResetUrl", url));

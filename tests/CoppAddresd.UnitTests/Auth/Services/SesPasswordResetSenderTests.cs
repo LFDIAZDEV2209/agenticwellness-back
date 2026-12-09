@@ -3,6 +3,7 @@ using Amazon.SimpleEmailV2;
 using Amazon.SimpleEmailV2.Model;
 using CoppAddresd.Auth.Interfaces;
 using CoppAddresd.Auth.Services;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
@@ -17,6 +18,13 @@ public sealed class SesPasswordResetSenderTests
     private readonly CapturingLogger _logger = new();
 
     private SesPasswordResetSender CreateSender() => new(() => _client, new(Sender, "us-east-2"), _logger);
+    private SesPasswordResetSender CreateActivationSender() => new(() => _client,
+        SesPasswordResetSender.ReadActivationConfiguration(new ConfigurationBuilder().AddInMemoryCollection(
+        [
+            new("Email:ActivationTransport", "Ses"),
+            new("Email:PasswordResetSesRegion", "us-east-2"),
+            new("Email:From", Sender),
+        ]).Build())!, _logger);
     private static EmailMessage ResetEmail => new(To, "Nueva contraseña", $"<a href=\"{Link}\">Restablecer</a>", Link)
     {
         TemplateCode = "PWD-01",
@@ -66,6 +74,32 @@ public sealed class SesPasswordResetSenderTests
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             CreateSender().SendAsync(ResetEmail with { TemplateCode = template, To = recipient }));
+        Assert.Empty(_client.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData("PAID-ACTIVATION-APP-DEMO")]
+    [InlineData("PAID-ACTIVATION-DEMO")]
+    public async Task ActivationSender_SendsOnlyActivationTemplates(string template)
+    {
+        _client.SendEmailAsync(Arg.Any<SendEmailRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SendEmailResponse { HttpStatusCode = HttpStatusCode.OK, MessageId = "opaque-aws-id" }));
+        var sender = CreateActivationSender();
+
+        await sender.SendAsync(ResetEmail with { TemplateCode = template });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sender.SendAsync(ResetEmail));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sender.SendAsync(ResetEmail with { TemplateCode = "ACT-01" }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sender.SendAsync(ResetEmail with { TemplateCode = null }));
+
+        await _client.Received(1).SendEmailAsync(Arg.Any<SendEmailRequest>(), Arg.Any<CancellationToken>());
+        Assert.Equal($"Correo {template}: aceptado por Amazon SES", Assert.Single(_logger.Entries));
+    }
+
+    [Fact]
+    public async Task ResetSender_DoesNotSendActivationTemplates()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateSender().SendAsync(ResetEmail with { TemplateCode = "PAID-ACTIVATION-APP-DEMO" }));
         Assert.Empty(_client.ReceivedCalls());
     }
 

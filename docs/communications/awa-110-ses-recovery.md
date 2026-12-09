@@ -24,3 +24,16 @@ Para volver a SMTP, establece la variable a `Smtp` y vuelve a desplegar
 Auth. El renderizador retira el rol dedicado y la región de SES sin tocar
 los demás ajustes del servicio. Durante esta incidencia, SMTP de Microsoft
 365 no es una alternativa funcional hasta corregir su autenticación.
+
+## Activación de membresía por SES
+
+La variable de repositorio `AUTH_ACTIVATION_TRANSPORT_DEV` (`Smtp` por defecto)
+envía por SES solo los correos del worker de activación pagada
+(`PAID-ACTIVATION-APP-DEMO` y `PAID-ACTIVATION-DEMO`) con `Ses`. Usa el mismo
+remitente, región y rol de tarea que la recuperación. El correo de verificación
+del checkout, las invitaciones y bienvenidas del ERP y los códigos OTP siguen
+por SMTP.
+
+Los dos transportes son independientes: el rol dedicado se aplica si alguno
+vale `Ses` y se retira solo cuando ambos vuelven a `Smtp`. Tras el despliegue,
+CloudWatch debe indicar `Correo PAID-ACTIVATION-APP-DEMO: aceptado por Amazon SES`.

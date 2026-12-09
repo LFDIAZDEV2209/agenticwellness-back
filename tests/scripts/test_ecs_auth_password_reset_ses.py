@@ -15,9 +15,10 @@ class PasswordResetTaskDefinitionTests(unittest.TestCase):
             "secrets": [{"name": "Email__SmtpPassword", "valueFrom": "existing-reference"}],
         }]}
 
-    def run_filter(self, transport, check=True):
+    def run_filter(self, transport, check=True, activation=None):
+        extra = [] if activation is None else ["--arg", "activation", activation]
         return subprocess.run(
-            ["jq", "-ce", "--arg", "transport", transport, "-f", str(SCRIPT)],
+            ["jq", "-ce", "--arg", "transport", transport, *extra, "-f", str(SCRIPT)],
             input=json.dumps(self.task), text=True, capture_output=True, check=check,
         )
 
@@ -27,7 +28,7 @@ class PasswordResetTaskDefinitionTests(unittest.TestCase):
         environment = {item["name"]: item["value"] for item in container["environment"]}
         self.assertEqual(rendered["taskRoleArn"], ROLE)
         self.assertEqual(environment, {"Email__Provider": "Smtp", "Email__PasswordResetTransport": "Ses",
-            "Email__PasswordResetSesRegion": "us-east-2"})
+            "Email__ActivationTransport": "Smtp", "Email__PasswordResetSesRegion": "us-east-2"})
         self.assertEqual(container["secrets"], self.task["containerDefinitions"][0]["secrets"])
 
     def test_rollback_removes_only_dedicated_role_and_region(self):
@@ -47,3 +48,28 @@ class PasswordResetTaskDefinitionTests(unittest.TestCase):
         self.assertNotEqual(self.run_filter("Smtp", check=False).returncode, 0)
         self.task["family"] = "agenticwellness-api"
         self.assertNotEqual(self.run_filter("Ses", check=False).returncode, 0)
+
+    def test_activation_ses_uses_the_same_role_independently_of_reset(self):
+        rendered = json.loads(self.run_filter("Smtp", activation="Ses").stdout)
+        environment = {item["name"]: item["value"] for item in rendered["containerDefinitions"][0]["environment"]}
+        self.assertEqual(rendered["taskRoleArn"], ROLE)
+        self.assertEqual(environment["Email__PasswordResetTransport"], "Smtp")
+        self.assertEqual(environment["Email__ActivationTransport"], "Ses")
+        self.assertEqual(environment["Email__PasswordResetSesRegion"], "us-east-2")
+
+    def test_role_stays_until_both_transports_return_to_smtp(self):
+        self.task = json.loads(self.run_filter("Ses", activation="Ses").stdout)
+        only_reset = json.loads(self.run_filter("Ses", activation="Smtp").stdout)
+        self.assertEqual(only_reset["taskRoleArn"], ROLE)
+        self.task = json.loads(self.run_filter("Smtp", activation="Ses").stdout)
+        rolled_back = json.loads(self.run_filter("Smtp", activation="Smtp").stdout)
+        self.assertNotIn("taskRoleArn", rolled_back)
+        self.assertNotIn("Email__PasswordResetSesRegion", json.dumps(rolled_back))
+
+    def test_rejects_invalid_activation_transport_and_secret(self):
+        self.assertNotEqual(self.run_filter("Smtp", check=False, activation="invalid").returncode, 0)
+        self.task["containerDefinitions"][0]["secrets"].append({"name": "Email__ActivationTransport"})
+        self.assertNotEqual(self.run_filter("Smtp", check=False, activation="Ses").returncode, 0)
+        self.task["containerDefinitions"][0]["secrets"].pop()
+        self.task["taskRoleArn"] = "arn:aws:iam::123456789012:role/existing"
+        self.assertNotEqual(self.run_filter("Smtp", check=False, activation="Ses").returncode, 0)
