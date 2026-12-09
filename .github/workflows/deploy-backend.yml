@@ -265,6 +265,7 @@ jobs:
           DEMO_REMINDERS_ONLY: ${{ vars.MEDICATION_DEMO_REMINDERS_ONLY_DEV || 'false' }}
           AUTH_ORDINARY_LOGS_ENABLED: ${{ vars.AUTH_ORDINARY_LOGS_ENABLED_DEV || 'true' }}
           AUTH_PASSWORD_RESET_TRANSPORT: ${{ vars.AUTH_PASSWORD_RESET_TRANSPORT_DEV || 'Smtp' }}
+          AUTH_ACTIVATION_TRANSPORT: ${{ vars.AUTH_ACTIVATION_TRANSPORT_DEV || 'Smtp' }}
           PAID_PUBLIC_DEMO_CHECKOUT: ${{ vars.PAID_PUBLIC_DEMO_CHECKOUT || 'false' }}
         run: |
           TD_NAME="agenticwellness-${{ matrix.service }}"
@@ -327,7 +328,7 @@ jobs:
             NEW_TASK_DEF_JSON=$(jq -ce --arg enabled "$AUTH_ORDINARY_LOGS_ENABLED" \
               -f scripts/ecs-auth-ordinary-logs.jq <<< "$NEW_TASK_DEF_JSON")
             PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/scripts -p test_ecs_auth_password_reset_ses.py
-            NEW_TASK_DEF_JSON=$(jq -ce --arg transport "$AUTH_PASSWORD_RESET_TRANSPORT" \
+            NEW_TASK_DEF_JSON=$(jq -ce --arg transport "$AUTH_PASSWORD_RESET_TRANSPORT" --arg activation "$AUTH_ACTIVATION_TRANSPORT" \
               -f scripts/ecs-auth-password-reset-ses.jq <<< "$NEW_TASK_DEF_JSON")
           fi
           # ECS rechaza un secret cuyo nombre choque con una env var del

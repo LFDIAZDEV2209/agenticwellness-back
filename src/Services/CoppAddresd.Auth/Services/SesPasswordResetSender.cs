@@ -18,50 +18,85 @@ internal sealed class SesPasswordResetSender(
     private const string ApprovedSender = "info@coppadresd.com";
     private const string ApprovedRegion = "us-east-2";
 
-    internal sealed record Settings(string From, string Region);
-
-    internal static Settings? ReadConfiguration(IConfiguration configuration)
+    internal sealed record Settings(string From, string Region, IReadOnlySet<string>? Templates = null)
     {
-        var transport = configuration["Email:PasswordResetTransport"];
+        internal IReadOnlySet<string> AllowedTemplates => Templates ?? ResetTemplates;
+    }
+
+    private static readonly IReadOnlySet<string> ResetTemplates = new HashSet<string>(StringComparer.Ordinal) { ResetTemplate };
+
+    // Solo los correos de activación de membresía; el correo de verificación del checkout y las
+    // invitaciones del ERP no pasan por SES.
+    private static readonly IReadOnlySet<string> ActivationTemplates = new HashSet<string>(StringComparer.Ordinal)
+    {
+        TransactionalEmailTemplate.PaidActivationDemoCode,
+        TransactionalEmailTemplate.PaidActivationAppDemoCode,
+    };
+
+    internal static Settings? ReadConfiguration(IConfiguration configuration) =>
+        Read(configuration, "Email:PasswordResetTransport", ResetTemplates);
+
+    internal static Settings? ReadActivationConfiguration(IConfiguration configuration) =>
+        Read(configuration, "Email:ActivationTransport", ActivationTemplates);
+
+    private static Settings? Read(IConfiguration configuration, string transportKey, IReadOnlySet<string> templates)
+    {
+        var transport = configuration[transportKey];
         if (string.IsNullOrEmpty(transport) || string.Equals(transport, "Smtp", StringComparison.OrdinalIgnoreCase))
             return null;
         if (!string.Equals(transport, "Ses", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Email:PasswordResetTransport debe ser Smtp o Ses.");
+            throw new InvalidOperationException($"{transportKey} debe ser Smtp o Ses.");
         if (!string.Equals(configuration["Email:PasswordResetSesRegion"], ApprovedRegion, StringComparison.Ordinal))
             throw new InvalidOperationException("Email:PasswordResetSesRegion debe coincidir con la región SES verificada.");
         var sender = configuration["Email:From"];
         if (sender is null || !string.Equals(sender, ApprovedSender, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Email:From debe coincidir con el remitente SES autorizado para recuperación.");
+            throw new InvalidOperationException("Email:From debe coincidir con el remitente SES autorizado.");
 
-        return new(sender, ApprovedRegion);
+        return new(sender, ApprovedRegion, templates);
     }
 
     internal static void AddServices(IServiceCollection services, Settings settings)
     {
+        AddClient(services, settings.Region);
+        // Confirmation/HSTS/readiness must not depend on resolving SMTP or SES credentials.
+        // Create the SES client only when the recovery worker needs to submit a message.
         services.AddSingleton(settings);
+        services.AddScoped(sp => Create(sp, settings));
+    }
+
+    internal static void AddActivationServices(IServiceCollection services, Settings settings)
+    {
+        AddClient(services, settings.Region);
+        services.AddScoped(sp => new PaidActivationEmailSender(Create(sp, settings)));
+    }
+
+    private static void AddClient(IServiceCollection services, string region)
+    {
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(IAmazonSimpleEmailServiceV2)))
+            return;
         // Do not fall back to developer profiles or environment access keys.
         services.AddSingleton(_ => new GenericContainerCredentials());
         services.AddSingleton<IAmazonSimpleEmailServiceV2>(sp => new AmazonSimpleEmailServiceV2Client(
             sp.GetRequiredService<GenericContainerCredentials>(), new AmazonSimpleEmailServiceV2Config
             {
-                RegionEndpoint = RegionEndpoint.GetBySystemName(settings.Region),
+                RegionEndpoint = RegionEndpoint.GetBySystemName(region),
                 MaxErrorRetry = 0, // An ambiguous network failure may follow an accepted submission.
                 Timeout = TimeSpan.FromSeconds(12),
-                DisableLogging = true, // SDK diagnostics must never print addresses or reset links.
+                DisableLogging = true, // SDK diagnostics must never print addresses or links.
                 IgnoreConfiguredEndpointUrls = true,
             }));
-        // Confirmation/HSTS/readiness must not depend on resolving SMTP or SES credentials.
-        // Create the SES client only when the recovery worker needs to submit a message.
-        services.AddScoped(sp => new SesPasswordResetSender(
-            () => sp.GetRequiredService<IAmazonSimpleEmailServiceV2>(),
-            settings,
-            sp.GetRequiredService<ILogger<SesPasswordResetSender>>()));
     }
+
+    private static SesPasswordResetSender Create(IServiceProvider sp, Settings settings) => new(
+        () => sp.GetRequiredService<IAmazonSimpleEmailServiceV2>(),
+        settings,
+        sp.GetRequiredService<ILogger<SesPasswordResetSender>>());
 
     public async Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
-        if (!string.Equals(message.TemplateCode, ResetTemplate, StringComparison.Ordinal))
-            throw new InvalidOperationException("El transporte SES solo admite correo de recuperación.");
+        var template = message.TemplateCode;
+        if (template is null || !settings.AllowedTemplates.Contains(template))
+            throw new InvalidOperationException("El transporte SES no admite esta plantilla de correo.");
         if (!MailAddress.TryCreate(message.To, out var recipient)
             || !string.Equals(recipient.Address, message.To, StringComparison.Ordinal))
             throw new InvalidOperationException("El transporte SES requiere una sola dirección de correo.");
@@ -78,7 +113,7 @@ internal sealed class SesPasswordResetSender(
                     "image/jpeg" => "jpg",
                     "image/gif" => "gif",
                     "image/webp" => "webp",
-                    _ => throw new InvalidOperationException("Tipo de imagen no admitido en la plantilla de recuperación."),
+                    _ => throw new InvalidOperationException("Tipo de imagen no admitido en la plantilla de correo."),
                 };
                 attachments.Add(new Attachment
                 {
@@ -110,17 +145,17 @@ internal sealed class SesPasswordResetSender(
                 },
             }, ct);
             if (response.HttpStatusCode != HttpStatusCode.OK || string.IsNullOrWhiteSpace(response.MessageId))
-                throw new InvalidOperationException("SES no confirmó la aceptación del correo de recuperación.");
+                throw new InvalidOperationException("SES no confirmó la aceptación del correo.");
 
-            logger.LogInformation("Correo PWD-01: aceptado por Amazon SES");
+            logger.LogInformation("Correo {TemplateCode}: aceptado por Amazon SES", template);
         }
         catch (AmazonServiceException exception)
         {
             // AWS responses may contain the sender, recipient or submitted payload. Do not pass
             // the exception to the logger or attach it as an inner exception.
-            logger.LogWarning("Correo PWD-01: fallo SES (HTTP {StatusCode}; {ErrorType})",
-                (int)exception.StatusCode, exception.GetType().Name);
-            throw new InvalidOperationException("SES no aceptó el correo de recuperación.");
+            logger.LogWarning("Correo {TemplateCode}: fallo SES (HTTP {StatusCode}; {ErrorType})",
+                template, (int)exception.StatusCode, exception.GetType().Name);
+            throw new InvalidOperationException("SES no aceptó el correo.");
         }
         finally
         {
@@ -131,3 +166,6 @@ internal sealed class SesPasswordResetSender(
 
     private static Content Utf8(string value) => new() { Charset = "UTF-8", Data = value };
 }
+
+/// <summary>Remitente de los correos de activación de membresía; usa SES solo si el transporte está habilitado.</summary>
+internal sealed record PaidActivationEmailSender(IEmailSender Sender);

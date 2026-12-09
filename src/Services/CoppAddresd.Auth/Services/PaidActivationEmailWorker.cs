@@ -29,7 +29,8 @@ internal sealed class PaidActivationEmailWorker(
                     .Select(activation => activation.PaymentId)
                     .Take(16)
                     .ToListAsync(stoppingToken);
-                var sender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
+                var sender = (scope.ServiceProvider.GetService<PaidActivationEmailSender>()?.Sender)
+                    ?? scope.ServiceProvider.GetRequiredService<IEmailSender>();
                 var links = scope.ServiceProvider.GetRequiredService<PaidActivationLinks>();
                 foreach (var paymentId in payments)
                     await DeliverAsync(db, sender, links, paymentId, stoppingToken);

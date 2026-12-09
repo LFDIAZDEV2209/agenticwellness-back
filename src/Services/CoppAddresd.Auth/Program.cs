@@ -132,6 +132,9 @@ builder.Services.AddScoped<PaidSubscriptionTraceService>();
 builder.Services.AddScoped<PaidActivationSignupService>();
 if (paidActivationDemo.WebOrigin is not null)
     builder.Services.AddHostedService<PaidActivationEmailWorker>();
+var sesActivation = SesPasswordResetSender.ReadActivationConfiguration(builder.Configuration);
+if (sesActivation is not null)
+    SesPasswordResetSender.AddActivationServices(builder.Services, sesActivation);
 var sesReset = SesPasswordResetSender.ReadConfiguration(builder.Configuration);
 var passwordResetDestination = PasswordResetEmailLink.GetPublicDestination(
     builder.Configuration["Email:PasswordResetUrl"]
