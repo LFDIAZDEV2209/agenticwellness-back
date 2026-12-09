@@ -29,6 +29,10 @@ public class EmailSettings
     public string? ErpLoginUrl { get; set; }
     /// <summary>URL HTTPS pública de /recuperar-cuenta. Vacío deshabilita la recuperación por enlace.</summary>
     public string? PasswordResetUrl { get; set; }
+    /// <summary>Vacío: se usa el proveedor general. Ses: solo se envían las recuperaciones por Amazon SES.</summary>
+    public string? PasswordResetTransport { get; set; }
+    /// <summary>Región de la identidad verificada de SES para recuperación.</summary>
+    public string? PasswordResetSesRegion { get; set; }
     /// <summary>Sin publicar: el correo muestra Próximamente, sin enlaces ficticios.</summary>
     public string? IosDownloadUrl { get; set; }
     public string? AndroidDownloadUrl { get; set; }

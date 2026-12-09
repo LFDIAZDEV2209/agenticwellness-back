@@ -204,7 +204,7 @@ jobs:
               # en el secret cooppadresd/smtp-password (Email__SmtpPassword).
               echo "extra_env=[{\"name\":\"Jwt__Issuer\",\"value\":\"CoppAddresd.Auth\"},{\"name\":\"Email__Provider\",\"value\":\"Smtp\"},{\"name\":\"Email__SmtpHost\",\"value\":\"smtp.office365.com\"},{\"name\":\"Email__SmtpPort\",\"value\":\"587\"},{\"name\":\"Email__SmtpUsername\",\"value\":\"info@coppadresd.com\"},{\"name\":\"Email__From\",\"value\":\"info@coppadresd.com\"},{\"name\":\"Email__FromName\",\"value\":\"CoppAddresd\"},{\"name\":\"Email__SmtpUseSsl\",\"value\":\"true\"},{\"name\":\"Email__FrontendUrl\",\"value\":\"https://erp.agenticwellness.ai\"},{\"name\":\"DataProtection__Store\",\"value\":\"Database\"},{\"name\":\"Auth__LegacyPatientIdentityEnabled\",\"value\":\"false\"},{\"name\":\"Email__PasswordResetUrl\",\"value\":\"https://www.agenticwellness.ai/recuperar-cuenta\"},{\"name\":\"AccountDeletion__AllowedOrigins__0\",\"value\":\"https://www.agenticwellness.ai\"},{\"name\":\"AccountDeletion__AllowedOrigins__1\",\"value\":\"https://agenticwellness.ai\"},{\"name\":\"AccountDeletion__AllowedOrigins__2\",\"value\":\"https://www.coppadresd.com\"},{\"name\":\"AccountDeletion__AllowedOrigins__3\",\"value\":\"https://coppadresd.com\"},{\"name\":\"AccountDeletion__HandoffSeconds\",\"value\":\"600\"},{\"name\":\"AccountDeletion__SessionMinutes\",\"value\":\"10\"}]" >> "$GITHUB_OUTPUT"
               echo "extra_secrets=[{\"name\":\"Email__SmtpPassword\",\"valueFrom\":\"arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/smtp-password-XjggyI\"}]" >> "$GITHUB_OUTPUT"
-              # Sin AWS SDK en el contenedor: el jq preserva el taskRoleArn de la task def previa.
+              # El rol de recuperación se aplica aparte, solo con el transporte SES.
               echo "task_role=" >> "$GITHUB_OUTPUT"
               ;;
             api)
@@ -264,6 +264,7 @@ jobs:
         env:
           DEMO_REMINDERS_ONLY: ${{ vars.MEDICATION_DEMO_REMINDERS_ONLY_DEV || 'false' }}
           AUTH_ORDINARY_LOGS_ENABLED: ${{ vars.AUTH_ORDINARY_LOGS_ENABLED_DEV || 'true' }}
+          AUTH_PASSWORD_RESET_TRANSPORT: ${{ vars.AUTH_PASSWORD_RESET_TRANSPORT_DEV || 'Smtp' }}
           PAID_PUBLIC_DEMO_CHECKOUT: ${{ vars.PAID_PUBLIC_DEMO_CHECKOUT || 'false' }}
         run: |
           TD_NAME="agenticwellness-${{ matrix.service }}"
@@ -301,7 +302,7 @@ jobs:
           # la task def original; community nació sin role y el clone-forward lo
           # arrastraba → Storage S3 sin credenciales → HC0044 en prod (incidente I0002
           # 2026-10-13). El jq deja el taskRoleArn en null solo cuando el servicio no
-          # declara task_role (auth no usa el SDK de AWS).
+          # declara task_role. El rol dedicado de recuperación Auth se resuelve más abajo.
           # Sin comments dentro del programa jq (portabilidad de versiones).
           NEW_TASK_DEF_JSON=$(echo "$TASK_DEF_JSON" | jq --arg img "$NEW_IMAGE" \
             --arg role "${{ steps.svc.outputs.task_role }}" \
@@ -325,6 +326,9 @@ jobs:
             PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/scripts -p test_ecs_auth_log_group.py
             NEW_TASK_DEF_JSON=$(jq -ce --arg enabled "$AUTH_ORDINARY_LOGS_ENABLED" \
               -f scripts/ecs-auth-ordinary-logs.jq <<< "$NEW_TASK_DEF_JSON")
+            PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/scripts -p test_ecs_auth_password_reset_ses.py
+            NEW_TASK_DEF_JSON=$(jq -ce --arg transport "$AUTH_PASSWORD_RESET_TRANSPORT" \
+              -f scripts/ecs-auth-password-reset-ses.jq <<< "$NEW_TASK_DEF_JSON")
           fi
           # ECS rechaza un secret cuyo nombre choque con una env var del
           # contenedor (p. ej. Sms__AuthToken ya existía como secret manual y

@@ -132,13 +132,15 @@ builder.Services.AddScoped<PaidSubscriptionTraceService>();
 builder.Services.AddScoped<PaidActivationSignupService>();
 if (paidActivationDemo.WebOrigin is not null)
     builder.Services.AddHostedService<PaidActivationEmailWorker>();
+var sesReset = SesPasswordResetSender.ReadConfiguration(builder.Configuration);
 var passwordResetDestination = PasswordResetEmailLink.GetPublicDestination(
     builder.Configuration["Email:PasswordResetUrl"]
 );
-if (!builder.Environment.IsDevelopment()
-    && (!hasPersistentKeyRing
-        || !emailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase)
-        || string.IsNullOrWhiteSpace(builder.Configuration["Email:SmtpHost"])))
+var hasProductionResetDelivery = sesReset is not null ||
+    (emailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase)
+        && !string.IsNullOrWhiteSpace(builder.Configuration["Email:SmtpHost"]));
+if ((!builder.Environment.IsDevelopment() || sesReset is not null)
+    && (!hasPersistentKeyRing || !hasProductionResetDelivery))
 {
     passwordResetDestination = null;
 }
@@ -146,8 +148,10 @@ if (!legacyPatientIdentityEnabled && passwordResetDestination is null)
 {
     throw new InvalidOperationException(
         "Auth:LegacyPatientIdentityEnabled=false requiere la recuperación por enlace habilitada. "
-        + "Verifica Email:PasswordResetUrl, SMTP y DataProtection:Store=Database o DataProtection:KeyRingPath.");
+        + "Verifica Email:PasswordResetUrl, el transporte y DataProtection:Store=Database o DataProtection:KeyRingPath.");
 }
+if (sesReset is not null && passwordResetDestination is null)
+    throw new InvalidOperationException("Email:PasswordResetTransport=Ses requiere Email:PasswordResetUrl y un anillo de claves persistente.");
 if (useDatabaseKeyRing)
 {
     builder.Services.AddDataProtection()
@@ -162,7 +166,16 @@ else if ((passwordResetDestination is not null || paidActivationDemo.WebOrigin i
         .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath!));
 }
 builder.Services.AddSingleton(new PasswordResetEmailQueue(passwordResetDestination));
-builder.Services.AddScoped<EmailPasswordResetService>();
+if (sesReset is not null)
+{
+    SesPasswordResetSender.AddServices(builder.Services, sesReset);
+    builder.Services.AddScoped(sp => ActivatorUtilities.CreateInstance<EmailPasswordResetService>(sp,
+        sp.GetRequiredService<SesPasswordResetSender>()));
+}
+else
+{
+    builder.Services.AddScoped<EmailPasswordResetService>();
+}
 if (passwordResetDestination is not null)
     builder.Services.AddHostedService<PasswordResetEmailWorker>();
 
