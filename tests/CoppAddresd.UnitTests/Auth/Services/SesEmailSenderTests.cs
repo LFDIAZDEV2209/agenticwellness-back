@@ -9,7 +9,7 @@ using NSubstitute;
 
 namespace CoppAddresd.UnitTests.Auth.Services;
 
-public sealed class SesPasswordResetSenderTests
+public sealed class SesEmailSenderTests
 {
     private const string Sender = "info@coppadresd.com";
     private const string To = "reset-test@example.test";
@@ -17,11 +17,18 @@ public sealed class SesPasswordResetSenderTests
     private readonly IAmazonSimpleEmailServiceV2 _client = Substitute.For<IAmazonSimpleEmailServiceV2>();
     private readonly CapturingLogger _logger = new();
 
-    private SesPasswordResetSender CreateSender() => new(() => _client, new(Sender, "us-east-2"), _logger);
-    private SesPasswordResetSender CreateActivationSender() => new(() => _client,
-        SesPasswordResetSender.ReadActivationConfiguration(new ConfigurationBuilder().AddInMemoryCollection(
+    private SesEmailSender CreateSender() => new(() => _client, new(Sender, "us-east-2"), _logger);
+    private SesEmailSender CreateActivationSender() => new(() => _client,
+        SesEmailSender.ReadActivationConfiguration(new ConfigurationBuilder().AddInMemoryCollection(
         [
             new("Email:ActivationTransport", "Ses"),
+            new("Email:PasswordResetSesRegion", "us-east-2"),
+            new("Email:From", Sender),
+        ]).Build())!, _logger);
+    private SesEmailSender CreateGeneralSender() => new(() => _client,
+        SesEmailSender.ReadGeneralConfiguration(new ConfigurationBuilder().AddInMemoryCollection(
+        [
+            new("Email:Transport", "Ses"),
             new("Email:PasswordResetSesRegion", "us-east-2"),
             new("Email:From", Sender),
         ]).Build())!, _logger);
@@ -95,6 +102,27 @@ public sealed class SesPasswordResetSenderTests
         Assert.Equal($"Correo {template}: aceptado por Amazon SES", Assert.Single(_logger.Entries));
     }
 
+    [Theory]
+    [InlineData("ACT-01")]
+    [InlineData("BIEN-01")]
+    [InlineData("PWD-01")]
+    [InlineData(null)]
+    public async Task GeneralSender_SendsAnyTemplateButStillOnlyOneRecipient(string? template)
+    {
+        _client.SendEmailAsync(Arg.Any<SendEmailRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SendEmailResponse { HttpStatusCode = HttpStatusCode.OK, MessageId = "opaque-aws-id" }));
+        var sender = CreateGeneralSender();
+
+        await sender.SendAsync(ResetEmail with { TemplateCode = template });
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sender.SendAsync(ResetEmail with { TemplateCode = template, To = "first@example.test,other@example.test" }));
+
+        await _client.Received(1).SendEmailAsync(Arg.Any<SendEmailRequest>(), Arg.Any<CancellationToken>());
+        var log = Assert.Single(_logger.Entries);
+        Assert.Equal($"Correo {template ?? "SIN-PLANTILLA"}: aceptado por Amazon SES", log);
+        Assert.DoesNotContain(To, log);
+    }
+
     [Fact]
     public async Task ResetSender_DoesNotSendActivationTemplates()
     {
@@ -131,7 +159,7 @@ public sealed class SesPasswordResetSenderTests
         Assert.Empty(_logger.Entries);
     }
 
-    private sealed class CapturingLogger : ILogger<SesPasswordResetSender>
+    private sealed class CapturingLogger : ILogger<SesEmailSender>
     {
         internal List<string> Entries { get; } = [];
         internal List<Exception?> Exceptions { get; } = [];

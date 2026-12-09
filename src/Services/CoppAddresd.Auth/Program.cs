@@ -132,10 +132,10 @@ builder.Services.AddScoped<PaidSubscriptionTraceService>();
 builder.Services.AddScoped<PaidActivationSignupService>();
 if (paidActivationDemo.WebOrigin is not null)
     builder.Services.AddHostedService<PaidActivationEmailWorker>();
-var sesActivation = SesPasswordResetSender.ReadActivationConfiguration(builder.Configuration);
+var sesActivation = SesEmailSender.ReadActivationConfiguration(builder.Configuration);
 if (sesActivation is not null)
-    SesPasswordResetSender.AddActivationServices(builder.Services, sesActivation);
-var sesReset = SesPasswordResetSender.ReadConfiguration(builder.Configuration);
+    SesEmailSender.AddActivationServices(builder.Services, sesActivation);
+var sesReset = SesEmailSender.ReadConfiguration(builder.Configuration);
 var passwordResetDestination = PasswordResetEmailLink.GetPublicDestination(
     builder.Configuration["Email:PasswordResetUrl"]
 );
@@ -171,9 +171,9 @@ else if ((passwordResetDestination is not null || paidActivationDemo.WebOrigin i
 builder.Services.AddSingleton(new PasswordResetEmailQueue(passwordResetDestination));
 if (sesReset is not null)
 {
-    SesPasswordResetSender.AddServices(builder.Services, sesReset);
+    SesEmailSender.AddServices(builder.Services, sesReset);
     builder.Services.AddScoped(sp => ActivatorUtilities.CreateInstance<EmailPasswordResetService>(sp,
-        sp.GetRequiredService<SesPasswordResetSender>()));
+        sp.GetRequiredService<SesEmailSender>()));
 }
 else
 {
@@ -252,7 +252,12 @@ builder.Services.AddScoped<
 >();
 
 // Correos transaccionales: "Log" en dev (imprime en el logger), "Smtp" en prod.
-if (emailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase))
+var sesGeneral = SesEmailSender.ReadGeneralConfiguration(builder.Configuration);
+if (sesGeneral is not null)
+{
+    SesEmailSender.AddGeneralServices(builder.Services, sesGeneral);
+}
+else if (emailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase))
 {
     builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 }

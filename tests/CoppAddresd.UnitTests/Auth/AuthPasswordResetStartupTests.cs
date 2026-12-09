@@ -82,7 +82,7 @@ public sealed class AuthPasswordResetStartupTests
 
             Assert.Equal(new Uri(ResetUrl), host.Services.GetRequiredService<PasswordResetEmailQueue>().Destination);
             Assert.IsType<SmtpEmailSender>(scope.ServiceProvider.GetRequiredService<IEmailSender>());
-            Assert.NotNull(scope.ServiceProvider.GetRequiredService<SesPasswordResetSender>());
+            Assert.NotNull(scope.ServiceProvider.GetRequiredService<SesEmailSender>());
             Assert.NotNull(scope.ServiceProvider.GetRequiredService<EmailPasswordResetService>());
             Assert.Equal(0, sesClientResolutions);
             Assert.Empty(mockSes.ReceivedCalls());
@@ -105,13 +105,41 @@ public sealed class AuthPasswordResetStartupTests
             using var scope = host.Services.CreateScope();
 
             Assert.IsType<SmtpEmailSender>(scope.ServiceProvider.GetRequiredService<IEmailSender>());
-            Assert.IsType<SesPasswordResetSender>(scope.ServiceProvider.GetRequiredService<PaidActivationEmailSender>().Sender);
-            Assert.Null(scope.ServiceProvider.GetService<SesPasswordResetSender>());
+            Assert.IsType<SesEmailSender>(scope.ServiceProvider.GetRequiredService<PaidActivationEmailSender>().Sender);
+            Assert.Null(scope.ServiceProvider.GetService<SesEmailSender>());
         }
         finally
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task SesGeneral_ReplacesTheDefaultSenderForEveryEmail()
+    {
+        var directory = Directory.CreateTempSubdirectory("auth-ses-general-");
+        try
+        {
+            await using var host = CreateHost(null, directory.FullName, "Smtp", "smtp.example.test", ResetUrl,
+                "", "us-east-2", "info@coppadresd.com", general: "Ses");
+            using var client = host.CreateClient();
+            using var scope = host.Services.CreateScope();
+
+            Assert.IsType<SesEmailSender>(scope.ServiceProvider.GetRequiredService<IEmailSender>());
+            Assert.NotNull(scope.ServiceProvider.GetRequiredService<EmailPasswordResetService>());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SesGeneral_RejectsUnapprovedSender()
+    {
+        await using var host = CreateHost("Database", null, "Smtp", "smtp.example.test", ResetUrl,
+            "", "us-east-2", "someone@example.test", general: "Ses");
+        Assert.Contains("Email:From", Assert.Throws<InvalidOperationException>(() => host.CreateClient()).Message);
     }
 
     [Fact]
@@ -131,7 +159,7 @@ public sealed class AuthPasswordResetStartupTests
             await using var host = CreateHost(null, directory.FullName, "Smtp", "smtp.example.test", ResetUrl);
             using var client = host.CreateClient();
             using var scope = host.Services.CreateScope();
-            Assert.Null(scope.ServiceProvider.GetService<SesPasswordResetSender>());
+            Assert.Null(scope.ServiceProvider.GetService<SesEmailSender>());
             Assert.Null(scope.ServiceProvider.GetService<PaidActivationEmailSender>());
             Assert.IsType<SmtpEmailSender>(scope.ServiceProvider.GetRequiredService<IEmailSender>());
         }
@@ -143,7 +171,7 @@ public sealed class AuthPasswordResetStartupTests
 
     private static WebApplicationFactory<AuthDbContext> CreateHost(
         string? store, string? path, string provider, string smtpHost, string url,
-        string transport = "", string sesRegion = "", string from = "", string activation = "") =>
+        string transport = "", string sesRegion = "", string from = "", string activation = "", string general = "") =>
         new WebApplicationFactory<AuthDbContext>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Production")
             .UseSetting("ConnectionStrings:DefaultConnection", "Host=127.0.0.1;Port=1;Database=unused")
@@ -157,6 +185,7 @@ public sealed class AuthPasswordResetStartupTests
             .UseSetting("Email:SmtpHost", smtpHost)
             .UseSetting("Email:PasswordResetTransport", transport)
             .UseSetting("Email:ActivationTransport", activation)
+            .UseSetting("Email:Transport", general)
             .UseSetting("Email:PasswordResetSesRegion", sesRegion)
             .UseSetting("Email:From", from)
             .UseSetting("Email:PasswordResetUrl", url));
