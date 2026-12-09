@@ -1,8 +1,12 @@
+using Amazon.SimpleEmailV2;
 using CoppAddresd.Auth.Data;
+using CoppAddresd.Auth.Interfaces;
 using CoppAddresd.Auth.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace CoppAddresd.UnitTests.Auth;
 
@@ -44,8 +48,72 @@ public sealed class AuthPasswordResetStartupTests
         }
     }
 
+    [Theory]
+    [InlineData(null, ResetUrl, "us-east-2", "info@coppadresd.com", "DataProtection:Store=Database")]
+    [InlineData("Database", ResetUrl + "?extra=1", "us-east-2", "info@coppadresd.com", "Email:PasswordResetUrl")]
+    [InlineData("Database", ResetUrl, "us-east-1", "info@coppadresd.com", "Email:PasswordResetSesRegion")]
+    [InlineData("Database", ResetUrl, "", "info@coppadresd.com", "Email:PasswordResetSesRegion")]
+    [InlineData("Database", ResetUrl, "us-east-2", "other@coppadresd.com", "Email:From")]
+    [InlineData("Database", ResetUrl, "us-east-2", "Alias <info@coppadresd.com>", "Email:From")]
+    public async Task SesReset_RejectsMissingOrUnapprovedConfiguration(
+        string? store, string url, string region, string from, string expected)
+    {
+        await using var host = CreateHost(store, null, "Smtp", "", url, "Ses", region, from);
+        Assert.Contains(expected, Assert.Throws<InvalidOperationException>(() => host.CreateClient()).Message);
+    }
+
+    [Fact]
+    public async Task SesReset_EnablesResetWithoutSmtpAndDoesNotReplaceItsSender()
+    {
+        var mockSes = Substitute.For<IAmazonSimpleEmailServiceV2>();
+        var sesClientResolutions = 0;
+        var directory = Directory.CreateTempSubdirectory("auth-ses-keyring-");
+        try
+        {
+            await using var host = CreateHost(null, directory.FullName, "Smtp", "", ResetUrl, "Ses", "us-east-2", "info@coppadresd.com")
+                .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                    services.AddSingleton<IAmazonSimpleEmailServiceV2>(_ =>
+                    {
+                        Interlocked.Increment(ref sesClientResolutions);
+                        return mockSes;
+                    })));
+            using var client = host.CreateClient();
+            using var scope = host.Services.CreateScope();
+
+            Assert.Equal(new Uri(ResetUrl), host.Services.GetRequiredService<PasswordResetEmailQueue>().Destination);
+            Assert.IsType<SmtpEmailSender>(scope.ServiceProvider.GetRequiredService<IEmailSender>());
+            Assert.NotNull(scope.ServiceProvider.GetRequiredService<SesPasswordResetSender>());
+            Assert.NotNull(scope.ServiceProvider.GetRequiredService<EmailPasswordResetService>());
+            Assert.Equal(0, sesClientResolutions);
+            Assert.Empty(mockSes.ReceivedCalls());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DefaultReset_DoesNotConfigureSes()
+    {
+        var directory = Directory.CreateTempSubdirectory("auth-smtp-keyring-");
+        try
+        {
+            await using var host = CreateHost(null, directory.FullName, "Smtp", "smtp.example.test", ResetUrl);
+            using var client = host.CreateClient();
+            using var scope = host.Services.CreateScope();
+            Assert.Null(scope.ServiceProvider.GetService<SesPasswordResetSender>());
+            Assert.IsType<SmtpEmailSender>(scope.ServiceProvider.GetRequiredService<IEmailSender>());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private static WebApplicationFactory<AuthDbContext> CreateHost(
-        string? store, string? path, string provider, string smtpHost, string url) =>
+        string? store, string? path, string provider, string smtpHost, string url,
+        string transport = "", string sesRegion = "", string from = "") =>
         new WebApplicationFactory<AuthDbContext>().WithWebHostBuilder(builder => builder
             .UseEnvironment("Production")
             .UseSetting("ConnectionStrings:DefaultConnection", "Host=127.0.0.1;Port=1;Database=unused")
@@ -57,5 +125,8 @@ public sealed class AuthPasswordResetStartupTests
             .UseSetting("DataProtection:KeyRingPath", path ?? "")
             .UseSetting("Email:Provider", provider)
             .UseSetting("Email:SmtpHost", smtpHost)
+            .UseSetting("Email:PasswordResetTransport", transport)
+            .UseSetting("Email:PasswordResetSesRegion", sesRegion)
+            .UseSetting("Email:From", from)
             .UseSetting("Email:PasswordResetUrl", url));
 }
