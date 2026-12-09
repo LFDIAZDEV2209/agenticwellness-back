@@ -135,10 +135,16 @@ if (paidActivationDemo.WebOrigin is not null)
 var passwordResetDestination = PasswordResetEmailLink.GetPublicDestination(
     builder.Configuration["Email:PasswordResetUrl"]
 );
+var passwordResetProvider = builder.Configuration["Email:PasswordResetProvider"];
+var useGraphForPasswordReset = GraphPasswordResetSender.ProviderName.Equals(passwordResetProvider, StringComparison.OrdinalIgnoreCase);
+if (!string.IsNullOrWhiteSpace(passwordResetProvider) && !useGraphForPasswordReset)
+    throw new InvalidOperationException("Email:PasswordResetProvider no es un proveedor admitido.");
+if (useGraphForPasswordReset && builder.Configuration.GetSection("Email:PasswordResetGraph").Get<PasswordResetGraphSettings>()?.IsConfigured() != true)
+    throw new InvalidOperationException("Email:PasswordResetGraph requiere IDs de tenant, aplicación y remitente, y un secreto.");
+var hasProductionResetDelivery = useGraphForPasswordReset || (emailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase)
+    && !string.IsNullOrWhiteSpace(builder.Configuration["Email:SmtpHost"]));
 if (!builder.Environment.IsDevelopment()
-    && (!hasPersistentKeyRing
-        || !emailProvider.Equals("Smtp", StringComparison.OrdinalIgnoreCase)
-        || string.IsNullOrWhiteSpace(builder.Configuration["Email:SmtpHost"])))
+    && (!hasPersistentKeyRing || !hasProductionResetDelivery))
 {
     passwordResetDestination = null;
 }
@@ -146,7 +152,7 @@ if (!legacyPatientIdentityEnabled && passwordResetDestination is null)
 {
     throw new InvalidOperationException(
         "Auth:LegacyPatientIdentityEnabled=false requiere la recuperación por enlace habilitada. "
-        + "Verifica Email:PasswordResetUrl, SMTP y DataProtection:Store=Database o DataProtection:KeyRingPath.");
+        + "Verifica Email:PasswordResetUrl, el proveedor de correo y DataProtection:Store=Database o DataProtection:KeyRingPath.");
 }
 if (useDatabaseKeyRing)
 {
@@ -162,7 +168,18 @@ else if ((passwordResetDestination is not null || paidActivationDemo.WebOrigin i
         .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath!));
 }
 builder.Services.AddSingleton(new PasswordResetEmailQueue(passwordResetDestination));
-builder.Services.AddScoped<EmailPasswordResetService>();
+if (useGraphForPasswordReset)
+{
+    builder.Services.AddHttpClient(GraphPasswordResetSender.ClientName, client => client.Timeout = TimeSpan.FromSeconds(8))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    builder.Services.AddScoped<GraphPasswordResetSender>();
+    builder.Services.AddScoped(sp => ActivatorUtilities.CreateInstance<EmailPasswordResetService>(sp,
+        sp.GetRequiredService<GraphPasswordResetSender>()));
+}
+else
+{
+    builder.Services.AddScoped<EmailPasswordResetService>();
+}
 if (passwordResetDestination is not null)
     builder.Services.AddHostedService<PasswordResetEmailWorker>();
 

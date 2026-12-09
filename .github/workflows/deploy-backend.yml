@@ -265,6 +265,11 @@ jobs:
           DEMO_REMINDERS_ONLY: ${{ vars.MEDICATION_DEMO_REMINDERS_ONLY_DEV || 'false' }}
           AUTH_ORDINARY_LOGS_ENABLED: ${{ vars.AUTH_ORDINARY_LOGS_ENABLED_DEV || 'true' }}
           PAID_PUBLIC_DEMO_CHECKOUT: ${{ vars.PAID_PUBLIC_DEMO_CHECKOUT || 'false' }}
+          AUTH_RESET_GRAPH_ENABLED: ${{ vars.AUTH_RESET_GRAPH_ENABLED || 'false' }}
+          AUTH_RESET_GRAPH_TENANT_ID: ${{ vars.AUTH_RESET_GRAPH_TENANT_ID }}
+          AUTH_RESET_GRAPH_CLIENT_ID: ${{ vars.AUTH_RESET_GRAPH_CLIENT_ID }}
+          AUTH_RESET_GRAPH_SENDER_ID: ${{ vars.AUTH_RESET_GRAPH_SENDER_ID }}
+          AUTH_RESET_GRAPH_SECRET_ARN: ${{ vars.AUTH_RESET_GRAPH_SECRET_ARN }}
         run: |
           TD_NAME="agenticwellness-${{ matrix.service }}"
           TASK_DEF_JSON=$(aws ecs describe-task-definition --task-definition "$TD_NAME" --region "${{ env.AWS_REGION }}" --query "taskDefinition" --output json)
@@ -323,8 +328,13 @@ jobs:
             # El grupo ordinario ya existe con 30 días (KAN-170). Solo se
             # cambia el destino de eventos nuevos, no la retención histórica.
             PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/scripts -p test_ecs_auth_log_group.py
+            PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/scripts -p test_ecs_auth_password_reset_graph.py
             NEW_TASK_DEF_JSON=$(jq -ce --arg enabled "$AUTH_ORDINARY_LOGS_ENABLED" \
               -f scripts/ecs-auth-ordinary-logs.jq <<< "$NEW_TASK_DEF_JSON")
+            NEW_TASK_DEF_JSON=$(jq -ce --arg enabled "$AUTH_RESET_GRAPH_ENABLED" \
+              --arg tenant "$AUTH_RESET_GRAPH_TENANT_ID" --arg client "$AUTH_RESET_GRAPH_CLIENT_ID" \
+              --arg sender "$AUTH_RESET_GRAPH_SENDER_ID" --arg secret "$AUTH_RESET_GRAPH_SECRET_ARN" \
+              -f scripts/ecs-auth-password-reset-graph.jq <<< "$NEW_TASK_DEF_JSON")
           fi
           # ECS rechaza un secret cuyo nombre choque con una env var del
           # contenedor (p. ej. Sms__AuthToken ya existía como secret manual y

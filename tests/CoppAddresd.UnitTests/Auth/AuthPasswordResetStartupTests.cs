@@ -1,4 +1,5 @@
 using CoppAddresd.Auth.Data;
+using CoppAddresd.Auth.Interfaces;
 using CoppAddresd.Auth.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -25,6 +26,43 @@ public sealed class AuthPasswordResetStartupTests
 
         Assert.Contains("Auth:LegacyPatientIdentityEnabled=false", exception.Message);
         Assert.Contains("DataProtection:Store=Database", exception.Message);
+    }
+
+    [Fact]
+    public async Task GraphResetOverride_RequiresAllSettingsBeforeStarting()
+    {
+        await using var host = CreateHost("Database", null, "Smtp", "smtp.example.test", ResetUrl)
+            .WithWebHostBuilder(builder => builder.UseSetting("Email:PasswordResetProvider", "MicrosoftGraph"));
+
+        var exception = Assert.Throws<InvalidOperationException>(() => host.CreateClient());
+
+        Assert.Contains("Email:PasswordResetGraph", exception.Message);
+    }
+
+    [Fact]
+    public async Task GraphResetOverride_EnablesRecoveryWithoutReplacingTheGeneralSender()
+    {
+        var directory = Directory.CreateTempSubdirectory("auth-keyring-");
+        try
+        {
+            await using var host = CreateHost(null, directory.FullName, "Log", "", ResetUrl)
+                .WithWebHostBuilder(builder => builder
+                    .UseSetting("Email:PasswordResetProvider", "MicrosoftGraph")
+                    .UseSetting("Email:PasswordResetGraph:TenantId", Guid.NewGuid().ToString("D"))
+                    .UseSetting("Email:PasswordResetGraph:ClientId", Guid.NewGuid().ToString("D"))
+                    .UseSetting("Email:PasswordResetGraph:SenderObjectId", Guid.NewGuid().ToString("D"))
+                    .UseSetting("Email:PasswordResetGraph:ClientSecret", "synthetic-not-a-credential"));
+            using var client = host.CreateClient();
+            using var request = host.Services.CreateScope();
+
+            Assert.Equal(new Uri(ResetUrl), host.Services.GetRequiredService<PasswordResetEmailQueue>().Destination);
+            Assert.IsType<LogEmailSender>(request.ServiceProvider.GetRequiredService<IEmailSender>());
+            Assert.NotNull(request.ServiceProvider.GetRequiredService<EmailPasswordResetService>());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]

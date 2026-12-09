@@ -29,6 +29,9 @@ public class EmailSettings
     public string? ErpLoginUrl { get; set; }
     /// <summary>URL HTTPS pública de /recuperar-cuenta. Vacío deshabilita la recuperación por enlace.</summary>
     public string? PasswordResetUrl { get; set; }
+    /// <summary>Vacío conserva el proveedor general. MicrosoftGraph solo se aplica a recuperación.</summary>
+    public string? PasswordResetProvider { get; set; }
+    public PasswordResetGraphSettings PasswordResetGraph { get; set; } = new();
     /// <summary>Sin publicar: el correo muestra Próximamente, sin enlaces ficticios.</summary>
     public string? IosDownloadUrl { get; set; }
     public string? AndroidDownloadUrl { get; set; }
@@ -50,6 +53,19 @@ public class EmailSettings
     public string? SmtpPassword { get; set; }
 
     public bool SmtpUseSsl { get; set; } = true;
+}
+
+public sealed class PasswordResetGraphSettings
+{
+    public string? TenantId { get; set; }
+    public string? ClientId { get; set; }
+    public string? ClientSecret { get; set; }
+    public string? SenderObjectId { get; set; }
+
+    public bool IsConfigured() => IsId(TenantId) && IsId(ClientId) && IsId(SenderObjectId)
+        && !string.IsNullOrWhiteSpace(ClientSecret);
+
+    private static bool IsId(string? value) => Guid.TryParse(value, out var id) && id != Guid.Empty;
 }
 
 public sealed class TransactionalEmailSettings
