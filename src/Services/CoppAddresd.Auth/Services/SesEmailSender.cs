@@ -8,17 +8,18 @@ using MailAddress = System.Net.Mail.MailAddress;
 
 namespace CoppAddresd.Auth.Services;
 
-internal sealed class SesPasswordResetSender(
+internal sealed class SesEmailSender(
     Func<IAmazonSimpleEmailServiceV2> getClient,
-    SesPasswordResetSender.Settings settings,
-    ILogger<SesPasswordResetSender> logger
+    SesEmailSender.Settings settings,
+    ILogger<SesEmailSender> logger
 ) : IEmailSender
 {
     private const string ResetTemplate = "PWD-01";
     private const string ApprovedSender = "info@coppadresd.com";
     private const string ApprovedRegion = "us-east-2";
 
-    internal sealed record Settings(string From, string Region, IReadOnlySet<string>? Templates = null)
+    internal sealed record Settings(
+        string From, string Region, IReadOnlySet<string>? Templates = null, bool AnyTemplate = false)
     {
         internal IReadOnlySet<string> AllowedTemplates => Templates ?? ResetTemplates;
     }
@@ -39,7 +40,12 @@ internal sealed class SesPasswordResetSender(
     internal static Settings? ReadActivationConfiguration(IConfiguration configuration) =>
         Read(configuration, "Email:ActivationTransport", ActivationTemplates);
 
-    private static Settings? Read(IConfiguration configuration, string transportKey, IReadOnlySet<string> templates)
+    /// <summary>Todos los correos de Auth (cualquier plantilla o mensaje sin plantilla) por SES.</summary>
+    internal static Settings? ReadGeneralConfiguration(IConfiguration configuration) =>
+        Read(configuration, "Email:Transport", ResetTemplates, anyTemplate: true);
+
+    private static Settings? Read(
+        IConfiguration configuration, string transportKey, IReadOnlySet<string> templates, bool anyTemplate = false)
     {
         var transport = configuration[transportKey];
         if (string.IsNullOrEmpty(transport) || string.Equals(transport, "Smtp", StringComparison.OrdinalIgnoreCase))
@@ -52,7 +58,7 @@ internal sealed class SesPasswordResetSender(
         if (sender is null || !string.Equals(sender, ApprovedSender, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Email:From debe coincidir con el remitente SES autorizado.");
 
-        return new(sender, ApprovedRegion, templates);
+        return new(sender, ApprovedRegion, templates, anyTemplate);
     }
 
     internal static void AddServices(IServiceCollection services, Settings settings)
@@ -62,6 +68,12 @@ internal sealed class SesPasswordResetSender(
         // Create the SES client only when the recovery worker needs to submit a message.
         services.AddSingleton(settings);
         services.AddScoped(sp => Create(sp, settings));
+    }
+
+    internal static void AddGeneralServices(IServiceCollection services, Settings settings)
+    {
+        AddClient(services, settings.Region);
+        services.AddScoped<IEmailSender>(sp => Create(sp, settings));
     }
 
     internal static void AddActivationServices(IServiceCollection services, Settings settings)
@@ -87,16 +99,17 @@ internal sealed class SesPasswordResetSender(
             }));
     }
 
-    private static SesPasswordResetSender Create(IServiceProvider sp, Settings settings) => new(
+    private static SesEmailSender Create(IServiceProvider sp, Settings settings) => new(
         () => sp.GetRequiredService<IAmazonSimpleEmailServiceV2>(),
         settings,
-        sp.GetRequiredService<ILogger<SesPasswordResetSender>>());
+        sp.GetRequiredService<ILogger<SesEmailSender>>());
 
     public async Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
         var template = message.TemplateCode;
-        if (template is null || !settings.AllowedTemplates.Contains(template))
+        if (!settings.AnyTemplate && (template is null || !settings.AllowedTemplates.Contains(template)))
             throw new InvalidOperationException("El transporte SES no admite esta plantilla de correo.");
+        template ??= "SIN-PLANTILLA";
         if (!MailAddress.TryCreate(message.To, out var recipient)
             || !string.Equals(recipient.Address, message.To, StringComparison.Ordinal))
             throw new InvalidOperationException("El transporte SES requiere una sola dirección de correo.");

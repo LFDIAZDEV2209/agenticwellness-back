@@ -37,3 +37,22 @@ por SMTP.
 Los dos transportes son independientes: el rol dedicado se aplica si alguno
 vale `Ses` y se retira solo cuando ambos vuelven a `Smtp`. Tras el despliegue,
 CloudWatch debe indicar `Correo PAID-ACTIVATION-APP-DEMO: aceptado por Amazon SES`.
+
+## Todos los correos de Auth por SES
+
+La variable `AUTH_EMAIL_TRANSPORT_DEV` (`Smtp` por defecto) con `Ses` envía
+por SES todo el correo de Auth: recuperación, activación, verificación del
+checkout, invitaciones y bienvenidas del ERP, códigos OTP y aviso de
+eliminación de cuenta. Sustituye al remitente SMTP; no cambia plantillas,
+enlaces ni el remitente `info@coppadresd.com`. Los mensajes siguen limitados
+a un solo destinatario y SES no registra direcciones ni enlaces.
+
+Los tres transportes (`AUTH_PASSWORD_RESET_TRANSPORT_DEV`,
+`AUTH_ACTIVATION_TRANSPORT_DEV` y `AUTH_EMAIL_TRANSPORT_DEV`) son
+independientes; con el general en `Ses` los otros dos quedan redundantes.
+El rol dedicado se retira solo cuando los tres vuelven a `Smtp`. Después de
+confirmar el envío real de cada tipo, se pueden retirar los dos específicos y
+la configuración SMTP.
+
+El display name del remitente no se envía por SES (solo la dirección), igual
+que en recuperación y activación.
