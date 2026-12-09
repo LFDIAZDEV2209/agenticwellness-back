@@ -1,7 +1,10 @@
 -- AWA-110: conteo agregado y de solo lectura. No imprime filas individuales.
+-- Ejecutar con psql -X -v ON_ERROR_STOP=1 -f scripts/qa/awa-110-email-count-readonly.sql.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '30s';
 SET LOCAL lock_timeout = '3s';
+-- No elude RLS: aborta si una política limitaría la visibilidad del rol.
+SET LOCAL row_security = off;
 WITH app AS (
     SELECT "Id" FROM auth."Applications" WHERE "Code" = 'app'
 ), members AS (
