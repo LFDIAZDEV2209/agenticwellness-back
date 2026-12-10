@@ -59,28 +59,35 @@ public sealed class ProfileImageUrlResolver
 [ExtendObjectType<Post>]
 public sealed class PostImageUrlResolver
 {
-    public async Task<string?> GetImageUrlAsync(
+    public Task<string?> GetImageUrlAsync(
         [Parent] Post post,
         [Service] IObjectStorageService storage,
         [Service] IConfiguration config,
         [Service] StorageSignatureService signer,
+        CancellationToken ct) => ResolveAsync(post.ImageKey, storage, config, signer, ct);
+
+    internal static async Task<string?> ResolveAsync(
+        string? imageKey,
+        IObjectStorageService storage,
+        IConfiguration config,
+        StorageSignatureService signer,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(post.ImageKey))
+        if (string.IsNullOrWhiteSpace(imageKey))
             return null;
 
         // Los anuncios oficiales pueden adjuntar medios HTTPS externos sin copiar el archivo.
-        if (Uri.TryCreate(post.ImageKey, UriKind.Absolute, out var external) && external.Scheme == Uri.UriSchemeHttps)
+        if (Uri.TryCreate(imageKey, UriKind.Absolute, out var external) && external.Scheme == Uri.UriSchemeHttps)
             return external.AbsoluteUri;
 
         if (storage.IsCloudStorage)
-            return await storage.GetPreSignedUrlAsync(post.ImageKey, TimeSpan.FromHours(1), ct);
+            return await storage.GetPreSignedUrlAsync(imageKey, TimeSpan.FromHours(1), ct);
 
         var publicBase = config["Storage:PublicBaseUrl"] ?? string.Empty;
         var expiresAt = DateTimeOffset.UtcNow.AddHours(1);
-        var signature = signer.Sign(post.ImageKey, expiresAt);
+        var signature = signer.Sign(imageKey, expiresAt);
         return
-            $"{publicBase}/storage/{post.ImageKey}?sig={signature}&exp={expiresAt.ToUnixTimeSeconds()}";
+            $"{publicBase}/storage/{imageKey}?sig={signature}&exp={expiresAt.ToUnixTimeSeconds()}";
     }
 
     /// <summary>Tipo del adjunto según la extensión de la clave (null si sin adjunto).</summary>

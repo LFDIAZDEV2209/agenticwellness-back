@@ -113,6 +113,21 @@ El mock ya no las necesita en la app → el service real puede omitirlas.
 | `ClubNotifications(take)` | — | Centro de notificaciones |
 | (resto: Analytics/Requests/Reports — ERP) | | |
 
+### Resumen de eventos para Inicio (AWA-219)
+
+`homeCommunityHighlight` devuelve una publicación de feed general con una
+imagen real y vigente. Mantiene el orden de fijación y fecha, exige la
+visibilidad de siempre y devuelve en `imageUrl` la URL del mismo adjunto del
+feed. No considera publicaciones solo de texto ni video. Si no hay una foto
+elegible, devuelve `null`; la consulta de eventos es independiente.
+
+`homeCommunityEvents { id clubId clubName title startsAt }` devuelve hasta
+tres eventos futuros, abiertos o llenos, en orden de inicio. Incluye clubes
+públicos activos y clubes activos donde el paciente es miembro activo. Usa
+la misma identidad de paciente que `homeCommunityHighlight`, no crea perfiles
+y no devuelve ubicaciones ni enlaces de reunión. Una lista vacía es una agenda
+sin eventos visibles; `null` indica que no se puede presentar la agenda.
+
 ### Mutations (las que consume la app, 12)
 
 `CreateClubMediaUploadInfo` (portada), `JoinClubDirect`, `RequestMembership`,

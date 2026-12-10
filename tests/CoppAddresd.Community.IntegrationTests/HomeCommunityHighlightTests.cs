@@ -8,7 +8,7 @@ namespace CoppAddresd.Community.IntegrationTests;
 /// <summary>Contrato GraphQL real con PostgreSQL descartable; ranking aislado de otros tests del feed.</summary>
 public sealed class HomeCommunityHighlightTests : IAsyncLifetime
 {
-    private const string Highlight = "{ homeCommunityHighlight { id excerpt authorName publishedAt pinned } }";
+    private const string Highlight = "{ homeCommunityHighlight { id excerpt authorName publishedAt pinned imageUrl } }";
     private readonly CommunityTestDatabase _database = new();
     private CommunityTestContext Factory => _database.Available
         ? new(_database.ConnectionString)
@@ -41,6 +41,14 @@ public sealed class HomeCommunityHighlightTests : IAsyncLifetime
         laterPin.Pinned = true;
         laterPin.PinnedOrder = 2;
         var newest = MakePost(author, now.AddMinutes(-2), "Un nuevo post general");
+        var pinnedText = MakePost(author, now.AddMinutes(-1), "Texto fijado");
+        pinnedText.Pinned = true;
+        pinnedText.Type = PostType.Texto;
+        pinnedText.ImageKey = null;
+        var pinnedVideo = MakePost(author, now.AddMinutes(-1), "Video fijado");
+        pinnedVideo.Pinned = true;
+        pinnedVideo.Type = null; // Publicación antigua sin Type.
+        pinnedVideo.ImageKey = "community/posts/legacy.MP4";
         var oldPortal = MakePost(author, now.AddDays(-40), "Fuera de la ventana");
         oldPortal.Pinned = true;
 
@@ -63,7 +71,7 @@ public sealed class HomeCommunityHighlightTests : IAsyncLifetime
         var blank = MakePost(author, now.AddMinutes(-1), " \t\n ");
         blank.Pinned = true;
 
-        db.Posts.AddRange(pinned, laterPin, newest, oldPortal, future, segment, clubPost, deleted, inactive, blank);
+        db.Posts.AddRange(pinned, laterPin, newest, pinnedText, pinnedVideo, oldPortal, future, segment, clubPost, deleted, inactive, blank);
         await db.SaveChangesAsync();
 
         await using var client = await ClientAsync(viewer);
@@ -71,6 +79,7 @@ public sealed class HomeCommunityHighlightTests : IAsyncLifetime
         Assert.Equal(pinned.Id, preview.GetProperty("id").GetGuid());
         Assert.Equal(author.DisplayName, preview.GetProperty("authorName").GetString());
         Assert.True(preview.GetProperty("pinned").GetBoolean());
+        Assert.StartsWith($"/storage/{pinned.ImageKey}?sig=", preview.GetProperty("imageUrl").GetString());
         var excerpt = preview.GetProperty("excerpt").GetString()!;
         Assert.StartsWith("Comparte una meta ", excerpt);
         Assert.EndsWith("…", excerpt);
@@ -86,6 +95,12 @@ public sealed class HomeCommunityHighlightTests : IAsyncLifetime
         await db.SaveChangesAsync();
         Assert.Equal(newest.Id, (await ReadAsync(client)).GetProperty("id").GetGuid());
         Assert.Equal(JsonValueKind.Null, (await DetailAsync(client, pinned.Id)).ValueKind);
+
+        laterPin.DeletedAt = now;
+        newest.DeletedAt = now;
+        await db.SaveChangesAsync();
+        Assert.Equal(JsonValueKind.Null, (await ReadAsync(client)).ValueKind);
+        Assert.Equal(pinnedText.Id, (await DetailAsync(client, pinnedText.Id)).GetProperty("id").GetGuid());
     }
 
     [Fact]
@@ -134,5 +149,6 @@ public sealed class HomeCommunityHighlightTests : IAsyncLifetime
             .GetProperty("data").GetProperty("homeCommunityPost");
 
     private static Post MakePost(Profile profile, DateTime createdAt, string body) =>
-        new() { Id = Guid.NewGuid(), ProfileId = profile.Id, Body = body, CreatedAt = createdAt };
+        new() { Id = Guid.NewGuid(), ProfileId = profile.Id, Body = body, CreatedAt = createdAt,
+            Type = PostType.Imagen, ImageKey = $"community/posts/{Guid.NewGuid():N}.webp" };
 }

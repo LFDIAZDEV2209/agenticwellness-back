@@ -1,6 +1,9 @@
 using System.Globalization;
+using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Community.Entities;
 using CoppAddresd.Community.Persistence;
+using CoppAddresd.Community.Security;
+using CoppAddresd.Community.Storage;
 using HotChocolate;
 using HotChocolate.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -8,31 +11,42 @@ using Microsoft.EntityFrameworkCore;
 namespace CoppAddresd.Community.GraphQL.Queries;
 
 /// <summary>Datos mínimos de una publicación del feed general para el Inicio del paciente.</summary>
-public sealed record HomeCommunityPreview(Guid Id, string Excerpt, string AuthorName, DateTime PublishedAt, bool Pinned);
+public sealed record HomeCommunityPreview(Guid Id, string Excerpt, string AuthorName, DateTime PublishedAt, bool Pinned, string ImageUrl);
+
+/// <summary>Datos mínimos de un evento de club para el Inicio del paciente.</summary>
+public sealed record HomeCommunityEventPreview(Guid Id, Guid ClubId, string ClubName, string Title, DateTime StartsAt);
 
 public sealed partial class CommunityQuery
 {
     private const int HomeExcerptLength = 160;
     private static readonly TimeSpan HomePostWindow = TimeSpan.FromDays(30);
 
-    /// <summary>Una publicación vigente, fijada por moderación primero y luego por fecha.</summary>
+    /// <summary>Una publicación con imagen vigente, fijada por moderación primero y luego por fecha.</summary>
     [Authorize]
     public async Task<HomeCommunityPreview?> HomeCommunityHighlight(
-        [Service] CommunityDbContext db, [Service] IHttpContextAccessor http, CancellationToken ct)
+        [Service] CommunityDbContext db, [Service] IHttpContextAccessor http, [Service] IObjectStorageService storage,
+        [Service] IConfiguration config, [Service] StorageSignatureService signer, CancellationToken ct)
     {
         if (!await CanReadHomeCommunityAsync(db, http, ct)) return null;
         var now = DateTime.UtcNow;
         var since = now - HomePostWindow;
         var selected = await HomeVisiblePosts(db, now)
-            .Where(p => (p.ScheduledFor ?? p.CreatedAt) >= since)
+            .Where(p => (p.ScheduledFor ?? p.CreatedAt) >= since
+                && p.Type != PostType.Video && !string.IsNullOrWhiteSpace(p.ImageKey)
+                // Las publicaciones antiguas de video pueden no tener Type.
+                && !p.ImageKey!.ToLower().EndsWith(".mp4")
+                && !p.ImageKey!.ToLower().EndsWith(".webm")
+                && !p.ImageKey!.ToLower().EndsWith(".mov"))
             .OrderByDescending(p => p.Pinned)
             .ThenBy(p => p.Pinned ? p.PinnedOrder : 0)
             .ThenByDescending(p => p.ScheduledFor ?? p.CreatedAt)
             .ThenBy(p => p.Id)
-            .Select(p => new { p.Id, p.Body, p.Profile!.DisplayName, PublishedAt = p.ScheduledFor ?? p.CreatedAt, p.Pinned })
+            .Select(p => new { p.Id, p.Body, p.Profile!.DisplayName, PublishedAt = p.ScheduledFor ?? p.CreatedAt, p.Pinned, p.ImageKey })
             .FirstOrDefaultAsync(ct);
-        return selected is not null
-            ? new(selected.Id, HomeExcerpt(selected.Body), selected.DisplayName, selected.PublishedAt, selected.Pinned)
+        if (selected is null) return null;
+        var imageUrl = await PostImageUrlResolver.ResolveAsync(selected.ImageKey, storage, config, signer, ct);
+        return !string.IsNullOrWhiteSpace(imageUrl)
+            ? new(selected.Id, HomeExcerpt(selected.Body), selected.DisplayName, selected.PublishedAt, selected.Pinned, imageUrl)
             : null;
     }
 
@@ -44,6 +58,29 @@ public sealed partial class CommunityQuery
         if (id == Guid.Empty || !await CanReadHomeCommunityAsync(db, http, ct)) return null;
         return await WithPostThread(HomeVisiblePosts(db, DateTime.UtcNow))
             .FirstOrDefaultAsync(p => p.Id == id, ct);
+    }
+
+    /// <summary>Próximos tres eventos de clubes públicos o de clubes propios con membresía activa.</summary>
+    [Authorize]
+    public async Task<IReadOnlyList<HomeCommunityEventPreview>?> HomeCommunityEvents(
+        [Service] CommunityDbContext db, [Service] IHttpContextAccessor http, CancellationToken ct)
+    {
+        if (CurrentUserId(http) is not { } userId || !await CanReadHomeCommunityAsync(db, http, ct))
+            return null;
+
+        var now = DateTime.UtcNow;
+        var memberships = db.ClubMembers.AsNoTracking().Where(m =>
+            m.Profile!.UserId == userId && m.Status == ClubMemberStatus.Activo);
+        return await db.ClubEvents.AsNoTracking()
+            .Where(e => e.StartsAt >= now
+                && (e.Status == ClubEventStatus.Abierto || e.Status == ClubEventStatus.Lleno)
+                && e.Club!.Status == ClubStatus.Activo
+                && (e.Club.Visibility == ClubVisibility.Publico || memberships.Any(m => m.ClubId == e.ClubId)))
+            .OrderBy(e => e.StartsAt)
+            .ThenBy(e => e.Id)
+            .Take(3)
+            .Select(e => new HomeCommunityEventPreview(e.Id, e.ClubId, e.Club!.Name, e.Title, e.StartsAt))
+            .ToListAsync(ct);
     }
 
     // El DbContext ya aplica bloqueos bidireccionales del visor inicializado por
