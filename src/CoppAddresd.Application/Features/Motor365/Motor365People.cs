@@ -800,16 +800,31 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
         Math.Clamp((p.CalendarAnchorDay ?? 1) + local.DayNumber - (p.CalendarAnchorDate ?? p.StartDate).DayNumber,
             1, WellnessEngine.PlanLength);
 
+    internal static MotorDayCheckin ProjectDayCheckin(MotorSubject subject, MotorData data, DateTimeOffset now)
+    {
+        var person = data.Person!;
+        var calendar = CurrentCalendar(subject, person, now);
+        var local = LocalDate(subject, now);
+        var day = calendar.AnchorDay + local.DayNumber - calendar.AnchorLocalDate.DayNumber;
+        return new(day, day is >= 1 and <= WellnessEngine.PlanLength
+            && Status(person, data, day).Ok && !data.Logs.Any(log => log.Day == day));
+    }
+
     private static void SyncCalendar(MotorSubject subject, Motor365Person person, DateTimeOffset now)
+    {
+        var current = CurrentCalendar(subject, person, now);
+        person.CalendarTimeZoneId = current.TimeZoneId;
+        person.CalendarAnchorDate = current.AnchorLocalDate;
+        person.CalendarAnchorDay = current.AnchorDay;
+    }
+
+    private static WellnessPlanCalendar CurrentCalendar(MotorSubject subject, Motor365Person person, DateTimeOffset now)
     {
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(subject.Timezone, out _))
             throw new MotorException("service_unavailable");
         var previous = new WellnessPlanCalendar(person.StartDate, person.CalendarTimeZoneId ?? subject.Timezone,
             person.CalendarAnchorDate ?? person.StartDate, person.CalendarAnchorDay ?? 1);
-        var current = WellnessPlanService.ChangeTimeZone(previous, subject.Timezone, now);
-        person.CalendarTimeZoneId = current.TimeZoneId;
-        person.CalendarAnchorDate = current.AnchorLocalDate;
-        person.CalendarAnchorDay = current.AnchorDay;
+        return WellnessPlanService.ChangeTimeZone(previous, subject.Timezone, now);
     }
 
     private static DateOnly LocalDate(MotorSubject subject, DateTimeOffset now)

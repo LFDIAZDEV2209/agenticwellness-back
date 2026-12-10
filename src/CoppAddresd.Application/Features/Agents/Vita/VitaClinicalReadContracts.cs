@@ -35,6 +35,7 @@ public sealed record VitaVitalsDetails(IReadOnlyList<VitaMeasurementDto> Latest,
 /// <summary>Proyecciones clínicas limitadas al identificador resuelto por VitaPatientAccess.</summary>
 public interface IVitaClinicalReader
 {
+    Task<bool> HasWeightAsync(Guid patientId, DateTime fromUtc, DateTime asOf, CancellationToken ct);
     Task<VitaProfileDetails> GetProfileAsync(Guid patientId, DateOnly today, DateTime asOf, CancellationToken ct);
     Task<VitaVitalsDetails> GetVitalsAsync(Guid patientId, DateTime fromUtc, DateTime endUtc, DateTime asOf,
         CancellationToken ct);
