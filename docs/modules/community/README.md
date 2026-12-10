@@ -68,6 +68,21 @@ anteriores; preservar y migrar cualquier archivo existente antes del cambio.
   `GraphQLException` si no hay JWT y **jamás crea perfiles con `UserId`
   nulo** para solicitantes anónimos.
 
+## Publicación destacada en Inicio
+
+`homeCommunityHighlight` devuelve como máximo una publicación del feed general
+con `id`, `excerpt`, `authorName`, `publishedAt` y `pinned`. Si hay una
+publicación fijada en los últimos 30 días se usa el orden editorial existente.
+Si no, se muestra la más reciente de esa ventana. No usa datos del plan ni
+información clínica para seleccionar publicaciones y no crea un perfil social.
+
+Solo admite JWT de la app. Respeta los bloqueos en ambos sentidos y excluye
+perfiles suspendidos, publicaciones eliminadas, programadas para el futuro,
+destinos segmentados y contenido de clubes. Devuelve `null` cuando no hay una
+publicación apta. Al tocar la tarjeta, `homeCommunityPost(id: UUID!)` revalida
+que el original sigue visible y lo devuelve con el esquema de `Post`. Si se
+eliminó o cambió su visibilidad, devuelve `null` sin redirigir a otra publicación.
+
 ## Mutaciones auditadas (Fase 10)
 
 | Campo GraphQL    | Método                                                           | Identidad del actor                                               |

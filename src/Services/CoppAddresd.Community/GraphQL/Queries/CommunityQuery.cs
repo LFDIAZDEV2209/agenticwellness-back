@@ -14,7 +14,7 @@ using System.Security.Claims;
 namespace CoppAddresd.Community.GraphQL.Queries;
 
 /// <summary>Consultas públicas y autenticadas de la comunidad.</summary>
-public sealed class CommunityQuery
+public sealed partial class CommunityQuery
 {
     [Authorize]
     public async Task<IReadOnlyList<BlockedProfile>> BlockedProfiles(
@@ -202,7 +202,11 @@ var profile = await db.Profiles
         Guid id,
         [Service] CommunityDbContext db,
         CancellationToken ct)
-        => db.Posts.AsNoTracking().AsSplitQuery()
+        => WithPostThread(db.Posts)
+            .FirstOrDefaultAsync(p => p.Id == id && p.DeletedAt == null, ct);
+
+    private static IQueryable<Post> WithPostThread(IQueryable<Post> posts)
+        => posts.AsNoTracking().AsSplitQuery()
             .Include(p => p.Profile)
             .Include(p => p.Likes)
             .Include(p => p.Reposts)
@@ -212,8 +216,7 @@ var profile = await db.Profiles
             .Include(p => p.Comments.Where(c => c.DeletedAt == null)).ThenInclude(c => c.Profile)
             .Include(p => p.Comments.Where(c => c.DeletedAt == null)).ThenInclude(c => c.Likes)
             .Include(p => p.Comments.Where(c => c.DeletedAt == null)).ThenInclude(c => c.Replies.Where(r => r.DeletedAt == null)).ThenInclude(r => r.Profile)
-            .Include(p => p.Comments.Where(c => c.DeletedAt == null)).ThenInclude(c => c.Replies.Where(r => r.DeletedAt == null)).ThenInclude(r => r.Likes)
-            .FirstOrDefaultAsync(p => p.Id == id && p.DeletedAt == null, ct);
+            .Include(p => p.Comments.Where(c => c.DeletedAt == null)).ThenInclude(c => c.Replies.Where(r => r.DeletedAt == null)).ThenInclude(r => r.Likes);
 
     /// <summary>Lista de perfiles con filtros opcionales por estado y búsqueda (moderador).</summary>
     [Authorize(Policy = "CommunityModerator")]
