@@ -31,7 +31,8 @@ tokens de voz y persistencia del hilo.
 | DELETE | `/api/v1/vita/attachments/{attachmentId}` | JWT app y paciente activo; admite revocación del consentimiento |
 
 Scopes de `context`: `day`, `nutrition`, `assessments`, `podcast`, `exercise`,
-`progress`. Desconocido → 400. El scope de contexto no acepta selectores de
+`progress`. La ruta interna admite además `next_step`. Desconocido → 400.
+El scope de contexto no acepta selectores de
 fecha, inscripción o paciente. En las rutas internas `userId` lo inyecta el runtime autenticado desde su
 contexto; no es argumento de herramienta. La clave interna confía en ese runtime:
 no permite exponer la fachada directamente a proveedores o al móvil.
@@ -40,6 +41,40 @@ Cada consulta resuelve paciente activo/no eliminado y verifica consentimiento
 `chat`. Crear voz exige además consentimiento `voice`. No basta conocer un ID.
 La revocación de voz se reenvía con el dueño del JWT incluso si ya retiró el
 consentimiento. Todas las respuestas de estas rutas se sirven sin caché HTTP.
+
+## Siguiente paso de Vita
+
+`GET /api/v1/internal/vita/context?userId=<uuid>&scope=next_step` conserva
+el mismo envelope, con `data.nextStep = { kind, basis }`
+cuando hay un paso vigente. Requiere clave interna, paciente activo y
+consentimiento de chat. El modelo no puede indicar la identidad ni el día.
+
+El orden es toma programada y pendiente del día local (ya venció la hora
+programada y no está pospuesta), evaluación asignada no vencida y cierre de
+Motor 365 si el plan está habilitado, el día está vigente y no se ha registrado.
+El cierre permite anotar síntomas si los hubo. Solo si no hay perfil de Motor
+365 se consultan las tareas de la semana activa del programa legado. Si hay
+una tarea de signos vitales y no se ha
+registrado peso efectivo ese día, se puede sugerir registrarlo. Si ya hay peso,
+se puede revisar la tarea sin volver a pedirlo. La respuesta no contiene
+identificadores, productos, dosis ni valores clínicos. No emite botones de
+navegación con una revisión de otro scope. Un código de nutracéutico en el plan
+no identifica un producto. La ausencia de síntomas registrados no confirma
+que el paciente deba registrar síntomas ni que no los tenga.
+
+Con `empty` no se identificó un siguiente paso respaldado. No prueba que todo
+esté completo. `forbidden`, `unavailable` y `stale` nunca entregan un paso
+ni una acción de navegación. Un cambio en la revisión devuelve `409`.
+La lectura no registra tomas, asigna evaluaciones, modifica el plan ni suma XP.
+
+Para verificar este flujo, ejecutar las pruebas de integración filtradas por
+`VitaNextStep_` con `COP_TEST_DB_CONNECTION` apuntando a PostgreSQL local.
+El fixture crea y elimina bases temporales, sin tocar datos de la app.
+Para incluir al runtime de IA, definir también `COP_VITA_AI_ROOT` (checkout
+de `agenticwellness-ai`) y `COP_VITA_AI_PYTHON` (Python de su entorno
+preparado con `uv sync --frozen`). La prueba usa HTTP sobre el Kestrel del
+fixture y sustituye solamente la generación del modelo. No requiere acceso
+a proveedores externos.
 
 ## Adjuntos efímeros y archivo en expediente
 

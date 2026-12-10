@@ -4,8 +4,11 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using CoppAddresd.Api;
 using CoppAddresd.Application.Features.Agents.Vita;
+using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Domain.Entities;
+using CoppAddresd.Domain.Entities.HealthTests;
+using CoppAddresd.Domain.Exceptions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,6 +18,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace CoppAddresd.UnitTests.Features.Agents;
 
@@ -34,7 +38,8 @@ public sealed class VitaApiHttpTests
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
         }
     }
-    private static WebApplicationFactory<ApiEntryPoint> Host(IProgramRepository programs, bool active = true, bool internalEnabled = true) =>
+    private static WebApplicationFactory<ApiEntryPoint> Host(IProgramRepository programs, bool active = true,
+        bool internalEnabled = true, ILegalConsentService? consent = null, IHealthTestRepository? tests = null) =>
         new WebApplicationFactory<ApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing"); builder.UseSetting("SkipDatabaseInitialization", "true");
@@ -43,6 +48,7 @@ public sealed class VitaApiHttpTests
             builder.UseSetting("Jwt:Secret", "synthetic-vita-jwt-secret-only-for-http-tests");
             builder.UseSetting("Jwt:Issuer", "test"); builder.UseSetting("AiService:InternalApiKey", "synthetic-ai-internal");
             builder.UseSetting("Vita:InternalEnabled", internalEnabled.ToString());
+            builder.UseSetting("Medications:Enabled", "false");
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IHostedService>();
@@ -52,7 +58,9 @@ public sealed class VitaApiHttpTests
                 patients.GetByUserIdAsync(UserId, Arg.Any<CancellationToken>()).Returns(new PatientProfile
                     { Id = PatientId, UserId = UserId, Status = active ? "Activo" : "Inactivo" });
                 services.AddSingleton(patients); services.AddSingleton(programs);
-                services.AddSingleton(Substitute.For<ILegalConsentService>());
+                services.AddSingleton(consent ?? Substitute.For<ILegalConsentService>());
+                services.AddSingleton(Substitute.For<IMotorDayCheckinReader>());
+                if (tests is not null) services.AddSingleton(tests);
             });
         });
 
@@ -110,5 +118,57 @@ public sealed class VitaApiHttpTests
         using var result = await client.GetAsync("/api/v1/vita/me/context?scope=day");
         Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
         Assert.Equal("forbidden", (await result.Content.ReadFromJsonAsync<VitaContextDto>())!.Status);
+    }
+
+    [Fact]
+    public async Task SiguientePasoInterno_SeLimitaATareaAsignadaYValidaVersion()
+    {
+        var tests = Substitute.For<IHealthTestRepository>();
+        var id = Guid.NewGuid();
+        tests.ListActiveAssignmentsByPatientAsync(PatientId, Arg.Any<CancellationToken>())
+            .Returns(new[] { new HealthTestAssignment { Id = id, PatientId = PatientId, AssignedAt = DateTime.UnixEpoch } });
+        var consent = Substitute.For<ILegalConsentService>();
+        var programs = Substitute.For<IProgramRepository>();
+        await using var host = Host(programs, consent: consent, tests: tests);
+        using var client = host.CreateClient();
+        var url = $"/api/v1/internal/vita/context?userId={UserId}&scope=next_step";
+        using var unauthenticated = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
+
+        client.DefaultRequestHeaders.Add("X-Internal-Key", "synthetic-ai-internal");
+        using var response = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var result = (await response.Content.ReadFromJsonAsync<VitaContextDto>())!;
+        var step = result.Data!.Value.GetProperty("nextStep");
+        Assert.Equal("complete_assessment", step.GetProperty("kind").GetString());
+        Assert.Equal("pending_assignment", step.GetProperty("basis").GetString());
+        Assert.Empty(result.Actions);
+        var wire = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(PatientId.ToString(), wire);
+        Assert.DoesNotContain(id.ToString(), wire);
+
+        using var stale = await client.GetAsync(url + "&resourceVersion=old");
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Empty((await stale.Content.ReadFromJsonAsync<VitaContextDto>())!.Actions);
+        await consent.Received(2).EnsureUserAsync(UserId, "chat", Arg.Any<CancellationToken>());
+        await programs.DidNotReceive().GetActiveEnrollmentForPatientAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false, HttpStatusCode.NotFound)]
+    [InlineData(true, HttpStatusCode.Forbidden)]
+    public async Task SiguientePasoInterno_NoLeeDatosSinFeatureOConsentimiento(bool enabled, HttpStatusCode status)
+    {
+        var consent = Substitute.For<ILegalConsentService>();
+        consent.EnsureUserAsync(UserId, "chat", Arg.Any<CancellationToken>())
+            .ThrowsAsync(new AiConsentException("AI_CONSENT_REQUIRED", "chat", 403));
+        var tests = Substitute.For<IHealthTestRepository>();
+        await using var host = Host(Substitute.For<IProgramRepository>(), internalEnabled: enabled, consent: consent, tests: tests);
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Internal-Key", "synthetic-ai-internal");
+        using var response = await client.GetAsync($"/api/v1/internal/vita/context?userId={UserId}&scope=next_step");
+        Assert.Equal(status, response.StatusCode);
+        Assert.Empty(tests.ReceivedCalls());
     }
 }

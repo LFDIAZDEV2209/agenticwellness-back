@@ -70,6 +70,9 @@ public sealed class VitaClinicalReader(AppDbContext db) : IVitaClinicalReader
         );
     }
 
+    public Task<bool> HasWeightAsync(Guid patientId, DateTime fromUtc, DateTime asOf, CancellationToken ct) =>
+        Measurements(patientId, ["weight"], asOf).AnyAsync(m => m.ObservedAt >= fromUtc, ct);
+
     public Task<VitaVitalsDetails> GetVitalsAsync(
         Guid patientId,
         DateTime fromUtc,
