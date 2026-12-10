@@ -155,7 +155,7 @@ public sealed class VitaClinicalReadQueries(
     private static DateOnly LocalDate(DateTimeOffset instant, TimeZoneInfo zone) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
 
-    private static DateTime StartOfDayUtc(DateOnly day, TimeZoneInfo zone)
+    internal static DateTime StartOfDayUtc(DateOnly day, TimeZoneInfo zone)
     {
         var local = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
         while (zone.IsInvalidTime(local))

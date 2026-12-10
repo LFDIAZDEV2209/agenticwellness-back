@@ -1,4 +1,5 @@
 using CoppAddresd.Application.Features.Agents.Vita;
+using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Infrastructure.Repositories;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Api.Security;
@@ -11,6 +12,7 @@ public static class VitaServiceExtensions
     public static IServiceCollection AddVita(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<VitaPatientAccess>();
+        services.AddScoped<IMotorDayCheckinReader, MotorDayCheckinReader>();
         services.AddScoped<IVitaAgentCatalogReader, VitaAgentCatalogReader>();
         services.AddScoped<IVitaClinicalReader, VitaClinicalReader>();
         services.AddScoped<IVitaExtendedReadStore, VitaExtendedReadStore>();
