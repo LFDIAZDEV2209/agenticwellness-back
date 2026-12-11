@@ -11528,6 +11528,194 @@ namespace CoppAddresd.Infrastructure.Migrations
                     b.ToTable("unit_of_measures", "app");
                 });
 
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.VitaProactive.VitaProactiveEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActionAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("action_at");
+
+                    b.Property<string>("Channel")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("channel");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("DataRefs")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("data_refs");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("decision");
+
+                    b.Property<string>("Feedback")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("feedback");
+
+                    b.Property<DateOnly>("LocalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("local_date");
+
+                    b.Property<string>("MessageId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("message_id");
+
+                    b.Property<DateTime?>("OpenedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("opened_at");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTime?>("RepliedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("replied_at");
+
+                    b.Property<string>("TemplateVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("template_version");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("topic");
+
+                    b.Property<string>("Trigger")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("trigger");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PatientId");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_vita_proactive_events_user_created_at");
+
+                    b.HasIndex("UserId", "Topic", "LocalDate")
+                        .IsUnique()
+                        .HasDatabaseName("ux_vita_proactive_events_user_topic_day_live")
+                        .HasFilter("decision IN ('queued','evaluating','sent')");
+
+                    b.HasIndex(new[] { "CreatedAt" }, "ix_vita_proactive_events_created_at");
+
+                    b.HasIndex(new[] { "CreatedAt" }, "ix_vita_proactive_events_queued")
+                        .HasFilter("decision = 'queued'");
+
+                    b.ToTable("vita_proactive_events", "app", t =>
+                        {
+                            t.HasCheckConstraint("ck_vita_proactive_events_channel", "channel IS NULL OR channel IN ('push','chat')");
+
+                            t.HasCheckConstraint("ck_vita_proactive_events_decision", "decision IN ('queued','evaluating','sent','blocked','suppressed','failed')");
+
+                            t.HasCheckConstraint("ck_vita_proactive_events_feedback", "feedback IS NULL OR feedback IN ('opened','replied','dismissed','mute_topic')");
+
+                            t.HasCheckConstraint("ck_vita_proactive_events_trigger", "trigger IN ('plan_idle','streak_risk','measure_due','checkin_wrap','welcome_back')");
+                        });
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.VitaProactive.VitaProactivePreference", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Channels")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("channels")
+                        .HasDefaultValueSql("'{\"push\":false,\"chat\":false,\"whatsapp\":false,\"voice\":false}'::jsonb");
+
+                    b.Property<string>("ConsentVersion")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("consent_version");
+
+                    b.Property<DateTime?>("ConsentedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("consented_at");
+
+                    b.Property<bool>("Enabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("enabled");
+
+                    b.Property<short>("MaxPerDay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)2)
+                        .HasColumnName("max_per_day");
+
+                    b.PrimitiveCollection<List<string>>("MutedTopics")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("muted_topics")
+                        .HasDefaultValueSql("'{}'::text[]");
+
+                    b.Property<TimeOnly>("QuietEnd")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("time")
+                        .HasColumnName("quiet_end")
+                        .HasDefaultValueSql("'08:00'::time");
+
+                    b.Property<DateTime?>("QuietModeUntil")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("quiet_mode_until");
+
+                    b.Property<TimeOnly>("QuietStart")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("time")
+                        .HasColumnName("quiet_start")
+                        .HasDefaultValueSql("'21:30'::time");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex(new[] { "UserId" }, "ix_vita_proactive_preferences_enabled")
+                        .HasFilter("enabled AND consented_at IS NOT NULL");
+
+                    b.ToTable("vita_proactive_preferences", "app", t =>
+                        {
+                            t.HasCheckConstraint("ck_vita_proactive_preferences_consent", "NOT enabled OR (consented_at IS NOT NULL AND consent_version IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_vita_proactive_preferences_max_per_day", "max_per_day BETWEEN 0 AND 2");
+                        });
+                });
+
             modelBuilder.Entity("CoppAddresd.Domain.Entities.VitaWriteReceipt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11963,7 +12151,7 @@ namespace CoppAddresd.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_motor_ai_day", "day BETWEEN 1 AND 365");
 
-                            t.HasCheckConstraint("ck_motor_ai_status", "(status = 'applied' AND proposed IS NOT NULL AND code IS NULL AND reverts IS NULL) OR\n(status IN ('rejected', 'unavailable') AND code IS NOT NULL AND reverts IS NULL) OR\n(status = 'reverted' AND reverts IS NOT NULL AND proposed IS NULL AND code IS NULL)");
+                            t.HasCheckConstraint("ck_motor_ai_status", "(status = 'applied' AND proposed IS NOT NULL AND code IS NULL AND reverts IS NULL) OR\r\n(status IN ('rejected', 'unavailable') AND code IS NOT NULL AND reverts IS NULL) OR\r\n(status = 'reverted' AND reverts IS NOT NULL AND proposed IS NULL AND code IS NULL)");
                         });
                 });
 
@@ -14946,6 +15134,15 @@ namespace CoppAddresd.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.VitaProactive.VitaProactiveEvent", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Entities.PatientProfile", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CoppAddresd.Domain.Entities.VitaWriteReceipt", b =>

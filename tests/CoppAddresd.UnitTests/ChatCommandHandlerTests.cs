@@ -57,6 +57,11 @@ public class ChatCommandHandlerTests
             CancellationToken ct = default
         ) => throw new NotImplementedException();
 
+        public Task<ProactiveDeliveryResult> DeliverProactiveAsync(
+            ProactiveDeliveryRequest request,
+            CancellationToken ct = default
+        ) => throw new NotImplementedException();
+
         public Task<ThreadStateResult> GetThreadStateAsync(
             string threadId,
             string userId,

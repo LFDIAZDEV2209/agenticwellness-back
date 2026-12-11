@@ -321,6 +321,46 @@ public class AiServiceClient : IAiServiceClient
         return new ProactiveMessageResult(result!.ThreadId, result.MessageId);
     }
 
+    public async Task<ProactiveDeliveryResult> DeliverProactiveAsync(
+        ProactiveDeliveryRequest request,
+        CancellationToken ct = default
+    )
+    {
+        // Contrato `extra="forbid"`: solo campos del catálogo, en snake_case.
+        // Sin texto libre: el ai-service renderiza la plantilla y la valida.
+        var payload = new
+        {
+            event_id = request.EventId.ToString(),
+            user_id = request.UserId.ToString(),
+            trigger = request.Trigger,
+            language = request.Language,
+            variables = request.Variables,
+            reason_code = request.ReasonCode,
+        };
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, _settings.ProactiveDeliverEndpoint)
+        {
+            Content = JsonContent.Create(payload, options: JsonOpts),
+        };
+        // Además del opt-in proactivo (comprobado antes en el job), el hilo de Vita exige el
+        // consentimiento legal de chat vigente del destinatario: corre en background, sin HttpContext.
+        httpRequest.Options.Set(AiConsentSubject.Key, new("chat", UserId: request.UserId));
+        AddInternalKeyHeader(httpRequest);
+
+        using var response = await _httpClient.SendAsync(httpRequest, ct);
+        if (!response.IsSuccessStatusCode)
+            ThrowForResponse(response);
+
+        var result = await response.Content.ReadFromJsonAsync<ProactiveDeliveryResponseJson>(JsonOpts, ct)
+            ?? throw new HttpRequestException("Respuesta vacía del ai-service en la entrega proactiva.");
+        // Sin PII en logs: solo identificador del evento, disparador y decisión.
+        _logger.LogInformation(
+            "Entrega proactiva: event={EventId} trigger={Trigger} decision={Decision}",
+            request.EventId, request.Trigger, result.Decision);
+        return new ProactiveDeliveryResult(
+            result.Decision, result.MessageId, result.Text, result.Reason, result.TemplateVersion);
+    }
+
     public async Task<ChatFeedbackResponseDto> SendFeedbackAsync(
         ChatFeedbackRequestDto request,
         string userId,
@@ -742,6 +782,15 @@ public class AiServiceClient : IAiServiceClient
 
     // Contrato del endpoint de inyección proactiva: `thread_id` + `message_id`
     // (snake_case).
+    // Contrato de `/internal/agents/proactive/deliver`: decision sent|blocked|duplicate.
+    private sealed record ProactiveDeliveryResponseJson(
+        [property: JsonPropertyName("decision")] string Decision,
+        [property: JsonPropertyName("message_id")] string? MessageId,
+        [property: JsonPropertyName("text")] string? Text,
+        [property: JsonPropertyName("reason")] string? Reason,
+        [property: JsonPropertyName("template_version")] string? TemplateVersion
+    );
+
     private sealed record ProactiveMessageResponseJson(
         [property: JsonPropertyName("thread_id")] string ThreadId,
         [property: JsonPropertyName("message_id")] string MessageId

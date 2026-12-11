@@ -28,6 +28,20 @@ public static class VitaServiceExtensions
         services.AddScoped<VitaDocumentTextReader>();
         services.AddScoped<VitaDocumentIndexProcessor>();
         services.AddHostedService<VitaDocumentIndexWorker>();
+
+        // Vita proactiva (corte 1): decide el backend, redacta y protege el ai-service.
+        // Kill switch VitaProactive:Enabled (apagado por defecto), flags por disparador y canal.
+        services.Configure<CoppAddresd.Application.Features.VitaProactive.VitaProactiveSettings>(
+            configuration.GetSection(CoppAddresd.Application.Features.VitaProactive.VitaProactiveSettings.SectionName));
+        services.AddScoped<VitaProactiveRepository>();
+        services.AddScoped<CoppAddresd.Application.Features.VitaProactive.IVitaProactiveRepository>(
+            sp => sp.GetRequiredService<VitaProactiveRepository>());
+        services.AddScoped<CoppAddresd.Application.Features.VitaProactive.IVitaProactiveEventQueue>(
+            sp => sp.GetRequiredService<VitaProactiveRepository>());
+        services.AddScoped<CoppAddresd.Application.Features.VitaProactive.IVitaProactiveSignalReader,
+            CoppAddresd.Application.Features.VitaProactive.VitaProactiveSignalReader>();
+        services.AddScoped<CoppAddresd.Application.Features.VitaProactive.VitaProactiveJob>();
+        services.AddHostedService<CoppAddresd.Api.BackgroundJobs.VitaProactiveHostedService>();
         services.AddHttpClient<VitaDocumentIndexClient>((sp, client) =>
         {
             var settings = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<CoppAddresd.Application.Common.AiServiceSettings>>().Value;

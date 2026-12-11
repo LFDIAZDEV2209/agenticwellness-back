@@ -25,7 +25,8 @@ public sealed class CompleteTaskCommandHandler(
     IProgramMetricsQueue? metricsQueue,
     IBiometriaMetricsQueue? biometriaQueue,
     ILogger<CompleteTaskCommandHandler> logger,
-    CoppAddresd.Application.WhatsApp.IWhatsAppReminderHooks? whatsappReminders = null) : IRequestHandler<CompleteTaskCommand, CompleteTaskResponseDto>
+    CoppAddresd.Application.WhatsApp.IWhatsAppReminderHooks? whatsappReminders = null,
+    CoppAddresd.Application.Features.VitaProactive.IVitaProactiveEventQueue? proactiveQueue = null) : IRequestHandler<CompleteTaskCommand, CompleteTaskResponseDto>
 {
     public CompleteTaskCommandHandler(
         IProgramRepository repository,
@@ -129,6 +130,20 @@ public sealed class CompleteTaskCommandHandler(
             try { await whatsappReminders.RefreshEnrollmentAsync(request.EnrollmentId, ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex) { logger.LogWarning("WhatsApp: reconciliación de tareas diferida; causa={Cause}", ex.GetType().Name); }
+        }
+
+        // Check-in emocional de hoy recién creado → cierre de Vita proactiva (best-effort, tras el commit).
+        if (proactiveQueue is not null && result.Outcome == CompleteTaskOutcome.Created
+            && request.TaskCode == TaskCode.emocional && request.LocalDate == todayLocal)
+        {
+            try
+            {
+                if (await repository.GetPatientBiometriaInfoAsync(request.EnrollmentId, ct) is { } patient)
+                    await proactiveQueue.EnqueueAsync(patient.PatientId,
+                        CoppAddresd.Domain.Entities.VitaProactive.VitaProactiveCatalog.CheckinWrap, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { logger.LogWarning("Vita proactiva: no se encoló checkin_wrap; causa={Cause}", ex.GetType().Name); }
         }
 
         return CompleteTaskResponseDto.FromResult(result);

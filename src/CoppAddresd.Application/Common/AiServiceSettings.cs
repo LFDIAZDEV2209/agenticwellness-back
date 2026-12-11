@@ -40,6 +40,12 @@ public class AiServiceSettings
     /// </summary>
     public string ProactiveMessageEndpoint { get; set; } = "/internal/agents/proactive-message";
 
+    /// <summary>
+    /// Endpoint interno de entrega proactiva de Vita desde plantilla validada
+    /// (sin LLM, idempotente por <c>event_id</c>, corte 1 de vita-proactiva).
+    /// </summary>
+    public string ProactiveDeliverEndpoint { get; set; } = "/internal/agents/proactive/deliver";
+
     /// <summary>Endpoint interno de extracción de métricas de exámenes de laboratorio (AI Service).</summary>
     public string LabExamEndpoint { get; set; } = "/chat/lab-exam";
 
