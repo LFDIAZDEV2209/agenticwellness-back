@@ -2,6 +2,8 @@ namespace CoppAddresd.Auth.Entities;
 
 public sealed class PaidActivation
 {
+    public const string DeletedState = "deleted";
+
     public string MembershipState { get; set; } = "active";
     public DateTime? MembershipExpiresAt { get; set; }
     public bool MembershipPaid { get; set; } = true;

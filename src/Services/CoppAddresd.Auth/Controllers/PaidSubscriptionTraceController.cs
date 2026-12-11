@@ -50,6 +50,23 @@ public sealed class PaidSubscriptionTraceController(
         return result;
     }
 
+    [HttpDelete("{paymentId:guid}")]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> DeleteSimulated(Guid paymentId, CancellationToken ct)
+    {
+        var outcome = await subscriptions.DeleteSimulatedAsync(paymentId, ct);
+        if (outcome == PaidSubscriptionDeleteOutcome.Deleted)
+        {
+            logger.LogInformation("ERP deleted simulated membership {PaymentId} by {ActorId}.",
+                paymentId, User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"));
+            return NoContent();
+        }
+
+        return outcome == PaidSubscriptionDeleteOutcome.NotFound
+            ? NotFound()
+            : Conflict(new { code = "subscription_delete_not_eligible" });
+    }
+
     [HttpPost("{paymentId:guid}/resend-email")]
     [EnableRateLimiting("auth")]
     public async Task<IActionResult> ResendEmail(Guid paymentId, CancellationToken ct)

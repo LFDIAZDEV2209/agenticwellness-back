@@ -61,6 +61,8 @@ public sealed class PaidLinkedEmailVerificationTests : IAsyncLifetime
         collection.AddSingleton<PaidActivationLinks>();
         collection.AddScoped<PaidActivationService>();
         collection.AddScoped<PaidActivationSignupService>();
+        collection.AddScoped<PaidSubscriptionTraceService>();
+        collection.AddScoped<PaidMembershipDemoService>();
         collection.AddScoped<PasswordResetEmailLink>();
         collection.AddScoped<EmailPasswordResetService>();
         services = collection.BuildServiceProvider();
@@ -88,6 +90,48 @@ public sealed class PaidLinkedEmailVerificationTests : IAsyncLifetime
     [PaidSubscriptionPostgresFact]
     public Task EnlaceDelCheckout_NoConfirmaYElAltaAunSePuedeReintentar() =>
         VerifyCheckoutPathAsync(manual: false);
+
+    [PaidSubscriptionPostgresFact]
+    public async Task DeleteUnlinkedSimulation_ReleasesCheckoutAndRejectsOldPaymentAndActivationProof()
+    {
+        var key = Guid.NewGuid();
+        var checkout = await InScope(scope => scope.GetRequiredService<PaidActivationService>().ConfirmPublicAsync(
+            payment, Email, null, "monthly", "es", key, requireUnusedEmail: true, default));
+        var token = Token(Assert.IsType<string>(checkout?.ActivationUrl));
+        var proof = await InScope(scope => scope.GetRequiredService<PaidActivationService>()
+            .PrepareAppAsync(payment, token, default));
+        Assert.NotNull(proof);
+        Assert.True(await InScope(scope => scope.GetRequiredService<PaidActivationService>()
+            .CheckoutEmailInUseAsync(Email, default)));
+
+        Assert.Equal(PaidSubscriptionDeleteOutcome.Deleted, await InScope(scope =>
+            scope.GetRequiredService<PaidSubscriptionTraceService>().DeleteSimulatedAsync(payment, default)));
+
+        await InScope(async scope =>
+        {
+            var activations = scope.GetRequiredService<PaidActivationService>();
+            Assert.False(await activations.CheckoutEmailInUseAsync(Email, default));
+            Assert.Null(await activations.ReceiptAsync(payment, default));
+            Assert.Null(await activations.PrepareAppAsync(payment, token, default));
+            Assert.Null(await activations.ConfirmPublicAsync(
+                payment, Email, null, "monthly", "es", key, requireUnusedEmail: true, default));
+            Assert.Null(await activations.ConfirmAsync(
+                payment, Email, null, "monthly", "es", trial: false, key, default));
+            Assert.Equal(PaidWelcomeResendOutcome.NotFound, await activations.ResendFromErpAsync(payment, default));
+            var membership = await scope.GetRequiredService<PaidMembershipDemoService>()
+                .ApplyAsync(payment, Guid.NewGuid(), key, 1, "renew", default);
+            Assert.Null(membership.Receipt);
+            var signup = await scope.GetRequiredService<PaidActivationSignupService>()
+                .CompleteAppAccountAsync(proof, "Fixture", "Member", Password, default);
+            Assert.Equal("invalid_activation_link", signup.ErrorCode);
+            var manual = await scope.GetRequiredService<PaidActivationSignupService>()
+                .CompleteManualAccountAsync(payment, Email, checkout!.ActivationCode!, "Fixture", "Member", Password, default);
+            Assert.Equal("activation_paid_membership_not_found", manual.ErrorCode);
+            Assert.NotNull(await activations.ConfirmPublicAsync(
+                Guid.NewGuid(), Email, null, "monthly", "es", Guid.NewGuid(), requireUnusedEmail: true, default));
+            return true;
+        });
+    }
 
     private async Task VerifyCheckoutPathAsync(bool manual)
     {

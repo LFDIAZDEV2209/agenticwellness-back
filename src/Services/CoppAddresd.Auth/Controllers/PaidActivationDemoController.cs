@@ -87,8 +87,11 @@ public sealed class PaidActivationDemoController(
                 : Accepted(receipt);
         }
 
-        return Accepted(await activations.ConfirmAsync(
-            request.PaymentId, email, memberName, request.Plan, request.Language, request.Trial, request.CheckoutKey, ct));
+        var simulatedReceipt = await activations.ConfirmAsync(
+            request.PaymentId, email, memberName, request.Plan, request.Language, request.Trial, request.CheckoutKey, ct);
+        return simulatedReceipt is null
+            ? Conflict(new { code = "checkout_payment_conflict" })
+            : Accepted(simulatedReceipt);
     }
 
     [HttpGet("receipt/{paymentId:guid}")]
