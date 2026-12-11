@@ -26,7 +26,7 @@ public sealed class PaidSubscriptionTraceHttpTests
     [InlineData(null, false, HttpStatusCode.Unauthorized)]
     [InlineData("app", true, HttpStatusCode.Forbidden)]
     [InlineData("erp", false, HttpStatusCode.Forbidden)]
-    public async Task ErpSubscriptionReads_RejectUnauthorizedCallers(
+    public async Task ErpSubscriptionEndpoints_RejectUnauthorizedCallers(
         string? audience, bool admin, HttpStatusCode expected)
     {
         await using var host = CreateHost("Host=127.0.0.1;Port=1;Database=unused");
@@ -35,9 +35,12 @@ public sealed class PaidSubscriptionTraceHttpTests
             client.DefaultRequestHeaders.Authorization = new("Bearer", Token(audience, admin));
 
         using var listing = await client.GetAsync(Endpoint);
-        using var detail = await client.GetAsync($"{Endpoint}/{Guid.NewGuid()}");
+        var resource = $"{Endpoint}/{Guid.NewGuid()}";
+        using var detail = await client.GetAsync(resource);
+        using var deletion = await client.DeleteAsync(resource);
         Assert.Equal(expected, listing.StatusCode);
         Assert.Equal(expected, detail.StatusCode);
+        Assert.Equal(expected, deletion.StatusCode);
     }
 
     [Theory]

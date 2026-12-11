@@ -238,7 +238,8 @@ public sealed class PaidActivationService(
 
         var existing = await db.PaidActivations.AsNoTracking().SingleOrDefaultAsync(x => x.PaymentId == paymentId, ct);
         if (existing is not null)
-            return users.NormalizeEmail(existing.Email) == normalizedEmail && existing.Plan == plan
+            return existing.MembershipState != PaidActivation.DeletedState
+                && users.NormalizeEmail(existing.Email) == normalizedEmail && existing.Plan == plan
                 && existing.CheckoutKeyHash is { } hash
                 && CryptographicOperations.FixedTimeEquals(hash, PaidMembershipDemoService.HashCheckoutKey(checkoutKey))
                 ? PublicReceipt(existing, checkoutKey, requireUnusedEmail) : null;
@@ -323,7 +324,7 @@ public sealed class PaidActivationService(
             : new("activation_pending", payment.PaymentId);
     }
 
-    public async Task<PaidActivationReceipt> ConfirmAsync(
+    public async Task<PaidActivationReceipt?> ConfirmAsync(
         Guid paymentId, string email, string? memberName, string plan, string language, bool trial,
         Guid? checkoutKey, CancellationToken ct, bool includeActivationCode = false)
     {
@@ -349,12 +350,13 @@ public sealed class PaidActivationService(
                     {state}, {expiresAt}, {!trial}, 0, {hash}, {codeHash}, {codeExpiresAt})
             ON CONFLICT ("PaymentId") DO NOTHING
             """, ct);
-        return (await ReceiptAsync(paymentId, ct))!;
+        return await ReceiptAsync(paymentId, ct);
     }
 
     public async Task<PaidActivationReceipt?> ReceiptAsync(Guid paymentId, CancellationToken ct)
     {
-        var row = await db.PaidActivations.AsNoTracking().SingleOrDefaultAsync(x => x.PaymentId == paymentId, ct);
+        var row = await db.PaidActivations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.PaymentId == paymentId && x.MembershipState != PaidActivation.DeletedState, ct);
         return row is null ? null : PaidMembershipDemoService.Receipt(row, DateTime.UtcNow);
     }
 
@@ -423,7 +425,7 @@ public sealed class PaidActivationService(
 
         // El destinatario lo fija el recibo original; el operador no proporciona correo ni clave.
         var email = await db.PaidActivations.AsNoTracking()
-            .Where(activation => activation.PaymentId == paymentId)
+            .Where(activation => activation.PaymentId == paymentId && activation.MembershipState != PaidActivation.DeletedState)
             .Select(activation => activation.Email)
             .SingleOrDefaultAsync(ct);
         if (email is null)

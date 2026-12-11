@@ -1,4 +1,5 @@
 using CoppAddresd.Auth.Data;
+using CoppAddresd.Auth.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoppAddresd.Auth.Services;
@@ -13,7 +14,9 @@ public sealed record PaidSubscriptionTracePage(
 
 public sealed record PaidSubscriptionTraceDetail(
     PaidSubscriptionTraceItem Subscription, bool AccountLinked, DateTime? RedeemedAt,
-    PaidSubscriptionEmailTrace Email, IReadOnlyList<PaidSubscriptionTraceEvent> Events);
+    PaidSubscriptionEmailTrace Email, IReadOnlyList<PaidSubscriptionTraceEvent> Events, bool CanDelete);
+
+public enum PaidSubscriptionDeleteOutcome { Deleted, NotFound, NotEligible }
 
 public sealed record PaidSubscriptionEmailTrace(
     string Status, DateTime? LastRequestedAt, DateTime? LastAttemptAt, int AttemptCount,
@@ -28,7 +31,7 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
         int page, int pageSize, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        var rows = db.PaidActivations.AsNoTracking();
+        var rows = db.PaidActivations.AsNoTracking().Where(x => x.MembershipState != PaidActivation.DeletedState);
         if (!string.IsNullOrEmpty(search))
         {
             var escaped = search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
@@ -96,7 +99,8 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
 
     public async Task<PaidSubscriptionTraceDetail?> DetailAsync(Guid paymentId, CancellationToken ct)
     {
-        var payment = await db.PaidActivations.AsNoTracking().Where(x => x.PaymentId == paymentId)
+        var payment = await db.PaidActivations.AsNoTracking()
+            .Where(x => x.PaymentId == paymentId && x.MembershipState != PaidActivation.DeletedState)
             .Select(x => new
             {
                 x.PaymentId, x.Email, x.Plan, x.AmountCents, x.MembershipPaid, x.MembershipState,
@@ -153,8 +157,47 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
             payment.MembershipState, payment.ConfirmedAt, payment.MembershipExpiresAt, DateTime.UtcNow, emailStatus,
             payment.SupportReference, payment.MemberName);
         return new(subscription, payment.AccountLinked, payment.RedeemedAt, email,
-            events.OrderBy(x => x.OccurredAt).ToArray());
+            events.OrderBy(x => x.OccurredAt).ToArray(), CanDelete(payment.AccountLinked, payment.RedeemedAt));
     }
+
+    public async Task<PaidSubscriptionDeleteOutcome> DeleteSimulatedAsync(Guid paymentId, CancellationToken ct)
+    {
+        // La tabla contiene solo simulaciones. El mismo bloqueo de fila se usa al
+        // canjear, vincular o renovar, por lo que no se elimina una cuenta recién vinculada.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var payment = await db.PaidActivations
+            .FromSqlInterpolated($"""SELECT * FROM auth."PaidActivations" WHERE "PaymentId" = {paymentId} FOR UPDATE""")
+            .SingleOrDefaultAsync(ct);
+        if (payment is null || payment.MembershipState == PaidActivation.DeletedState)
+            return PaidSubscriptionDeleteOutcome.NotFound;
+        if (!CanDelete(payment.LinkedUserId is not null, payment.RedeemedAt))
+            return PaidSubscriptionDeleteOutcome.NotEligible;
+
+        // Conserva la trazabilidad y el identificador del pago anterior para que
+        // un reintento del checkout no pueda recrear el registro.
+        payment.MembershipState = PaidActivation.DeletedState;
+        payment.MembershipRevision++;
+        payment.CheckoutKeyHash = null;
+        payment.ActivationCodeHash = null;
+        payment.ActivationCodeExpiresAt = null;
+        payment.SetupSessionId = null;
+        payment.SetupSessionExpiresAt = null;
+        payment.NextEmailAttemptAt = null;
+        payment.EmailLeaseUntil = null;
+        db.PaidMembershipDemoEvents.Add(new()
+        {
+            PaymentId = paymentId,
+            EventId = Guid.NewGuid(),
+            Revision = payment.MembershipRevision,
+            Kind = "delete",
+            OccurredAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return PaidSubscriptionDeleteOutcome.Deleted;
+    }
+
+    private static bool CanDelete(bool accountLinked, DateTime? redeemedAt) => !accountLinked && redeemedAt is null;
 
     private static PaidSubscriptionTraceItem MakeItem(
         Guid paymentId, string email, string plan, int amountCents, string membershipState,

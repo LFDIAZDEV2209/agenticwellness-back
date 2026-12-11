@@ -63,6 +63,14 @@ identifican como `simulated`. No existe cobro ni integración de pagos reales.
   de vinculación y la secuencia cronológica de eventos de membresía y correo.
   Un identificador inexistente devuelve 404. La lectura no altera la
   suscripción ni expone claves, enlaces de activación o datos de tarjeta.
+  `canDelete` indica si la simulación no tiene cuenta vinculada ni se ha canjeado.
+- `DELETE /api/auth/erp/subscriptions/{paymentId}` requiere el mismo permiso ERP.
+  Elimina lógicamente una simulación elegible (`204`), la oculta del listado
+  e invalida sus enlaces y códigos sin borrar usuarios. Devuelve `404` para
+  registros inexistentes o eliminados y `409` si el registro ya se vinculó o canjeó.
+  Se conserva la trazabilidad y se anula el correo pendiente. El correo queda
+  disponible para una compra nueva solo si no tiene otra membresía vigente ni
+  una cuenta existente.
 - Cada resultado SMTP observado se guarda en
   `auth."PaidActivationEmailAttempts"` con referencia, revisión, intento,
   fecha y estado. `accepted` significa que el relay aceptó el mensaje,

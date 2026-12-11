@@ -39,7 +39,8 @@ public sealed class PaidMembershipDemoService(AuthDbContext db)
         var payment = await db.PaidActivations
             .FromSqlInterpolated($"""SELECT * FROM auth."PaidActivations" WHERE "PaymentId" = {paymentId} FOR UPDATE""")
             .SingleOrDefaultAsync(ct);
-        if (payment?.CheckoutKeyHash is not { } hash ||
+        if (payment is null || payment.MembershipState == PaidActivation.DeletedState ||
+            payment.CheckoutKeyHash is not { } hash ||
             !CryptographicOperations.FixedTimeEquals(hash, HashCheckoutKey(checkoutKey)))
             return new(null);
 
