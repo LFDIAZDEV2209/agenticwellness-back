@@ -54,6 +54,18 @@ public interface IAiServiceClient
     );
 
     /// <summary>
+    /// Entrega un mensaje proactivo de Vita desde plantilla cerrada
+    /// (<c>POST /internal/agents/proactive/deliver</c>, sin LLM): el ai-service
+    /// renderiza, valida con <c>classify_output</c>, inyecta en el hilo
+    /// <c>proactive-{userId}</c> y devuelve el texto aprobado para el push.
+    /// Idempotente por <c>event_id</c>. Lanza ante error HTTP o de red.
+    /// </summary>
+    Task<ProactiveDeliveryResult> DeliverProactiveAsync(
+        ProactiveDeliveryRequest request,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
     /// Lee el estado del historial de un thread del AI Service (canal interno
     /// con X-Internal-Key): resumen (messageCount + lastMessage) y —contrato
     /// aditivo— los mensajes visibles en orden (la página solicitada, tope 100

@@ -77,3 +77,27 @@ public sealed record ChatAttachment(Guid AttachmentId, string Kind, bool Readabl
 /// sin LLM).
 /// </summary>
 public record ProactiveMessageResult(string ThreadId, string MessageId);
+
+/// <summary>
+/// Petición de entrega proactiva al ai-service (contrato <c>extra="forbid"</c>):
+/// solo el disparador del catálogo, idioma, variables no clínicas acotadas y
+/// el código de motivo. Nunca texto libre ni valores clínicos.
+/// </summary>
+public sealed record ProactiveDeliveryRequest(
+    Guid EventId,
+    Guid UserId,
+    string Trigger,
+    string Language,
+    IReadOnlyDictionary<string, object> Variables,
+    string ReasonCode);
+
+/// <summary>
+/// Resultado de la entrega: <c>sent</c> (texto inyectado), <c>blocked</c>
+/// (no pasó <c>classify_output</c>) o <c>duplicate</c> (el <c>event_id</c> ya se entregó).
+/// </summary>
+public sealed record ProactiveDeliveryResult(
+    string Decision,
+    string? MessageId,
+    string? Text,
+    string? Reason,
+    string? TemplateVersion = null);

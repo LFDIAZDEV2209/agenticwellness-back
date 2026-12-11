@@ -197,6 +197,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     // Program Progress — Notificaciones gamificadas (SPEC §20)
     public DbSet<AppNotification> AppNotifications => Set<AppNotification>();
+    public DbSet<CoppAddresd.Domain.Entities.VitaProactive.VitaProactivePreference> VitaProactivePreferences =>
+        Set<CoppAddresd.Domain.Entities.VitaProactive.VitaProactivePreference>();
+    public DbSet<CoppAddresd.Domain.Entities.VitaProactive.VitaProactiveEvent> VitaProactiveEvents =>
+        Set<CoppAddresd.Domain.Entities.VitaProactive.VitaProactiveEvent>();
 
     // Notificaciones internas (F2): dedupe persistente por dedupeKey
     public DbSet<NotificationDedupeKey> NotificationDedupeKeys => Set<NotificationDedupeKey>();

@@ -68,7 +68,9 @@ internal sealed record MotorCalculation(WellnessProfile Profile, WellnessSimulat
 /// <summary>Orquesta el perfil propio o asignado y el cálculo versionado del motor.</summary>
 public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPatientScopeGuard scope, TimeProvider clock,
     IMotor365SnapshotQueue? snapshots = null, Motor365Telemetry? telemetry = null, IProtocolRewards? protocolRewards = null,
-    Motor365ContentPublication? publication = null)
+    Motor365ContentPublication? publication = null,
+    CoppAddresd.Application.Features.VitaProactive.IVitaProactiveEventQueue? proactiveQueue = null,
+    Microsoft.Extensions.Logging.ILogger<MotorPeople>? logger = null)
 {
     private const int EnergyCalculationRevision = 2;
     private const int NutritionCalculationRevision = 2;
@@ -528,9 +530,11 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
     public async Task<MotorLogResult> CloseDayAsync(PutMotorLog request, CancellationToken ct)
     {
         int? adjustments = null;
+        Guid? closedPatient = null;
         async Task<MotorLogResult> CloseInTransactionAsync(CancellationToken token)
         {
             adjustments = null;
+            closedPatient = null;
             var (subject, person, data) = await ReadInputsAsync(request.Id, write: true, token);
             var now = clock.GetUtcNow();
             SyncCalendar(subject, person, now);
@@ -550,6 +554,8 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             if (protocolRewards is not null && actor.IsApp)
                 await protocolRewards.CloseMotorDayAsync(person.PatientId, request.Day,
                     localDate.AddDays(request.Day - day), subject.Timezone, token);
+            // Solo el check-in de HOY cerrado por el propio paciente dispara el cierre de Vita.
+            if (actor.IsApp && request.Day == day) closedPatient = person.PatientId;
             return new MotorLogResult(true, person.PlanVersion);
         }
 
@@ -557,7 +563,32 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             ? await store.InConditionalLogWriteAsync(CloseInTransactionAsync, ct)
             : await store.InTransactionAsync(true, CloseInTransactionAsync, ct);
         EnqueueAfterWrite(request.Id, adjustments);
+        await EnqueueCheckinWrapAsync(closedPatient, ct);
         return result;
+    }
+
+    /// <summary>
+    /// Encola <c>checkin_wrap</c> de Vita proactiva tras confirmar el cierre.
+    /// Best-effort: el check-in ya está guardado y un fallo aquí nunca lo revierte.
+    /// </summary>
+    private async Task EnqueueCheckinWrapAsync(Guid? patientId, CancellationToken ct)
+    {
+        if (proactiveQueue is null || patientId is not { } id) return;
+        try
+        {
+            await proactiveQueue.EnqueueAsync(id,
+                CoppAddresd.Domain.Entities.VitaProactive.VitaProactiveCatalog.CheckinWrap, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (logger is not null)
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger,
+                    "Vita proactiva: no se encoló checkin_wrap ({ErrorType})", ex.GetType().Name);
+        }
     }
 
     private void EnqueueAfterWrite(Guid id, int? adjustments)
