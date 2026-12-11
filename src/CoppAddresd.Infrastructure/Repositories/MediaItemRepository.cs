@@ -240,6 +240,18 @@ public sealed class MediaItemRepository(AppDbContext dbContext) : IMediaItemRepo
         );
     }
 
+    public async Task<int> CountOtherReferencesAsync(
+        string key,
+        Guid excludeId,
+        CancellationToken ct = default
+    ) =>
+        await dbContext
+            .MediaItems.AsNoTracking()
+            .CountAsync(
+                m => m.Id != excludeId && (m.StorageKey == key || m.ThumbnailKey == key),
+                ct
+            );
+
     public async Task<IReadOnlyCollection<string>> GetAllStorageKeysAsync(
         CancellationToken ct = default
     )

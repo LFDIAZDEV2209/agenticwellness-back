@@ -58,6 +58,18 @@ public interface IMediaItemRepository
     /// </summary>
     Task<IReadOnlyCollection<string>> GetAllStorageKeysAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Cuenta cuántas filas de <see cref="MediaItem"/>, distintas de
+    /// <paramref name="excludeId"/>, referencian <paramref name="key"/> como
+    /// <c>StorageKey</c> o como <c>ThumbnailKey</c>. Se usa antes de borrar un
+    /// objeto de storage para no eliminar blobs compartidos entre filas.
+    /// Una única consulta <c>COUNT</c> en base de datos.
+    /// </summary>
+    /// <param name="key">Clave del objeto en storage.</param>
+    /// <param name="excludeId">Id de la fila propietaria, que no cuenta como referencia.</param>
+    /// <param name="ct">Token de cancelación.</param>
+    Task<int> CountOtherReferencesAsync(string key, Guid excludeId, CancellationToken ct = default);
+
     Task<MediaItem> AddAsync(MediaItem item, CancellationToken ct = default);
 
     Task UpdateAsync(MediaItem item, CancellationToken ct = default);

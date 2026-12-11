@@ -496,6 +496,15 @@ public sealed class MediaLifecycleTests
             CancellationToken ct = default
         ) => Task.FromResult<IReadOnlyCollection<string>>([]);
 
+        public Task<int> CountOtherReferencesAsync(
+            string key,
+            Guid excludeId,
+            CancellationToken ct = default
+        ) =>
+            Task.FromResult(
+                Items.Count(i => i.Id != excludeId && (i.StorageKey == key || i.ThumbnailKey == key))
+            );
+
         public Task<MediaItem> AddAsync(MediaItem item, CancellationToken ct = default)
         {
             Items.Add(item);
