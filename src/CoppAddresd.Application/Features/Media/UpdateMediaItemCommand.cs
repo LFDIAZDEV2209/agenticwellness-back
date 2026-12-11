@@ -86,17 +86,28 @@ public sealed class UpdateMediaItemCommandHandler(
         // PUT) antes de este update; acá solo se limpia el objeto viejo si la
         // clave cambió (reemplazo de archivo/miniatura). Un fallo de limpieza
         // no aborta la operación: el huérfano es basura acumulable, no pérdida.
-        if (oldSourceKind == "file") await DeleteIfChangedAsync(oldStorageKey, storageKey, ct);
-        await DeleteIfChangedAsync(oldThumbnailKey, request.ThumbnailKey, ct);
+        // Las claves pueden estar compartidas entre filas (p. ej. una portada por
+        // defecto): solo se borra si ninguna otra fila la referencia.
+        if (oldSourceKind == "file") await DeleteIfChangedAsync(oldStorageKey, storageKey, entity.Id, ct);
+        await DeleteIfChangedAsync(oldThumbnailKey, request.ThumbnailKey, entity.Id, ct);
 
         logger.LogInformation("MediaItem updated: {Id} ({Title})", entity.Id, entity.Title);
         return MediaItemDto.FromEntity(entity);
     }
 
-    private async Task DeleteIfChangedAsync(string? oldKey, string? newKey, CancellationToken ct)
+    private async Task DeleteIfChangedAsync(string? oldKey, string? newKey, Guid ownerId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(oldKey) || Uri.TryCreate(oldKey, UriKind.Absolute, out _) || string.Equals(oldKey, newKey, StringComparison.Ordinal))
             return;
+
+        // Otra fila (StorageKey o ThumbnailKey) sigue usando el objeto: borrarlo
+        // lo rompería para todas ellas (incidente 10-12-2026, portada compartida).
+        var otherReferences = await repository.CountOtherReferencesAsync(oldKey, ownerId, ct);
+        if (otherReferences > 0)
+        {
+            logger.LogDebug("Objeto de storage conservado: {Key} sigue referenciado por {Count} medio(s)", oldKey, otherReferences);
+            return;
+        }
 
         try
         {
