@@ -25,7 +25,7 @@ public sealed class GetPatientAiContextQueryHandler(
     IPatientRepository patients, IClinicalMeasurementRepository measurements,
     IPatientMeasurementRepository deviceMetrics, IWellnessRepository wellness,
     INutritionPrescriptionRepository prescriptions, TimeProvider clock,
-    ILogger<GetPatientAiContextQueryHandler> logger, IProgramContentResolver? contentResolver = null, Vita.VitaMotorReader? motor = null)
+    ILogger<GetPatientAiContextQueryHandler> logger, IProgramContentResolver? contentResolver = null, Vita.IVitaMotorReader? motor = null)
     : IRequestHandler<GetPatientAiContextQuery, PatientAiContextDto?>
 {
     private static readonly string[] MetricCodes = ["weight", "height", "bmi", "body_fat",
@@ -43,9 +43,11 @@ public sealed class GetPatientAiContextQueryHandler(
         var latest = await ReadAsync(() => measurements.GetLastPerMetricAsync(
             patient.Id, MetricCodes, Guid.Empty, ct),
             (IReadOnlyDictionary<string, LabExamMetricSnapshot>)new Dictionary<string, LabExamMetricSnapshot>(), "mediciones", ct);
-        var current = motor is null ? null : await ReadAsync(
-            () => motor.ReadAsync(patient.Id, request.UserId, "summary", ct), null, "Motor365", ct);
-        var plan = motor is not null ? null : await ReadAsync(() => GetMyNutritionPlanQueryHandler.ReadForPatientAsync(
+        var lookup = motor is null ? (Succeeded: true, Plan: (Vita.VitaMotorPlan?)null)
+            : await ReadAsync(async () => (Succeeded: true, Plan: await motor.ReadAsync(patient.Id, request.UserId, "summary", ct)),
+                (Succeeded: false, Plan: (Vita.VitaMotorPlan?)null), "Motor365", ct);
+        var current = lookup.Plan;
+        var plan = !lookup.Succeeded || current is not null ? null : await ReadAsync(() => GetMyNutritionPlanQueryHandler.ReadForPatientAsync(
             patient, wellness, logger, prescriptions, clock, ct, contentResolver), null, "plan nutricional", ct);
         var end = clock.GetUtcNow().UtcDateTime;
         var rows = await ReadAsync(() => deviceMetrics.GetDeviceWindowAsync(patient.Id, end.AddDays(-7), end, ct),

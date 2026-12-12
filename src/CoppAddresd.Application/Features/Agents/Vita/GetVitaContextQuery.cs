@@ -30,7 +30,7 @@ public sealed class GetVitaContextQueryHandler(VitaPatientAccess access, IProgra
     IWellnessRepository wellness, INutritionPrescriptionRepository prescriptions,
     IProgramContentResolver content, IHealthTestRepository tests, INutritionPlanWorkflow nutritionStatus,
     IPatientMeasurementRepository devices, TimeProvider clock,
-    ILogger<GetVitaContextQueryHandler> logger, VitaMotorReader? motor = null) : IRequestHandler<GetVitaContextQuery, VitaContextDto>
+    ILogger<GetVitaContextQueryHandler> logger, IVitaMotorReader? motor = null) : IRequestHandler<GetVitaContextQuery, VitaContextDto>
 {
     public async Task<VitaContextDto> Handle(GetVitaContextQuery request, CancellationToken ct)
     {

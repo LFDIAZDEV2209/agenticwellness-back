@@ -1,3 +1,5 @@
+using CoppAddresd.Application.Features.Agents.Vita;
+using CoppAddresd.Application.Features.Motor365;
 using System.Text.Json;
 using CoppAddresd.Application.DTOs.LabExam;
 using CoppAddresd.Application.Features.Agents;
@@ -49,6 +51,32 @@ public sealed class GetPatientAiContextQueryHandlerTests
             new NutritionPlanAssignment { PlanId = plan.Id, PatientId = patient.Id, StartDate = Now.Date, Status = AssignmentStatus.Active } });
         wellness.GetPlanByIdAsync(plan.Id, Arg.Any<CancellationToken>()).Returns(plan);
         return plan;
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("plan_locked")]
+    [InlineData("forbidden")]
+    [InlineData("timeout")]
+    public async Task RegisteredMotorReader_OnlyConfirmedAbsenceAllowsLegacyPlan(string? failure)
+    {
+        AddPlan();
+        var motor = Substitute.For<IVitaMotorReader>();
+        var read = motor.ReadAsync(patient.Id, patient.UserId!.Value, "summary", CancellationToken.None);
+        if (failure is null) read.Returns((VitaMotorPlan?)null);
+        else if (failure == "timeout") read.ThrowsAsync(new TimeoutException());
+        else read.ThrowsAsync(new MotorException(failure));
+        var handler = new GetPatientAiContextQueryHandler(patients, measurements, devices, wellness, prescriptions,
+            clock, NullLogger<GetPatientAiContextQueryHandler>.Instance, motor: motor);
+        var result = await handler.Handle(new(patient.UserId.Value), CancellationToken.None);
+        Assert.NotNull(result);
+        if (failure is null) Assert.Equal("Avena", Assert.Single(result.NutritionPlan!.Meals).Description);
+        else
+        {
+            Assert.Null(result.NutritionPlan);
+            Assert.Empty(prescriptions.ReceivedCalls());
+            Assert.Empty(wellness.ReceivedCalls());
+        }
     }
 
     [Fact]

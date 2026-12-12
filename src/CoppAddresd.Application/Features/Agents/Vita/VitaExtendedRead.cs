@@ -48,7 +48,7 @@ public sealed record GetVitaDocumentsQuery(Guid UserId, int Page, int PageSize) 
 public sealed record GetVitaDocumentQuery(Guid UserId, Guid Id) : IRequest<VitaDocumentReadDto>;
 
 public sealed class VitaExtendedReadQueries(VitaPatientAccess access, INutritionPrescriptionRepository prescriptions,
-    INutritionRecommendationStore recommendations, IVitaExtendedReadStore store, VitaMotorReader? motor = null)
+    INutritionRecommendationStore recommendations, IVitaExtendedReadStore store, IVitaMotorReader? motor = null)
     : IRequestHandler<GetVitaNutritionQuery, VitaNutritionDto>, IRequestHandler<GetVitaAssessmentsQuery, VitaAssessmentsDto>
 {
     public async Task<VitaNutritionDto> Handle(GetVitaNutritionQuery request, CancellationToken ct)

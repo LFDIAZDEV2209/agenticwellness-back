@@ -7,8 +7,14 @@ public sealed record VitaMotorPlan(int Day, DateOnly TodayLocalDate, string Stat
     string LogStatus, object? Exercise, object? Why, MotorNutritionTargets? Nutrition, object? Meals,
     object? Week, object? CheckIns, object? Rewards);
 
+public interface IVitaMotorReader
+{
+    // Null means a confirmed absence of a Motor person. Denials and outages throw.
+    Task<VitaMotorPlan?> ReadAsync(Guid id, Guid user, string scope, CancellationToken ct);
+}
+
 public sealed class VitaMotorReader(MotorPeople people, IWellnessPlanGate gate, IProtocolRewards rewards,
-    VitaPatientAccess access, MotorAiAdjustments? ai = null)
+    VitaPatientAccess access, MotorAiAdjustments? ai = null) : IVitaMotorReader
 {
     public async Task<VitaMotorPlan?> ReadAsync(Guid id, Guid user, string scope, CancellationToken ct)
     {
