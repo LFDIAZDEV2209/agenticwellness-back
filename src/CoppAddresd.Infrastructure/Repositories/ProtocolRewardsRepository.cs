@@ -29,17 +29,36 @@ public sealed class ProtocolRewardsRepository(AppDbContext db, TimeProvider cloc
     {
         if (!StepRules.TryGetValue(step, out var rule))
             throw new UnprocessableEntityException("PROTOCOL_STEP_NOT_SUPPORTED: el paso no pertenece al protocolo.");
-        return WriteAsync(patientId, date, async (zone, day, planDay) =>
-        {
-            if (day.Steps.TryGetValue(step, out var existing)) return new(step, existing, false);
-            if (day.Closed || (planDay != null && await db.Motor365DailyLogs.AnyAsync(l => l.PersonId == patientId && l.Day == planDay, ct)))
-                throw new BusinessRuleViolationException("PROTOCOL_DAY_CLOSED: el día ya se cerró.");
-            if (step == "chest" && day.Steps.Count != 4)
-                throw new BusinessRuleViolationException("PROTOCOL_CHEST_LOCKED: faltan pasos por completar.");
-            var amount = await ValueAsync(patientId, step, rule, date, zone, ct);
-            var inserted = await InsertAsync(patientId, date, step, amount, planDay, ct);
-            return new(step, amount, inserted == 1);
-        }, ct);
+        return WriteAsync(patientId, date, (zone, day, planDay) =>
+            GrantStepAsync(patientId, date, step, rule, zone, day, planDay, ct), ct);
+    }
+
+    internal async Task CompleteVitaStepAsync(Guid patientId, DateOnly date, string step, int? expectedDay, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null || !StepRules.TryGetValue(step, out var rule))
+            throw new InvalidOperationException("La propuesta de Vita requiere el bloqueo del paciente y un paso del protocolo.");
+        var (zone, today) = await LocalDayAsync(patientId, ct);
+        if (date != today && (step != "exercise" || date != today.AddDays(-1)))
+            throw new BusinessRuleViolationException("PROTOCOL_STALE_DAY");
+        var motor = await db.Motor365People.AsNoTracking().SingleOrDefaultAsync(x => x.PatientId == patientId, ct);
+        int? planDay = motor is null ? null : Math.Clamp((motor.CalendarAnchorDay ?? 1) + date.DayNumber
+            - (motor.CalendarAnchorDate ?? motor.StartDate).DayNumber, 1, 365);
+        if (step == "exercise" && (expectedDay is null || planDay != expectedDay))
+            throw new BusinessRuleViolationException("VITA_SESSION_CHANGED");
+        await GrantStepAsync(patientId, date, step, rule, zone, ToDay(date, await EntriesAsync(patientId, date, ct)), planDay, ct);
+    }
+
+    private async Task<ProtocolRewardReceipt?> GrantStepAsync(Guid patientId, DateOnly date, string step,
+        string rule, TimeZoneInfo zone, ProtocolRewardDay day, int? planDay, CancellationToken ct)
+    {
+        if (day.Steps.TryGetValue(step, out var existing)) return new(step, existing, false);
+        if (day.Closed || (planDay != null && await db.Motor365DailyLogs.AnyAsync(l => l.PersonId == patientId && l.Day == planDay, ct)))
+            throw new BusinessRuleViolationException("PROTOCOL_DAY_CLOSED: el día ya se cerró.");
+        if (step == "chest" && day.Steps.Count != 4)
+            throw new BusinessRuleViolationException("PROTOCOL_CHEST_LOCKED: faltan pasos por completar.");
+        var amount = await ValueAsync(patientId, step, rule, date, zone, ct);
+        var inserted = await InsertAsync(patientId, date, step, amount, planDay, ct);
+        return new(step, amount, inserted == 1);
     }
 
     public Task<ProtocolRewardsSnapshot> CloseAsync(Guid patientId, DateOnly date, CancellationToken ct) =>

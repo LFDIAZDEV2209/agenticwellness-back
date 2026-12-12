@@ -406,7 +406,7 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
 
     // Vita already checked chat consent. Bind the subject to that user again inside the read transaction.
     internal Task<(MotorCalendarDay Day, IReadOnlyList<MotorOverviewExerciseDay> Week)?> VitaDayAsync(
-        Guid id, Guid userId, IWellnessPlanGate gate, MotorAiAdjustments? ai, CancellationToken ct) =>
+        Guid id, Guid userId, IWellnessPlanGate gate, MotorAiAdjustments? ai, CancellationToken ct, bool yesterday = false) =>
         store.InTransactionAsync<(MotorCalendarDay, IReadOnlyList<MotorOverviewExerciseDay>)?>(false, async token =>
         {
             var subject = await store.FindSubjectAsync(id, token);
@@ -424,7 +424,8 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             var calculation = Calculate(person, data, dto.Day, parameters, token, includeProjections: false,
                 includeCurrentWeek: true, catalogs: catalogs);
             var view = new MotorView(dto, dto.Day, data.Logs, null);
-            var today = calculation.Result.Days[dto.Day - 1];
+            if (yesterday && dto.Day <= 1) return null;
+            var today = calculation.Result.Days[dto.Day - (yesterday ? 2 : 1)];
             var day = ai is { Enabled: true }
                 ? await ai.EffectiveDayAsync(id, new(view, calculation, today), 7, true, token)
                 : ProjectCalendarDay(view, calculation, today, 7, true);

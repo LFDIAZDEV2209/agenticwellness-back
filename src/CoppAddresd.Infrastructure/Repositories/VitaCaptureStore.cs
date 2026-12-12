@@ -23,7 +23,7 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
     {
         var data = proposal.Data;
         var patientId = proposal.PatientId;
-        var hash = data.Tool is VitaCaptureRules.Symptom or VitaCaptureRules.Snooze
+        var hash = data.Protocol is not null || data.Tool is VitaCaptureRules.Symptom or VitaCaptureRules.Snooze
             ? VitaVersions.Hash(data) : data.Tool == VitaCaptureRules.Water ? VitaVersions.Hash(new
         {
             data.Tool, data.ObservedAt, data.Program!.EnrollmentId, data.Program.LocalDate, data.Program.Meal!.AmountMl
@@ -86,6 +86,12 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
     {
         switch (proposal.Data.Tool)
         {
+            case VitaCaptureRules.ProtocolStep:
+            case VitaCaptureRules.Exercise:
+                var step = proposal.Data.Protocol!;
+                await new ProtocolRewardsRepository(db, clock).CompleteVitaStepAsync(proposal.PatientId, step.LocalDate,
+                    step.Step, step.Day, ct);
+                return ("protocol_" + step.Step, proposal.Nonce, null);
             case VitaCaptureRules.Symptom:
                 var effect = await medications.ReportEffectInTransactionAsync(proposal.PatientId, proposal.UserId,
                     "patient_reported", new MedicationEffectRequest(proposal.Nonce, null, proposal.Data.Symptom!.Trim(),
@@ -115,6 +121,8 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
                     water ? "NUTRITION_HYDRATION" : $"NUTRITION_{meal.MealCode}", meal.XpAwarded));
             case VitaCaptureRules.CheckIn:
                 var checkin = await programs.RecordVitaCheckInAsync(proposal, ct);
+                await new ProtocolRewardsRepository(db, clock).CompleteVitaStepAsync(proposal.PatientId,
+                    proposal.Data.Program!.LocalDate, "emotional", null, ct);
                 var checkinId = await db.TaskCompletions.AsNoTracking().Where(x => x.Id == checkin.TaskCompletionId)
                     .Select(x => x.DailyCheckinId).SingleAsync(ct);
                 return ("daily_checkin", checkinId, new(proposal.Data.Program!.LocalDate,

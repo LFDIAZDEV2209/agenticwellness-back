@@ -20,7 +20,9 @@ public sealed class VitaMotorReader(MotorPeople people, IWellnessPlanGate gate, 
     {
         if (scope == "summary" && (await access.RequireAsync(user, "chat", ct)).Id != id)
             throw new MotorException("forbidden");
-        if (await people.VitaDayAsync(id, user, gate, ai, ct) is not { } plan) return null;
+        var yesterday = scope == "exercise_yesterday";
+        if (await people.VitaDayAsync(id, user, gate, ai, ct, yesterday) is not { } plan) return null;
+        if (yesterday) scope = "exercise";
         var reward = scope is "day" or "progress" or "summary" ? await rewards.ReadAsync(id, ct) : null;
         return Project(plan.Day, plan.Week, reward, scope);
     }
