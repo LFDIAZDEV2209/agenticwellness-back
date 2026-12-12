@@ -7,12 +7,26 @@ using CoppAddresd.Domain.Enums.ProgramProgress;
 using CoppAddresd.Domain.Exceptions;
 using MediatR;
 using System.Security.Cryptography;
+using System.Text.Json;
 using NSubstitute;
 
 namespace CoppAddresd.UnitTests.Features.Agents;
 
 public sealed class VitaActionsTests
 {
+    [Fact]
+    public void AlertaSOS_ConservaMotivoSinInventarDestinoNiFecha()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var action = JsonSerializer.Deserialize<VitaActionDto>(
+            """{"type":"open_sos","motivo":"Señal de alarma"}""", options)!;
+        var result = JsonSerializer.SerializeToElement(action, options);
+        Assert.Equal("open_sos", result.GetProperty("type").GetString());
+        Assert.Equal("Señal de alarma", result.GetProperty("motivo").GetString());
+        Assert.False(result.TryGetProperty("destination", out _));
+        Assert.False(result.TryGetProperty("localDate", out _));
+    }
+
     private readonly IVitaProposalTokens tokens = new VitaProposalTokens(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
     private readonly IVitaTaskWriter writer = Substitute.For<IVitaTaskWriter>();
     private readonly IPatientRepository patients = Substitute.For<IPatientRepository>();

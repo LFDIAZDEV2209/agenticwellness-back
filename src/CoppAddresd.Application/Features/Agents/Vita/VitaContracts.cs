@@ -11,10 +11,12 @@ public sealed record VitaContextDto(string Status, DateTimeOffset AsOf, DateOnly
     IReadOnlyList<VitaSourceDto> Sources);
 
 /// <summary>Destino cerrado de la app; nunca contiene URL, código o identidad de paciente.</summary>
-public sealed record VitaActionDto(string Type, string Destination,
+public sealed record VitaActionDto(string Type,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Destination,
     [property: JsonPropertyName("resourceId")] Guid? ResourceId,
-    [property: JsonPropertyName("localDate")] DateOnly LocalDate,
-    [property: JsonPropertyName("resourceVersion")] string ResourceVersion);
+    [property: JsonPropertyName("localDate"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? LocalDate,
+    [property: JsonPropertyName("resourceVersion"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResourceVersion,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Motivo = null);
 public sealed record VitaSourceDto(string Capability, string CaseUse);
 public sealed record VitaDayDto(Guid EnrollmentId, int WeekNumber, string WeekStatus,
     bool Rest, IReadOnlyList<VitaTaskDto> Tasks);
