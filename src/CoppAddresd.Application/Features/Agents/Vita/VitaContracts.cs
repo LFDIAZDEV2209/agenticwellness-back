@@ -16,7 +16,14 @@ public sealed record VitaActionDto(string Type,
     [property: JsonPropertyName("resourceId")] Guid? ResourceId,
     [property: JsonPropertyName("localDate"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? LocalDate,
     [property: JsonPropertyName("resourceVersion"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ResourceVersion,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Motivo = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Motivo = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProposalId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Resumen = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Campos = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ExpiresAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? RequiresAdditionalConfirmation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Ref = null);
 public sealed record VitaSourceDto(string Capability, string CaseUse);
 public sealed record VitaDayDto(Guid EnrollmentId, int WeekNumber, string WeekStatus,
     bool Rest, IReadOnlyList<VitaTaskDto> Tasks);

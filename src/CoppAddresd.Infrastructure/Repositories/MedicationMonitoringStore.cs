@@ -159,20 +159,25 @@ public sealed partial class MedicationControlStore
     }
 
     public Task<MedicationEffectDto> ReportEffectAsync(Guid patientId, Guid actorId, string origin, MedicationEffectRequest request, CancellationToken ct)
-        => InPatientTransactionAsync(patientId, async () => {
-            await EnsurePatientOriginAsync(patientId, origin, ct);
-            var replay = await MonitoringReplayAsync(patientId, actorId, "effect", request.ClientRequestId, new { origin, request }, ct);
-            if (replay is { } id) return (await ReadEffectsAsync(patientId, id, ct)).Single();
-            if (request.TreatmentId is { } tid && !await db.MedicationTreatments.AnyAsync(t => t.Id == tid && t.PatientId == patientId, ct)) throw Missing();
-            var effect = new MedicationEffectReport { Id = Guid.NewGuid(), PatientId = patientId, TreatmentId = request.TreatmentId,
-                Symptom = request.Symptom, Severity = request.Severity, Notes = request.Notes, ReportedBy = actorId,
-                Origin = origin, OccurredAt = (request.OccurredAt ?? clock.GetUtcNow()).UtcDateTime, CreatedAt = Now };
-            db.MedicationEffectReports.Add(effect);
-            AddMonitoringOperation(patientId, actorId, "effect", request.ClientRequestId, new { origin, request }, effect.Id);
-            AddMedicationAudit(patientId, actorId, origin, "effect_reported", "effect", effect.Id);
-            await db.SaveChangesAsync(ct); await RefreshAlertsCoreAsync(patientId, ct);
-            return (await ReadEffectsAsync(patientId, effect.Id, ct)).Single();
-        }, ct);
+        => InPatientTransactionAsync(patientId, () => ReportEffectInTransactionAsync(patientId, actorId, origin, request, ct), ct);
+
+    internal async Task<MedicationEffectDto> ReportEffectInTransactionAsync(Guid patientId, Guid actorId,
+        string origin, MedicationEffectRequest request, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Falta la transacción del paciente.");
+        await EnsurePatientOriginAsync(patientId, origin, ct);
+        var replay = await MonitoringReplayAsync(patientId, actorId, "effect", request.ClientRequestId, new { origin, request }, ct);
+        if (replay is { } id) return (await ReadEffectsAsync(patientId, id, ct)).Single();
+        if (request.TreatmentId is { } tid && !await db.MedicationTreatments.AnyAsync(t => t.Id == tid && t.PatientId == patientId, ct)) throw Missing();
+        var effect = new MedicationEffectReport { Id = Guid.NewGuid(), PatientId = patientId, TreatmentId = request.TreatmentId,
+            Symptom = request.Symptom, Severity = request.Severity, Notes = request.Notes, ReportedBy = actorId,
+            Origin = origin, OccurredAt = (request.OccurredAt ?? clock.GetUtcNow()).UtcDateTime, CreatedAt = Now };
+        db.MedicationEffectReports.Add(effect);
+        AddMonitoringOperation(patientId, actorId, "effect", request.ClientRequestId, new { origin, request }, effect.Id);
+        AddMedicationAudit(patientId, actorId, origin, "effect_reported", "effect", effect.Id);
+        await db.SaveChangesAsync(ct); await RefreshAlertsCoreAsync(patientId, ct);
+        return (await ReadEffectsAsync(patientId, effect.Id, ct)).Single();
+    }
 
     public Task<MedicationEffectDto> ReviewEffectAsync(Guid patientId, Guid actorId, Guid reportId, MedicationFollowUpRequest request, CancellationToken ct)
         => InPatientTransactionAsync(patientId, async () => {

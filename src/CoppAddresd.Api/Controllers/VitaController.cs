@@ -6,6 +6,9 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CoppAddresd.Api.Controllers;
 
+[System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record VitaPatientConfirmation(string ProposalId, bool Confirmed, bool ConfirmedUnusual = false);
+
 /// <summary>Fachada de Vita para el paciente autenticado; no acepta identidades del cliente.</summary>
 [ApiController]
 [Route("api/v1/vita/me")]
@@ -15,6 +18,24 @@ public sealed class VitaController(ISender sender, IConfiguration configuration)
 {
     private Guid? UserId => User.HasClaim("aud", "app")
         && Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+
+    /// <summary>El botón y la voz confirman la misma propuesta protegida y comparten el recibo.</summary>
+    [HttpPost("capture/confirm")]
+    public async Task<ActionResult<VitaCaptureReceiptDto>> ConfirmCapture(
+        [FromBody] VitaPatientConfirmation request, CancellationToken ct)
+    {
+        if (UserId is not { } userId) return Forbid();
+        if (!configuration.GetValue<bool>("Vita:InternalEnabled") || !configuration.GetValue<bool>("Vita:CaptureEnabled"))
+            return NotFound();
+        if (!request.Confirmed || string.IsNullOrWhiteSpace(request.ProposalId) || request.ProposalId.Length > 4096)
+            return BadRequest();
+        var tokens = HttpContext.RequestServices.GetRequiredService<IVitaCaptureProposalTokens>();
+        var original = tokens.Unprotect(request.ProposalId);
+        if (original.UserId != userId || original.Channel is not ("vita_chat" or "vita_voice")) return Forbid();
+        var input = new ConfirmVitaCaptureRequest(request.ProposalId, original.Channel, original.TurnId,
+            request.Confirmed, request.ConfirmedUnusual);
+        return Ok(await sender.Send(new ConfirmVitaCaptureCommand(userId, input), ct));
+    }
 
     /// <summary>Lee una capacidad actual, sin completar tareas ni materializar contenido.</summary>
     [HttpGet("context")]

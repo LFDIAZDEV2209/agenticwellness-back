@@ -63,36 +63,43 @@ public sealed partial class MedicationControlStore : IMedicationReminderSchedule
             || code is not (AppReminderChannel or WhatsAppReminderChannel))
             return Task.FromResult(false);
 
-        return InPatientTransactionAsync(patientId, async () =>
-        {
-            var occurrence = await GetPendingAsync(patientId, doseId, scheduledAt, ct);
-            if (occurrence is null || !ChannelEnabled(occurrence.Preferences!, code)) return false;
+        return InPatientTransactionAsync(patientId,
+            () => SnoozeInTransactionAsync(patientId, doseId, scheduledAt, minutes, code, ct), ct);
+    }
 
-            // Entre peticiones concurrentes, solo hay una fase de seguimiento pendiente.
-            var existing = await ReminderDeliveries.SingleOrDefaultAsync(
-                row => row.PatientId == patientId && row.DoseId == doseId
-                    && row.Channel == code && row.Phase == 1, ct);
-            if (existing?.ClaimedAt is not null) return false;
-            var dueAt = Now.AddMinutes(minutes);
-            if (existing is null)
+    internal async Task<bool> SnoozeInTransactionAsync(Guid patientId, Guid doseId, DateTime scheduledAt,
+        int minutes, string code, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null || minutes is not (15 or 30)
+            || scheduledAt > Now || scheduledAt < Now - ReminderLookback
+            || code is not (AppReminderChannel or WhatsAppReminderChannel)) return false;
+        var occurrence = await GetPendingAsync(patientId, doseId, scheduledAt, ct);
+        if (occurrence is null || !ChannelEnabled(occurrence.Preferences!, code)) return false;
+
+        // Entre peticiones concurrentes, solo hay una fase de seguimiento pendiente.
+        var existing = await ReminderDeliveries.SingleOrDefaultAsync(
+            row => row.PatientId == patientId && row.DoseId == doseId
+                && row.Channel == code && row.Phase == 1, ct);
+        if (existing?.ClaimedAt is not null) return false;
+        var dueAt = Now.AddMinutes(minutes);
+        if (existing is null)
+        {
+            db.Add(new MedicationReminderDelivery
             {
-                db.Add(new MedicationReminderDelivery
-                {
-                    Id = Guid.NewGuid(), PatientId = patientId, DoseId = doseId, Channel = code,
-                    Phase = 1, DueAt = dueAt, ScheduledAt = scheduledAt, Snoozed = true,
-                });
-            }
-            else
-            {
-                // Una repetición durante el plazo vigente conserva el instante original.
-                if (existing.DueAt > Now) return true;
-                existing.DueAt = dueAt;
-                existing.Snoozed = true;
-            }
-            await NotifyWorkspaceChangedAsync(patientId, ct);
-            await db.SaveChangesAsync(ct);
-            return true;
-        }, ct);
+                Id = Guid.NewGuid(), PatientId = patientId, DoseId = doseId, Channel = code,
+                Phase = 1, DueAt = dueAt, ScheduledAt = scheduledAt, Snoozed = true,
+            });
+        }
+        else
+        {
+            // Una repetición durante el plazo vigente conserva el instante original.
+            if (existing.DueAt > Now) return true;
+            existing.DueAt = dueAt;
+            existing.Snoozed = true;
+        }
+        await NotifyWorkspaceChangedAsync(patientId, ct);
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     internal Task<IReadOnlyList<(Guid DeliveryId, MedicationReminderOccurrence Occurrence)>> ClaimRemindersAsync(

@@ -12,12 +12,33 @@ namespace CoppAddresd.Infrastructure.Repositories;
 // de la transacción de CompleteTask permitiría completar contenido cambiado entre ambos pasos.
 public sealed partial class ProgramRepository : IVitaTaskWriter
 {
-    internal Task<NutritionLogResultDto> RecordVitaMealAsync(VitaCaptureProposal proposal, CancellationToken ct)
+    internal async Task<NutritionLogResultDto> RecordVitaMealAsync(VitaCaptureProposal proposal, CancellationToken ct)
     {
         var program = proposal.Data.Program!;
         var meal = program.Meal!;
-        return LogNutritionCoreAsync(proposal.PatientId, Enum.Parse<MealCode>(meal.MealCode), program.LocalDate,
-            meal.ToIntake(proposal.Channel), proposal.UserId, $"vita:{proposal.Nonce:N}", ct, program.EnrollmentId);
+        var intake = meal.ToIntake(proposal.Channel);
+        if (proposal.Data.Tool == VitaCaptureRules.Water)
+        {
+            if (dbContext.Database.CurrentTransaction is null)
+                throw new InvalidOperationException("El agua requiere la transacción de la propuesta.");
+            // La app escribe el acumulado. Sumar el incremento una sola vez bajo su mismo bloqueo.
+            var enrollment = await dbContext.ProgramEnrollments.FromSqlInterpolated(
+                $"SELECT * FROM app.program_enrollments WHERE id = {program.EnrollmentId} FOR UPDATE")
+                .SingleOrDefaultAsync(ct);
+            if (enrollment?.PatientId != proposal.PatientId || enrollment.Status != ProgramEnrollmentStatus.Active)
+                throw new BusinessRuleViolationException("VITA_CAPTURE_ENROLLMENT_CHANGED");
+            var current = await (from check in dbContext.HabitChecks
+                                 join template in dbContext.HabitTemplates on check.HabitTemplateId equals template.Id
+                                 join row in dbContext.NutritionIntakeLogs on check.Id equals row.HabitCheckId
+                                 where check.PatientId == proposal.PatientId && check.LocalDate == program.LocalDate
+                                     && template.Code == "agua"
+                                 select row.WaterMl).SingleOrDefaultAsync(ct) ?? 0;
+            var total = checked(current + meal.AmountMl!.Value);
+            if (total > 5000) throw VitaCaptureRules.Invalid("amountMl", "VITA_CAPTURE_INVALID_WATER");
+            intake = intake with { WaterMl = total };
+        }
+        return await LogNutritionCoreAsync(proposal.PatientId, Enum.Parse<MealCode>(meal.MealCode), program.LocalDate,
+            intake, proposal.UserId, $"vita:{proposal.Nonce:N}", ct, program.EnrollmentId);
     }
 
     internal async Task<CompleteTaskResult> RecordVitaCheckInAsync(VitaCaptureProposal proposal, CancellationToken ct)

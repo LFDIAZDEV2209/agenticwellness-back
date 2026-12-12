@@ -14,19 +14,20 @@ namespace CoppAddresd.Application.Features.Agents.Vita;
 public sealed record ProposeVitaCaptureRequest(string Tool, string Channel, string TurnId, DateTimeOffset ObservedAt,
     string? MetricCode = null, decimal? Value = null, string? UnitCode = null, Guid? SupersedesId = null,
     Guid? DoseId = null, DateTimeOffset? ScheduledAt = null, string? Status = null,
-    VitaMealCapture? Meal = null, short? MoodScore = null);
+    VitaMealCapture? Meal = null, short? MoodScore = null,
+    string? Symptom = null, string? Severity = null, int? SnoozeMinutes = null);
 
 public sealed record ConfirmVitaCaptureRequest(string Token, string Channel, string TurnId,
     bool Confirmed, bool ConfirmedUnusual = false);
 
 public sealed record VitaCaptureData(string Tool, string? MetricCode, decimal? Value, string? UnitCode,
     DateTimeOffset ObservedAt, Guid? SupersedesId, Guid? DoseId, DateTimeOffset? ScheduledAt, string? Status,
-    VitaProgramCapture? Program = null);
+    VitaProgramCapture? Program = null, string? Symptom = null, string? Severity = null, int? SnoozeMinutes = null);
 
 public sealed record VitaMealCapture(string MealCode, decimal? Calories = null, decimal? ProteinG = null,
-    decimal? CarbsG = null, decimal? FatG = null, decimal? FiberG = null)
+    decimal? CarbsG = null, decimal? FatG = null, decimal? FiberG = null, int? AmountMl = null)
 {
-    public NutritionIntakePayload ToIntake(string? source) => new(Calories, ProteinG, CarbsG, FatG, FiberG, null, source, null);
+    public NutritionIntakePayload ToIntake(string? source) => new(Calories, ProteinG, CarbsG, FatG, FiberG, AmountMl, source, null);
 }
 
 public sealed record VitaProgramCapture(Guid EnrollmentId, DateOnly LocalDate, VitaMealCapture? Meal, short? MoodScore);
@@ -61,7 +62,7 @@ public sealed class ProposeVitaCaptureValidator : AbstractValidator<ProposeVitaC
     public ProposeVitaCaptureValidator()
     {
         RuleFor(x => x.UserId).NotEmpty();
-        RuleFor(x => x.Input.Tool).Must(x => x is VitaCaptureRules.Measurement or VitaCaptureRules.Medication
+        RuleFor(x => x.Input.Tool).Must(x => x is VitaCaptureRules.Measurement || VitaCaptureRules.RequiresMedicationAccess(x)
             || VitaCaptureRules.IsProgramTool(x));
         RuleFor(x => x.Input.Channel).Must(VitaCaptureRules.IsChannel);
         RuleFor(x => x.Input.TurnId).Must(VitaCaptureRules.IsTurnId);
@@ -85,12 +86,16 @@ public static class VitaCaptureRules
 {
     public const string Measurement = "record_measurement";
     public const string Medication = "record_medication_dose";
+    public const string Symptom = "record_symptom";
+    public const string Snooze = "snooze_dose";
+    public static bool RequiresMedicationAccess(string? tool) => tool is Symptom or Snooze or Medication;
+    public const string Water = "record_water";
     public const string Meal = "record_meal";
     public const string CheckIn = "record_checkin";
     private static readonly NutritionIntakePayloadValidator IntakeValidator = new();
 
     public static bool IsChannel(string? value) => value is "vita_chat" or "vita_voice" or "vita_whatsapp";
-    public static bool IsProgramTool(string? value) => value is Meal or CheckIn;
+    public static bool IsProgramTool(string? value) => value is Meal or Water or CheckIn;
     public static bool IsTurnId(string? value) => value is { Length: > 0 and <= 256 }
         && value == value.Trim() && !value.Any(char.IsControl);
 
@@ -104,6 +109,17 @@ public static class VitaCaptureRules
         if (data.ObservedAt == default || data.ObservedAt > now)
             throw Invalid("observedAt", "VITA_CAPTURE_INVALID_DATE");
 
+        if (data.Tool == Symptom)
+        {
+            if (string.IsNullOrWhiteSpace(data.Symptom) || data.Symptom.Length > 200 || data.Symptom.Any(char.IsControl)
+                || data.Severity is not ("mild" or "moderate" or "severe") || data.ObservedAt < now.AddDays(-366)
+                || data is not { Program: null, MetricCode: null, UnitCode: null, Value: null, DoseId: null,
+                    Status: null, ScheduledAt: null, SupersedesId: null, SnoozeMinutes: null })
+                throw Invalid("symptom", "VITA_CAPTURE_INVALID_SYMPTOM");
+            return;
+        }
+        if (data.Symptom is not null || data.Severity is not null || data.Tool != Snooze && data.SnoozeMinutes is not null)
+            throw Invalid("tool", "VITA_CAPTURE_INVALID_ARGUMENTS");
         if (IsProgramTool(data.Tool))
         {
             ValidateProgramCapture(data);
@@ -112,10 +128,11 @@ public static class VitaCaptureRules
         if (data.Program is not null)
             throw Invalid("tool", "VITA_CAPTURE_INVALID_PROGRAM");
 
-        if (data.Tool == Medication)
+        if (data.Tool is Medication or Snooze)
         {
             if (data.DoseId is null || data.DoseId == Guid.Empty || data.ScheduledAt is null || data.ScheduledAt == default(DateTimeOffset)
-                || data.Status is not ("taken" or "omitted") || data.SupersedesId is not null
+                || (data.Tool == Snooze ? data.SnoozeMinutes is not (15 or 30) || data.Status is not null
+                    : data.Status is not ("taken" or "omitted")) || data.SupersedesId is not null
                 || data.MetricCode is not null || data.UnitCode is not null || data.Value is not null)
                 throw Invalid("doseId", "VITA_CAPTURE_INVALID_DOSE");
             return;
@@ -155,7 +172,14 @@ public static class VitaCaptureRules
             return;
         }
 
-        if (program.MoodScore is not null || program.Meal is not { MealCode: "des" or "alm" or "mer" or "cen" } meal)
+        if (data.Tool == Water)
+        {
+            if (program.MoodScore is not null || program.Meal is not { MealCode: "agua", AmountMl: >= 1 and <= 5000,
+                Calories: null, ProteinG: null, CarbsG: null, FatG: null, FiberG: null })
+                throw Invalid("amountMl", "VITA_CAPTURE_INVALID_WATER");
+            return;
+        }
+        if (program.MoodScore is not null || program.Meal is not { AmountMl: null, MealCode: "des" or "alm" or "mer" or "cen" } meal)
             throw Invalid("meal", "VITA_CAPTURE_INVALID_MEAL");
         var values = new[] { meal.Calories, meal.ProteinG, meal.CarbsG, meal.FatG, meal.FiberG };
         if (!IntakeValidator.Validate(meal.ToIntake(null)).IsValid
@@ -200,12 +224,18 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
 
         var data = new VitaCaptureData(input.Tool, input.MetricCode, input.Value,
             input.UnitCode, observedAt, input.SupersedesId,
-            input.DoseId, input.ScheduledAt?.ToUniversalTime(), input.Status, program);
+            input.DoseId, input.ScheduledAt?.ToUniversalTime(), input.Status, program,
+            input.Symptom, input.Severity, input.SnoozeMinutes);
         VitaCaptureRules.Validate(data, now);
         // Las unidades y códigos vienen del catálogo canónico. Nunca se convierten por inferencia.
         if (data.Tool == VitaCaptureRules.Measurement)
             await store.ValidateMeasurementAsync(patient.Id, data, ct);
-        else if (data.Tool == VitaCaptureRules.Medication)
+        else if (data.Tool == VitaCaptureRules.Symptom)
+        {
+            if (await medications.EnsureSelfAsync(request.UserId, ct) != patient.Id)
+                throw new ForbiddenException("VITA_MEDICATIONS_FORBIDDEN");
+        }
+        else if (data.Tool is VitaCaptureRules.Medication or VitaCaptureRules.Snooze)
         {
             var zone = MedicationControlService.Zone(patient.Timezone);
             var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
@@ -238,7 +268,7 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
         VitaCaptureRules.Validate(proposal.Data, now);
         if (VitaCaptureRules.RequiresAdditionalConfirmation(proposal.Data) && !input.ConfirmedUnusual)
             throw new BusinessRuleViolationException("VITA_CAPTURE_ADDITIONAL_CONFIRMATION_REQUIRED");
-        if (proposal.Data.Tool == VitaCaptureRules.Medication)
+        if (VitaCaptureRules.RequiresMedicationAccess(proposal.Data.Tool))
             medications.EnsureEnabled();
 
         var result = await store.ConfirmAsync(proposal, ct);

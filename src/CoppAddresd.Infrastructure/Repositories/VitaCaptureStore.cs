@@ -1,4 +1,6 @@
 using System.Globalization;
+using Microsoft.Extensions.Configuration;
+using CoppAddresd.Infrastructure.Services;
 using CoppAddresd.Application.Features.Agents.Vita;
 using CoppAddresd.Application.Features.Medications;
 using CoppAddresd.Application.Interfaces;
@@ -11,7 +13,8 @@ namespace CoppAddresd.Infrastructure.Repositories;
 
 /// <summary>Serializa las confirmaciones por paciente y guarda el recibo junto al resultado canónico.</summary>
 public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementRepository measurements,
-    MedicationControlStore medications, ILegalConsentService consent, TimeProvider clock, ProgramRepository programs) : IVitaCaptureStore
+    MedicationControlStore medications, ILegalConsentService consent, TimeProvider clock, ProgramRepository programs,
+    IConfiguration? configuration = null) : IVitaCaptureStore
 {
     public async Task ValidateMeasurementAsync(Guid patientId, VitaCaptureData data, CancellationToken ct)
         => await ResolveMeasurementAsync(patientId, data, ct);
@@ -20,7 +23,11 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
     {
         var data = proposal.Data;
         var patientId = proposal.PatientId;
-        var hash = data.Program is { } program ? VitaVersions.Hash(new
+        var hash = data.Tool is VitaCaptureRules.Symptom or VitaCaptureRules.Snooze
+            ? VitaVersions.Hash(data) : data.Tool == VitaCaptureRules.Water ? VitaVersions.Hash(new
+        {
+            data.Tool, data.ObservedAt, data.Program!.EnrollmentId, data.Program.LocalDate, data.Program.Meal!.AmountMl
+        }) : data.Program is { } program ? VitaVersions.Hash(new
         {
             data.Tool, data.ObservedAt, program.EnrollmentId, program.LocalDate, program.MoodScore, program.Meal?.MealCode,
             Calories = FingerprintValue(program.Meal?.Calories), Protein = FingerprintValue(program.Meal?.ProteinG),
@@ -48,7 +55,7 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
             await consent.EnsureUserAsync(proposal.UserId, "chat", token);
             var now = clock.GetUtcNow();
             if (proposal.ExpiresAt <= now) throw VitaCaptureRules.Invalid("token", "VITA_CAPTURE_EXPIRED");
-            if (data.Tool == VitaCaptureRules.Medication && !(await medications.GetAccessAsync(patientId, token)).Enabled)
+            if (VitaCaptureRules.RequiresMedicationAccess(data.Tool) && !(await medications.GetAccessAsync(patientId, token)).Enabled)
                 throw new ForbiddenException("VITA_MEDICATIONS_FORBIDDEN");
 
             var receipt = await db.VitaWriteReceipts.AsNoTracking().SingleOrDefaultAsync(r => r.PatientId == patientId
@@ -79,15 +86,33 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
     {
         switch (proposal.Data.Tool)
         {
+            case VitaCaptureRules.Symptom:
+                var effect = await medications.ReportEffectInTransactionAsync(proposal.PatientId, proposal.UserId,
+                    "patient_reported", new MedicationEffectRequest(proposal.Nonce, null, proposal.Data.Symptom!.Trim(),
+                        proposal.Data.Severity!, OccurredAt: proposal.Data.ObservedAt), ct);
+                return ("medication_effect_report", effect.Id, null);
+            case VitaCaptureRules.Snooze:
+                if (!MedicationReminderTestScope.AppEnabledForUser(configuration, proposal.UserId)
+                    || MedicationReminderTestScope.IsDemoOnly(configuration) && proposal.PatientId != MedicationReminderTestScope.PatientId)
+                    throw new NotFoundException("VITA_CAPTURE_SNOOZE_UNAVAILABLE");
+                var doseId = proposal.Data.DoseId!.Value;
+                if (!await medications.SnoozeInTransactionAsync(proposal.PatientId, doseId,
+                    proposal.Data.ScheduledAt!.Value.UtcDateTime, proposal.Data.SnoozeMinutes!.Value,
+                    MedicationControlStore.AppReminderChannel, ct))
+                    throw new BusinessRuleViolationException("VITA_CAPTURE_DOSE_CHANGED");
+                return ("medication_reminder", doseId, null);
             case VitaCaptureRules.Measurement:
                 return ("clinical_measurement", await InsertMeasurementAsync(proposal, now.UtcDateTime, ct), null);
             case VitaCaptureRules.Medication:
                 return ("medication_dose", await RecordDoseAsync(proposal, now, ct), null);
+            case VitaCaptureRules.Water:
             case VitaCaptureRules.Meal:
                 var meal = await programs.RecordVitaMealAsync(proposal, ct);
                 var intakeId = await db.NutritionIntakeLogs.AsNoTracking().Where(x => x.HabitCheckId == meal.HabitCheckId)
                     .Select(x => x.Id).SingleAsync(ct);
-                return ("nutrition_intake_log", intakeId, new(meal.LocalDate, null, $"NUTRITION_{meal.MealCode}", meal.XpAwarded));
+                var water = proposal.Data.Tool == VitaCaptureRules.Water;
+                return (water ? "water" : "nutrition_intake_log", intakeId, new(meal.LocalDate, null,
+                    water ? "NUTRITION_HYDRATION" : $"NUTRITION_{meal.MealCode}", meal.XpAwarded));
             case VitaCaptureRules.CheckIn:
                 var checkin = await programs.RecordVitaCheckInAsync(proposal, ct);
                 var checkinId = await db.TaskCompletions.AsNoTracking().Where(x => x.Id == checkin.TaskCompletionId)
