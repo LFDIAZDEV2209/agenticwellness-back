@@ -12,7 +12,7 @@ namespace CoppAddresd.Application.Features.Agents;
 /// <summary>Contexto mínimo para agentes; datos ausentes se conservan como null o listas vacías.</summary>
 public sealed record PatientAiContextDto(Guid PatientId,
     IReadOnlyList<LabExamMetricSnapshot> Measurements, PatientAiNutritionDto? NutritionPlan,
-    IReadOnlyList<PatientAiDeviceMetricDto> DeviceMetrics, PatientAiDiagnosisDto? PrimaryDiagnosis);
+    IReadOnlyList<PatientAiDeviceMetricDto> DeviceMetrics, PatientAiDiagnosisDto? PrimaryDiagnosis, Vita.VitaMotorPlan? Motor365 = null);
 public sealed record PatientAiNutritionDto(string Name, int? Kcal, decimal? ProteinG,
     decimal? CarbsG, decimal? FiberG, IReadOnlyList<PatientAiMealDto> Meals,
     string Disclaimer = NutritionRecommendationNotice.Text, DateOnly? StartDate = null, DateOnly? EndDate = null, int? CurrentDay = null);
@@ -25,7 +25,7 @@ public sealed class GetPatientAiContextQueryHandler(
     IPatientRepository patients, IClinicalMeasurementRepository measurements,
     IPatientMeasurementRepository deviceMetrics, IWellnessRepository wellness,
     INutritionPrescriptionRepository prescriptions, TimeProvider clock,
-    ILogger<GetPatientAiContextQueryHandler> logger, IProgramContentResolver? contentResolver = null)
+    ILogger<GetPatientAiContextQueryHandler> logger, IProgramContentResolver? contentResolver = null, Vita.VitaMotorReader? motor = null)
     : IRequestHandler<GetPatientAiContextQuery, PatientAiContextDto?>
 {
     private static readonly string[] MetricCodes = ["weight", "height", "bmi", "body_fat",
@@ -43,7 +43,9 @@ public sealed class GetPatientAiContextQueryHandler(
         var latest = await ReadAsync(() => measurements.GetLastPerMetricAsync(
             patient.Id, MetricCodes, Guid.Empty, ct),
             (IReadOnlyDictionary<string, LabExamMetricSnapshot>)new Dictionary<string, LabExamMetricSnapshot>(), "mediciones", ct);
-        var plan = await ReadAsync(() => GetMyNutritionPlanQueryHandler.ReadForPatientAsync(
+        var current = motor is null ? null : await ReadAsync(
+            () => motor.ReadAsync(patient.Id, request.UserId, "summary", ct), null, "Motor365", ct);
+        var plan = motor is not null ? null : await ReadAsync(() => GetMyNutritionPlanQueryHandler.ReadForPatientAsync(
             patient, wellness, logger, prescriptions, clock, ct, contentResolver), null, "plan nutricional", ct);
         var end = clock.GetUtcNow().UtcDateTime;
         var rows = await ReadAsync(() => deviceMetrics.GetDeviceWindowAsync(patient.Id, end.AddDays(-7), end, ct),
@@ -65,7 +67,7 @@ public sealed class GetPatientAiContextQueryHandler(
             .Select(m => new PatientAiDeviceMetricDto(m.MetricCode,
                 DateOnly.FromDateTime(m.ObservedAt.UtcDateTime), m.Value, m.UnitCode)).ToList();
         var result = new PatientAiContextDto(patient.Id, latest.Values.OrderBy(m => m.MetricCode).ToList(),
-            nutrition, devices, diagnosis is null ? null : new(Clip(diagnosis.Icd10Code, 20)!, Clip(diagnosis.Description, 160)));
+            nutrition, devices, diagnosis is null ? null : new(Clip(diagnosis.Icd10Code, 20)!, Clip(diagnosis.Description, 160)), current);
 
         // Presupuesto real en UTF-8, incluido el escape JSON. Se recortan primero los resúmenes.
         while (JsonSerializer.SerializeToUtf8Bytes(result, JsonOptions).Length >= 8000)
@@ -73,6 +75,7 @@ public sealed class GetPatientAiContextQueryHandler(
             if (meals.Count > 0) meals.RemoveAt(meals.Count - 1);
             else if (devices.Count > 0) devices.RemoveAt(0);
             else if (result.Measurements.Count > 0) result = result with { Measurements = result.Measurements.SkipLast(1).ToList() };
+            else if (result.Motor365?.Meals is not null) result = result with { Motor365 = current! with { Meals = null } };
             else break;
         }
         return result;

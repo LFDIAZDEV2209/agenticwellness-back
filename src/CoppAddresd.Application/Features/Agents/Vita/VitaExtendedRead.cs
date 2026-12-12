@@ -17,7 +17,7 @@ public sealed record VitaNutritionRecommendationDto(int CycleNumber, DateTime Pu
 public sealed record VitaNutritionHistoryDto(DateOnly Date, string MealCode, decimal? Calories, decimal? ProteinG,
     decimal? CarbsG, decimal? FatG, decimal? FiberG, int? WaterMl, string Source);
 public sealed record VitaNutritionDto(DateOnly Date, VitaNutritionPlanDto? Plan,
-    IReadOnlyList<VitaNutritionRecommendationDto> Recommendations, IReadOnlyList<VitaNutritionHistoryDto> History);
+    IReadOnlyList<VitaNutritionRecommendationDto> Recommendations, IReadOnlyList<VitaNutritionHistoryDto> History, VitaMotorPlan? Motor365 = null);
 
 public sealed record VitaAssessmentResultDto(string ResultType, string Code, string Label, decimal Value,
     string? Qualifier, string? Severity);
@@ -48,7 +48,7 @@ public sealed record GetVitaDocumentsQuery(Guid UserId, int Page, int PageSize) 
 public sealed record GetVitaDocumentQuery(Guid UserId, Guid Id) : IRequest<VitaDocumentReadDto>;
 
 public sealed class VitaExtendedReadQueries(VitaPatientAccess access, INutritionPrescriptionRepository prescriptions,
-    INutritionRecommendationStore recommendations, IVitaExtendedReadStore store)
+    INutritionRecommendationStore recommendations, IVitaExtendedReadStore store, VitaMotorReader? motor = null)
     : IRequestHandler<GetVitaNutritionQuery, VitaNutritionDto>, IRequestHandler<GetVitaAssessmentsQuery, VitaAssessmentsDto>
 {
     public async Task<VitaNutritionDto> Handle(GetVitaNutritionQuery request, CancellationToken ct)
@@ -59,7 +59,9 @@ public sealed class VitaExtendedReadQueries(VitaPatientAccess access, INutrition
         if (date > today || date.DayNumber < 30)
             throw new ValidationException([new ValidationFailure("date", "VITA_NUTRITION_INVALID_DATE")]);
 
-        var prescription = await prescriptions.GetCurrentPublishedAsync(patient.Id, date, ct);
+        var active = date == today && motor is not null
+            ? await motor.ReadAsync(patient.Id, request.UserId, "nutrition", ct) : null;
+        var prescription = active is not null ? null : await prescriptions.GetCurrentPublishedAsync(patient.Id, date, ct);
         VitaNutritionPlanDto? plan = null;
         if (prescription is { StartDate: { } start, EndDate: { } end })
         {
@@ -79,7 +81,7 @@ public sealed class VitaExtendedReadQueries(VitaPatientAccess access, INutrition
             return new VitaNutritionRecommendationDto(h.CycleNumber, h.PublishedAt, message?.Es ?? message?.En ?? "");
         }).ToArray();
         var history = await store.NutritionHistoryAsync(patient.Id, date.AddDays(-29), date, ct);
-        return new(date, plan, published, history);
+        return new(date, plan, published, history, active);
     }
 
     public async Task<VitaAssessmentsDto> Handle(GetVitaAssessmentsQuery request, CancellationToken ct)

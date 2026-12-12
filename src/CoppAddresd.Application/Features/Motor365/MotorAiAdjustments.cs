@@ -78,7 +78,11 @@ public sealed class MotorAiAdjustments(MotorPeople people, IMotorAiProposalSourc
     public bool Enabled => source.Enabled;
 
     public Task<MotorCalendarDay> ReadDayAsync(Guid id, int? day, int? historyDays, bool includeMenu, CancellationToken ct) =>
-        people.WithAiDayAsync(id, day, write: false, async (basis, token) =>
+        people.WithAiDayAsync(id, day, write: false, (basis, token) =>
+            EffectiveDayAsync(id, basis, historyDays, includeMenu, token), ct, historyDays);
+
+    internal async Task<MotorCalendarDay> EffectiveDayAsync(Guid id, MotorAiBase basis, int? historyDays,
+        bool includeMenu, CancellationToken token)
         {
             var effective = basis.Day;
             MotorAiDecision? summary = null;
@@ -96,7 +100,7 @@ public sealed class MotorAiAdjustments(MotorPeople people, IMotorAiProposalSourc
             }
             return MotorPeople.ProjectCalendarDay(basis.View, basis.Calculation, effective, historyDays, includeMenu)
                 with { AiAdjustmentAvailable = basis.Eligible, AiAdjustment = summary };
-        }, ct, historyDays);
+        }
 
     public async Task<MotorAiDecision> RequestAsync(Guid id, int day, CancellationToken ct)
     {

@@ -404,6 +404,33 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
         };
     }
 
+    // Vita already checked chat consent. Bind the subject to that user again inside the read transaction.
+    internal Task<(MotorCalendarDay Day, IReadOnlyList<MotorOverviewExerciseDay> Week)?> VitaDayAsync(
+        Guid id, Guid userId, IWellnessPlanGate gate, MotorAiAdjustments? ai, CancellationToken ct) =>
+        store.InTransactionAsync<(MotorCalendarDay, IReadOnlyList<MotorOverviewExerciseDay>)?>(false, async token =>
+        {
+            var subject = await store.FindSubjectAsync(id, token);
+            if (userId == Guid.Empty || subject?.Id != id || subject.UserId != userId)
+                throw new MotorException("forbidden");
+            var data = (await store.LoadAsync(id, false, token)) with { BirthDate = subject.BirthDate };
+            if (data.Person is not { } person) return null;
+            if (await gate.CheckAsync(id, token) is not null) throw new MotorException("plan_locked");
+            var now = clock.GetUtcNow();
+            SyncCalendar(subject, person, now);
+            var dto = ToPerson(subject, person, data, LocalDate(subject, now));
+            RequirePlan(dto.Status);
+            var parameters = await ServingParamsAsync(person.Goal, now, token);
+            var catalogs = await ServingCatalogsAsync(person.Goal, now, token);
+            var calculation = Calculate(person, data, dto.Day, parameters, token, includeProjections: false,
+                includeCurrentWeek: true, catalogs: catalogs);
+            var view = new MotorView(dto, dto.Day, data.Logs, null);
+            var today = calculation.Result.Days[dto.Day - 1];
+            var day = ai is { Enabled: true }
+                ? await ai.EffectiveDayAsync(id, new(view, calculation, today), 7, true, token)
+                : ProjectCalendarDay(view, calculation, today, 7, true);
+            return (day, MotorProjection.Overview(view, calculation).Week);
+        }, ct);
+
     internal Task<T> WithAiDayAsync<T>(Guid id, int? requestedDay, bool write,
         Func<MotorAiBase, CancellationToken, Task<T>> operation, CancellationToken ct, int? historyDays = null)
     {

@@ -1,0 +1,2 @@
+Vita usa VitaMotorReader para el contexto interno y nutrición vigente. Requiere paciente activo, consentimiento chat, coincidencia del usuario y acceso al plan. Solo la ausencia de persona Motor habilita el plan anterior. El historial fechado mantiene su contrato.
+El contexto público sin versión conserva el DTO previo. La revalidación de una versión opaca de Motor (prefijo m) solo entrega acciones, sin los datos internos.
