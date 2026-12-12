@@ -321,6 +321,19 @@ public class AiServiceClient : IAiServiceClient
         return new ProactiveMessageResult(result!.ThreadId, result.MessageId);
     }
 
+    public async Task<NudgeDraft?> DraftNudgeAsync(NudgeInput input, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/internal/agents/nudges")
+        {
+            Content = JsonContent.Create(input, options: JsonOpts)
+        };
+        request.Options.Set(AiConsentSubject.Key, new("chat", UserId: input.UserId));
+        AddInternalKeyHeader(request);
+        using var response = await _httpClient.SendAsync(request, ct);
+        return response.IsSuccessStatusCode
+            ? await response.Content.ReadFromJsonAsync<NudgeDraft>(JsonOpts, ct) : null;
+    }
+
     public async Task<ProactiveDeliveryResult> DeliverProactiveAsync(
         ProactiveDeliveryRequest request,
         CancellationToken ct = default

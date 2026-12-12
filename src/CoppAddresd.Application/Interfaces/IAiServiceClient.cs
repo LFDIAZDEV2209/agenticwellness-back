@@ -8,6 +8,9 @@ namespace CoppAddresd.Application.Interfaces;
 
 public interface IAiServiceClient
 {
+    Task<NudgeDraft?> DraftNudgeAsync(NudgeInput input, CancellationToken ct) =>
+        Task.FromResult<NudgeDraft?>(null);
+
     Task<ChatResponse> ChatAsync(ChatRequest request, CancellationToken ct = default);
 
     IAsyncEnumerable<SseEvent> StreamChatAsync(ChatRequest request, CancellationToken ct = default);

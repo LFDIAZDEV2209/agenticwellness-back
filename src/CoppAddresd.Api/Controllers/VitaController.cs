@@ -19,6 +19,24 @@ public sealed class VitaController(ISender sender, IConfiguration configuration)
     private Guid? UserId => User.HasClaim("aud", "app")
         && Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 
+    [HttpGet("/api/v1/vita/nudges")]
+    public async Task<IActionResult> Nudge([FromQuery] string screen, CancellationToken ct)
+    {
+        if (UserId is not { } user) return Forbid();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            var service = HttpContext.RequestServices.GetRequiredService<CoppAddresd.Application.Features.Chat.IVitaNudges>();
+            var nudge = await service.ReadAsync(user, screen, budget.Token);
+            return nudge is null ? NoContent() : Ok(nudge);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return NoContent();
+        }
+    }
+
     /// <summary>El botón y la voz confirman la misma propuesta protegida y comparten el recibo.</summary>
     [HttpPost("capture/confirm")]
     public async Task<ActionResult<VitaCaptureReceiptDto>> ConfirmCapture(
