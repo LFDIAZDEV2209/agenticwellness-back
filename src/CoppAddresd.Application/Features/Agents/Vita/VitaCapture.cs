@@ -17,7 +17,7 @@ public sealed record ProposeVitaCaptureRequest(string Tool, string Channel, stri
     Guid? DoseId = null, DateTimeOffset? ScheduledAt = null, string? Status = null,
     VitaMealCapture? Meal = null, short? MoodScore = null,
     string? Symptom = null, string? Severity = null, int? SnoozeMinutes = null,
-    string? Step = null, bool Yesterday = false);
+    string? Step = null, bool Yesterday = false, VitaMealEstimate? Estimate = null);
 
 public sealed record ConfirmVitaCaptureRequest(string Token, string Channel, string TurnId,
     bool Confirmed, bool ConfirmedUnusual = false);
@@ -25,7 +25,7 @@ public sealed record ConfirmVitaCaptureRequest(string Token, string Channel, str
 public sealed record VitaCaptureData(string Tool, string? MetricCode, decimal? Value, string? UnitCode,
     DateTimeOffset ObservedAt, Guid? SupersedesId, Guid? DoseId, DateTimeOffset? ScheduledAt, string? Status,
     VitaProgramCapture? Program = null, string? Symptom = null, string? Severity = null, int? SnoozeMinutes = null,
-    VitaProtocolCapture? Protocol = null);
+    VitaProtocolCapture? Protocol = null, bool Estimated = false);
 
 public sealed record VitaProtocolCapture(string Step, DateOnly LocalDate, int? Day = null, int? Minutes = null);
 
@@ -216,7 +216,7 @@ public static class VitaCaptureRules
 public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCaptureProposalTokens tokens,
     IVitaCaptureStore store, MedicationControlService medications, ICacheService cache, TimeProvider clock,
     IProgramRepository programs, IProgramMetricsQueue? metrics = null, IBiometriaMetricsQueue? biometria = null,
-    IVitaMotorReader? motor = null)
+    IVitaMotorReader? motor = null, VitaMealEstimator? estimator = null)
     : IRequestHandler<ProposeVitaCaptureCommand, VitaCaptureProposalDto>,
       IRequestHandler<ConfirmVitaCaptureCommand, VitaCaptureReceiptDto>
 {
@@ -228,6 +228,14 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
         var observedAt = VitaCaptureRules.NormalizeInstant(input.ObservedAt);
         if (input.ObservedAt == default || input.ObservedAt > now)
             throw VitaCaptureRules.Invalid("observedAt", "VITA_CAPTURE_INVALID_DATE");
+        if (input.Estimate is { } estimate)
+        {
+            if (estimator is null || input.Tool != VitaCaptureRules.Meal || input.Meal is not { } meal
+                || meal != new VitaMealCapture(meal.MealCode))
+                throw VitaCaptureRules.Invalid("estimate", "VITA_CAPTURE_INVALID_MEAL");
+            await access.RequireAsync(request.UserId, "food", ct);
+            input = input with { Meal = await estimator.EstimateAsync(request.UserId, meal.MealCode, estimate, ct) };
+        }
         VitaProgramCapture? program = null;
         if (VitaCaptureRules.IsProgramTool(input.Tool))
         {
@@ -262,7 +270,7 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
         var data = new VitaCaptureData(input.Tool, input.MetricCode, input.Value,
             input.UnitCode, observedAt, input.SupersedesId,
             input.DoseId, input.ScheduledAt?.ToUniversalTime(), input.Status, program,
-            input.Symptom, input.Severity, input.SnoozeMinutes, protocol);
+            input.Symptom, input.Severity, input.SnoozeMinutes, protocol, input.Estimate is not null);
         VitaCaptureRules.Validate(data, now);
         // Las unidades y códigos vienen del catálogo canónico. Nunca se convierten por inferencia.
         if (data.Tool == VitaCaptureRules.Measurement)

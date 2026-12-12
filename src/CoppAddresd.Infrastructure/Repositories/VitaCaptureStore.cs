@@ -53,6 +53,7 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
                 && p.UserId == proposal.UserId && p.DeletedAt == null && p.Status == "Activo", token);
             if (!ownsProfile) throw new ForbiddenException("VITA_CAPTURE_OWNER_MISMATCH");
             await consent.EnsureUserAsync(proposal.UserId, "chat", token);
+            if (data.Estimated) await consent.EnsureUserAsync(proposal.UserId, "food", token);
             var now = clock.GetUtcNow();
             if (proposal.ExpiresAt <= now) throw VitaCaptureRules.Invalid("token", "VITA_CAPTURE_EXPIRED");
             if (VitaCaptureRules.RequiresMedicationAccess(data.Tool) && !(await medications.GetAccessAsync(patientId, token)).Enabled)

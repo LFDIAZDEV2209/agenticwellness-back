@@ -13,7 +13,10 @@ public record AnalyzeFoodImageCommand(
     string ContentType,
     long Length,
     Guid? UserId = null
-) : IRequest<AnalyzeFoodImageResult>;
+) : IRequest<AnalyzeFoodImageResult>
+{
+    internal bool Transient { get; init; }
+}
 
 public record AnalyzeFoodImageResult(
     string AnalysisId,

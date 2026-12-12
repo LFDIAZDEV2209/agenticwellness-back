@@ -77,7 +77,7 @@ public class AnalyzeFoodImageCommandHandler
             ct
         );
 
-        var imageKey = await _imageStorage.SaveImageAsync(
+        var imageKey = request.Transient ? null : await _imageStorage.SaveImageAsync(
             analysisId,
             request.FileName,
             forStorage,
@@ -130,7 +130,7 @@ public class AnalyzeFoodImageCommandHandler
             statuses.GetValueOrDefault("calculation_failed")
         );
 
-        await PersistAsync(analysisId, request.UserId, imageKey, result, foods, summary, ct);
+        if (imageKey is not null) await PersistAsync(analysisId, request.UserId, imageKey, result, foods, summary, ct);
 
         return new AnalyzeFoodImageResult(
             analysisId.ToString(),

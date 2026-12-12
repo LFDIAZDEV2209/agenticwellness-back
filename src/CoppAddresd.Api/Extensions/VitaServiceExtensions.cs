@@ -12,6 +12,7 @@ public static class VitaServiceExtensions
     public static IServiceCollection AddVita(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<VitaPatientAccess>();
+        services.AddScoped<VitaMealEstimator>();
         services.AddScoped<IVitaMotorReader, VitaMotorReader>();
         services.AddScoped<IMotorDayCheckinReader, MotorDayCheckinReader>();
         services.AddScoped<IVitaAgentCatalogReader, VitaAgentCatalogReader>();
