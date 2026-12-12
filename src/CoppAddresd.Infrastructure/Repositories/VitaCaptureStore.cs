@@ -1,3 +1,5 @@
+using CoppAddresd.Application.Features.Motor365;
+using CoppAddresd.Application.Features.Wellness365;
 using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using CoppAddresd.Infrastructure.Services;
@@ -14,12 +16,12 @@ namespace CoppAddresd.Infrastructure.Repositories;
 /// <summary>Serializa las confirmaciones por paciente y guarda el recibo junto al resultado canónico.</summary>
 public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementRepository measurements,
     MedicationControlStore medications, ILegalConsentService consent, TimeProvider clock, ProgramRepository programs,
-    IConfiguration? configuration = null) : IVitaCaptureStore
+    IConfiguration? configuration = null, MotorPeople? motor = null, IWellnessPlanGate? gate = null) : IVitaCaptureStore
 {
     public async Task ValidateMeasurementAsync(Guid patientId, VitaCaptureData data, CancellationToken ct)
         => await ResolveMeasurementAsync(patientId, data, ct);
 
-    public Task<VitaCaptureCommit> ConfirmAsync(VitaCaptureProposal proposal, CancellationToken ct)
+    public async Task<VitaCaptureCommit> ConfirmAsync(VitaCaptureProposal proposal, CancellationToken ct)
     {
         var data = proposal.Data;
         var patientId = proposal.PatientId;
@@ -38,10 +40,13 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
             data.Tool, data.MetricCode, Value = data.Value?.ToString("G29", CultureInfo.InvariantCulture), data.UnitCode,
             data.ObservedAt, data.SupersedesId, data.DoseId, data.ScheduledAt, data.Status,
         });
-        return db.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
+        int? adjustments = null;
+        var result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
         {
             db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await using var transaction = data.Tool == VitaCaptureRules.CloseDay
+                ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token)
+                : await db.Database.BeginTransactionAsync(token);
             // Misma exclusión que la aceptación y revocación de consentimiento.
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 SELECT pg_advisory_xact_lock(hashtextextended({proposal.UserId.ToString()}, 0))
@@ -68,7 +73,17 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
                 return new VitaCaptureCommit(ToResult(receipt), Created: false);
             }
 
-            var (entityType, entityId, effects) = await WriteEntityAsync(proposal, now, token);
+            (string entityType, Guid entityId, VitaProgramCaptureEffects? effects) entity;
+            if (data.Tool == VitaCaptureRules.CloseDay)
+            {
+                if (motor is null || gate is null) throw new NotFoundException("VITA_CAPTURE_DAY_UNAVAILABLE");
+                var day = data.Protocol!;
+                adjustments = await motor.CloseVitaDayInTransactionAsync(patientId, proposal.UserId,
+                    day.LocalDate, day.Day!.Value, data.Closure!.RequireValid(), gate, token);
+                entity = ("motor_day", proposal.Nonce, null);
+            }
+            else entity = await WriteEntityAsync(proposal, now, token);
+            var (entityType, entityId, effects) = entity;
             receipt = new VitaWriteReceipt
             {
                 Id = Guid.NewGuid(), PatientId = patientId, Channel = proposal.Channel, TurnId = proposal.TurnId,
@@ -80,6 +95,9 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
             await transaction.CommitAsync(token);
             return new VitaCaptureCommit(ToResult(receipt), Created: true, effects);
         }, ct);
+        if (result.Created && data.Tool == VitaCaptureRules.CloseDay)
+            await motor!.VitaDayCommittedAsync(patientId, adjustments, ct);
+        return result;
     }
 
     private async Task<(string EntityType, Guid EntityId, VitaProgramCaptureEffects? Effects)> WriteEntityAsync(

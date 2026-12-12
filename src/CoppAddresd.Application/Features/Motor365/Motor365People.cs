@@ -564,26 +564,8 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             adjustments = null;
             closedPatient = null;
             var (subject, person, data) = await ReadInputsAsync(request.Id, write: true, token);
-            var now = clock.GetUtcNow();
-            SyncCalendar(subject, person, now);
-            var localDate = LocalDate(subject, now);
-            var day = Day(person, localDate);
-            if (data.Receipts is null) RequirePlan(Status(person, data, day));
-            var logs = data.Logs.ToDictionary(log => log.Day);
-            var priorProfile = publication is not null ? RecordedProfile(person, data, day) : null;
-            if (ApplyLog(person, day, logs, request.Day, request.Input, request.CreateIfAbsent))
-            {
-                person.PlanVersion++;
-                var revision = data with { Logs = logs.Values.ToArray() };
-                if (Status(person, revision, day).Ok)
-                    adjustments = await PublishRevisionAsync(person, revision, day, request.Day, now, actor.UserId, token, priorProfile);
-                Audit(person.PatientId, "log.put", now);
-            }
-            if (protocolRewards is not null && actor.IsApp)
-                await protocolRewards.CloseMotorDayAsync(person.PatientId, request.Day,
-                    localDate.AddDays(request.Day - day), subject.Timezone, token);
-            // Solo el check-in de HOY cerrado por el propio paciente dispara el cierre de Vita.
-            if (actor.IsApp && request.Day == day) closedPatient = person.PatientId;
+            (adjustments, closedPatient) = await ApplyClosureAsync(request, subject, person, data,
+                actor.UserId, actor.IsApp, null, token);
             return new MotorLogResult(true, person.PlanVersion);
         }
 
@@ -593,6 +575,59 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
         EnqueueAfterWrite(request.Id, adjustments);
         await EnqueueCheckinWrapAsync(closedPatient, ct);
         return result;
+    }
+
+    private async Task<(int? Adjustments, Guid? Closed)> ApplyClosureAsync(PutMotorLog request,
+        MotorSubject subject, Motor365Person person, MotorData data, Guid? owner, bool isApp,
+        DateOnly? expectedDate, CancellationToken token)
+    {
+        int? adjustments = null;
+        Guid? closedPatient = null;
+        var now = clock.GetUtcNow();
+        SyncCalendar(subject, person, now);
+        var localDate = LocalDate(subject, now);
+        var day = Day(person, localDate);
+        if (expectedDate.HasValue && (expectedDate.Value != localDate || request.Day != day))
+            throw new MotorException("version_conflict");
+        if (data.Receipts is null) RequirePlan(Status(person, data, day));
+        var logs = data.Logs.ToDictionary(log => log.Day);
+        var priorProfile = publication is not null ? RecordedProfile(person, data, day) : null;
+        if (ApplyLog(person, day, logs, request.Day, request.Input, request.CreateIfAbsent))
+        {
+            person.PlanVersion++;
+            var revision = data with { Logs = logs.Values.ToArray() };
+            if (Status(person, revision, day).Ok)
+                adjustments = await PublishRevisionAsync(person, revision, day, request.Day, now, owner, token, priorProfile);
+            Audit(person.PatientId, "log.put", now, owner);
+        }
+        if (protocolRewards is not null && isApp)
+            await protocolRewards.CloseMotorDayAsync(person.PatientId, request.Day,
+                localDate.AddDays(request.Day - day), subject.Timezone, token);
+        // Solo el check-in de HOY cerrado por el propio paciente dispara el cierre de Vita.
+        if (isApp && request.Day == day) closedPatient = person.PatientId;
+        return (adjustments, closedPatient);
+    }
+
+    // El almacén de Vita controla la transacción serializable del recibo y el consentimiento.
+    public async Task<int?> CloseVitaDayInTransactionAsync(Guid patient, Guid owner, DateOnly date,
+        int day, WellnessLogInput input, IWellnessPlanGate gate, CancellationToken ct)
+    {
+        var subject = await store.FindSubjectAsync(patient, ct);
+        if (owner == Guid.Empty || subject?.UserId != owner || subject.Id != patient || !input.IsValid())
+            throw new MotorException("forbidden");
+        if (await gate.CheckAsync(patient, ct) is not null) throw new MotorException("plan_locked");
+        var data = (await store.LoadAsync(patient, true, ct)) with { BirthDate = subject.BirthDate };
+        var person = data.Person ?? throw new MotorException("person_not_found");
+        var log = new MotorLogInput(input.Adherence, input.SleepHours, input.Energy, input.Pain,
+            input.Symptoms.ToArray(), input.WeightKg, input.WaistCm, input.CompletedExercise ? 1 : 0);
+        var result = await ApplyClosureAsync(new(patient, day, log, true), subject, person, data, owner, true, date, ct);
+        return result.Adjustments;
+    }
+
+    public Task VitaDayCommittedAsync(Guid patient, int? adjustments, CancellationToken ct)
+    {
+        EnqueueAfterWrite(patient, adjustments);
+        return EnqueueCheckinWrapAsync(patient, ct);
     }
 
     /// <summary>

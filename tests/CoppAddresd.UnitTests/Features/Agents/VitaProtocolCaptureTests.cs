@@ -31,4 +31,18 @@ public sealed class VitaProtocolCaptureTests
         if (allowed) VitaCaptureRules.Validate(data, Now);
         else Assert.Throws<ValidationException>(() => VitaCaptureRules.Validate(data, Now));
     }
+
+    [Fact]
+    public void ClosingRequiresEveryAnswerAndNeverSharesAnExerciseProposal()
+    {
+        var input = new VitaDayInput(.9m, 7m, 4, 0, false, []);
+        var closing = Session with { Tool = "close_day", Closure = input, Protocol = new("close", new(2026, 12, 12), 41) };
+        VitaCaptureRules.Validate(closing, Now);
+        Assert.Throws<ValidationException>(() => VitaCaptureRules.Validate(Session with { Closure = input }, Now));
+        Assert.Throws<ValidationException>(() => VitaCaptureRules.Validate(closing with { Closure = null }, Now));
+        foreach (var invalid in new[] { input with { Adherence = 90 }, input with { Pain = null },
+            input with { SleepHours = 25 }, input with { Energy = 0 }, input with { Symptoms = null },
+            input with { Symptoms = ["arbitrary"] }, input with { CompletedExercise = null } })
+            Assert.Throws<ValidationException>(() => VitaCaptureRules.Validate(closing with { Closure = invalid }, Now));
+    }
 }

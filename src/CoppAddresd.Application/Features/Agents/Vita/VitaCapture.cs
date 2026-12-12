@@ -1,3 +1,4 @@
+using CoppAddresd.Application.Features.Wellness365;
 using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Application.Features.Medications;
 using CoppAddresd.Application.Features.ProgramProgress.Commands.RecordWeight;
@@ -17,7 +18,7 @@ public sealed record ProposeVitaCaptureRequest(string Tool, string Channel, stri
     Guid? DoseId = null, DateTimeOffset? ScheduledAt = null, string? Status = null,
     VitaMealCapture? Meal = null, short? MoodScore = null,
     string? Symptom = null, string? Severity = null, int? SnoozeMinutes = null,
-    string? Step = null, bool Yesterday = false, VitaMealEstimate? Estimate = null);
+    string? Step = null, bool Yesterday = false, VitaMealEstimate? Estimate = null, VitaDayInput? Closure = null);
 
 public sealed record ConfirmVitaCaptureRequest(string Token, string Channel, string TurnId,
     bool Confirmed, bool ConfirmedUnusual = false);
@@ -25,7 +26,22 @@ public sealed record ConfirmVitaCaptureRequest(string Token, string Channel, str
 public sealed record VitaCaptureData(string Tool, string? MetricCode, decimal? Value, string? UnitCode,
     DateTimeOffset ObservedAt, Guid? SupersedesId, Guid? DoseId, DateTimeOffset? ScheduledAt, string? Status,
     VitaProgramCapture? Program = null, string? Symptom = null, string? Severity = null, int? SnoozeMinutes = null,
-    VitaProtocolCapture? Protocol = null, bool Estimated = false);
+    VitaProtocolCapture? Protocol = null, bool Estimated = false, VitaDayInput? Closure = null);
+
+public sealed record VitaDayInput(decimal? Adherence, decimal? SleepHours, int? Energy, int? Pain,
+    bool? CompletedExercise, string[]? Symptoms)
+{
+    public WellnessLogInput RequireValid()
+    {
+        if (Adherence is { } adherence && SleepHours is { } sleep && Energy is { } energy
+            && Pain is { } pain && CompletedExercise is { } exercise && Symptoms is not null)
+        {
+            var input = new WellnessLogInput(adherence, sleep, energy, pain, null, null, exercise, Symptoms);
+            if (input.IsValid()) return input;
+        }
+        throw VitaCaptureRules.Invalid("closure", "VITA_CAPTURE_INVALID_CLOSURE");
+    }
+}
 
 public sealed record VitaProtocolCapture(string Step, DateOnly LocalDate, int? Day = null, int? Minutes = null);
 
@@ -67,7 +83,8 @@ public sealed class ProposeVitaCaptureValidator : AbstractValidator<ProposeVitaC
     public ProposeVitaCaptureValidator()
     {
         RuleFor(x => x.UserId).NotEmpty();
-        RuleFor(x => x.Input.Tool).Must(x => x is VitaCaptureRules.Measurement or VitaCaptureRules.Exercise or VitaCaptureRules.ProtocolStep || VitaCaptureRules.RequiresMedicationAccess(x)
+        RuleFor(x => x.Input.Tool).Must(x => x is VitaCaptureRules.Measurement or VitaCaptureRules.Exercise or VitaCaptureRules.ProtocolStep
+            or VitaCaptureRules.CloseDay || VitaCaptureRules.RequiresMedicationAccess(x)
             || VitaCaptureRules.IsProgramTool(x));
         RuleFor(x => x.Input.Channel).Must(VitaCaptureRules.IsChannel);
         RuleFor(x => x.Input.TurnId).Must(VitaCaptureRules.IsTurnId);
@@ -89,6 +106,7 @@ public sealed class ConfirmVitaCaptureValidator : AbstractValidator<ConfirmVitaC
 
 public static class VitaCaptureRules
 {
+    public const string CloseDay = "close_day";
     public const string Exercise = "complete_exercise";
     public const string ProtocolStep = "complete_protocol_step";
     public const string Measurement = "record_measurement";
@@ -116,12 +134,17 @@ public static class VitaCaptureRules
         if (data.ObservedAt == default || data.ObservedAt > now)
             throw Invalid("observedAt", "VITA_CAPTURE_INVALID_DATE");
 
-        if (data.Tool is Exercise or ProtocolStep)
+        if ((data.Tool == CloseDay) != (data.Closure is not null))
+            throw Invalid("closure", "VITA_CAPTURE_INVALID_CLOSURE");
+        data.Closure?.RequireValid();
+        if (data.Tool is Exercise or ProtocolStep or CloseDay)
         {
             if (data is not { Program: null, MetricCode: null, UnitCode: null, Value: null, DoseId: null,
                     Status: null, ScheduledAt: null, SupersedesId: null, SnoozeMinutes: null, Severity: null, Symptom: null }
                 || data.Protocol is not { } step || step.LocalDate == default
-                || (data.Tool == Exercise
+                || (data.Tool == CloseDay
+                    ? step is not { Step: "close", Day: >= 1 and <= 365, Minutes: null }
+                    : data.Tool == Exercise
                     ? step is not { Step: "exercise", Day: >= 1 and <= 365, Minutes: > 0 }
                     : step is not { Step: "diet" or "vitals" or "chest", Day: null, Minutes: null }))
                 throw Invalid("step", "VITA_CAPTURE_INVALID_STEP");
@@ -259,6 +282,13 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
             var zone = MedicationControlService.Zone(patient.Timezone);
             protocol = new(input.Step ?? "", DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime));
         }
+        if (input.Tool == VitaCaptureRules.CloseDay)
+        {
+            if (motor is null || await motor.ReadAsync(patient.Id, request.UserId, "day", ct) is not { } plan
+                || plan.LogStatus == "recorded")
+                throw new BusinessRuleViolationException("VITA_CAPTURE_DAY_UNAVAILABLE");
+            protocol = new("close", plan.TodayLocalDate, plan.Day);
+        }
         if (input.Tool == VitaCaptureRules.Exercise)
         {
             var scope = input.Yesterday ? "exercise_yesterday" : "exercise";
@@ -270,7 +300,7 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
         var data = new VitaCaptureData(input.Tool, input.MetricCode, input.Value,
             input.UnitCode, observedAt, input.SupersedesId,
             input.DoseId, input.ScheduledAt?.ToUniversalTime(), input.Status, program,
-            input.Symptom, input.Severity, input.SnoozeMinutes, protocol, input.Estimate is not null);
+            input.Symptom, input.Severity, input.SnoozeMinutes, protocol, input.Estimate is not null, input.Closure);
         VitaCaptureRules.Validate(data, now);
         // Las unidades y códigos vienen del catálogo canónico. Nunca se convierten por inferencia.
         if (data.Tool == VitaCaptureRules.Measurement)
