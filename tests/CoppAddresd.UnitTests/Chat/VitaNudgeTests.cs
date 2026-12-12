@@ -21,8 +21,14 @@ public sealed class VitaNudgeTests
     public void OnlySupportedScreens(string screen, bool allowed) =>
         Assert.Equal(allowed, VitaNudges.Supported(screen));
 
-    [Fact]
-    public async Task RequiresAppAudienceAndUsesCallerOnly()
+    [Theory]
+    [InlineData("home", "home")]
+    [InlineData("diet", "wellness-diet")]
+    [InlineData("exercise", "exercise")]
+    [InlineData("protocol", "protocol")]
+    [InlineData("profile", "profile")]
+    [InlineData("prof", "profile")]
+    public async Task RequiresAppAudienceAndUsesCallerOnly(string source, string module)
     {
         var service = Substitute.For<IVitaNudges>();
         var user = Guid.NewGuid();
@@ -35,8 +41,9 @@ public sealed class VitaNudgeTests
         Assert.IsType<ForbidResult>(await controller.Nudge("home", default));
         context.User = new ClaimsPrincipal(new ClaimsIdentity(new Claim[] {
             new("aud", "app"), new(ClaimTypes.NameIdentifier, user.ToString()) }, "test"));
-        service.ReadAsync(user, "home", Arg.Any<CancellationToken>()).Returns((VitaNudge?)null);
-        Assert.IsType<NoContentResult>(await controller.Nudge("home", default));
-        await service.Received(1).ReadAsync(user, "home", Arg.Any<CancellationToken>());
+        service.ReadAsync(user, module, Arg.Any<CancellationToken>()).Returns((VitaNudge?)null);
+        Assert.True(VitaNudges.Supported(module));
+        Assert.IsType<NoContentResult>(await controller.Nudge(source, default));
+        await service.Received(1).ReadAsync(user, module, Arg.Any<CancellationToken>());
     }
 }

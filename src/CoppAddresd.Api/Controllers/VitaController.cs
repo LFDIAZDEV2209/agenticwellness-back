@@ -28,7 +28,13 @@ public sealed class VitaController(ISender sender, IConfiguration configuration)
         try
         {
             var service = HttpContext.RequestServices.GetRequiredService<CoppAddresd.Application.Features.Chat.IVitaNudges>();
-            var nudge = await service.ReadAsync(user, screen, budget.Token);
+            var module = screen switch
+            {
+                "diet" => "wellness-diet",
+                "prof" => "profile",
+                _ => screen
+            };
+            var nudge = await service.ReadAsync(user, module, budget.Token);
             return nudge is null ? NoContent() : Ok(nudge);
         }
         catch (Exception) when (!ct.IsCancellationRequested)

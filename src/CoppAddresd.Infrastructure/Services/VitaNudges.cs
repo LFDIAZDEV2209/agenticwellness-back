@@ -20,7 +20,7 @@ public sealed class VitaNudges(AppDbContext db, VitaPatientAccess access, IVitaM
 {
     public static bool Supported(string screen) => screen is "home" or "protocol" or "wellness-plan"
         or "wellness-diet" or "wellness-exercise" or "wellness-vitals" or "wellness-checkin"
-        or "program" or "nutrition" or "exercise" or "progress" or "medications";
+        or "profile" or "program" or "nutrition" or "exercise" or "progress" or "medications";
 
     public async Task<VitaNudge?> ReadAsync(Guid user, string screen, CancellationToken ct)
     {
