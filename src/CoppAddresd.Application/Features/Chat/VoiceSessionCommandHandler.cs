@@ -17,7 +17,8 @@ namespace CoppAddresd.Application.Features.Chat;
 public sealed class VoiceSessionCommandHandler(
     IAiServiceClient aiService,
     ILogger<VoiceSessionCommandHandler> logger,
-    VitaPatientAccess access
+    VitaPatientAccess access,
+    VitaGreeting? greeting = null
 ) : IRequestHandler<VoiceSessionCommand, VoiceSessionResponseDto>
 {
     public async Task<VoiceSessionResponseDto> Handle(
@@ -40,6 +41,10 @@ public sealed class VoiceSessionCommandHandler(
 
         logger.LogInformation("Sesión de voz creada: modo={RuntimeMode}", result.RuntimeMode);
 
-        return result;
+        var first = greeting is not null && result.RuntimeMode == "vita" && request.SupportsVitaVoice
+            && request.Language is null or "es"
+            ? await greeting.ReadAsync(patient.Id, patient.Timezone, ct)
+            : null;
+        return result with { FirstMessage = first };
     }
 }

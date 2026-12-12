@@ -27,4 +27,4 @@ public record VoiceSessionInternalRequest(string UserId, string? PatientId, stri
 /// </summary>
 public record VoiceSessionResponseDto(string SignedUrl, string AgentId, string? ConversationId,
     string? ThreadId = null, string? SessionId = null, string? SessionToken = null,
-    DateTimeOffset? ExpiresAt = null, string RuntimeMode = "legacy");
+    DateTimeOffset? ExpiresAt = null, string RuntimeMode = "legacy", string? FirstMessage = null);

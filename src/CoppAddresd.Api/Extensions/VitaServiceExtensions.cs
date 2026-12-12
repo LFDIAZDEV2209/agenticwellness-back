@@ -12,6 +12,8 @@ public static class VitaServiceExtensions
     public static IServiceCollection AddVita(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<VitaPatientAccess>();
+        if (configuration.GetValue<bool>("Vita:VoiceFirstMessageEnabled"))
+            services.AddScoped<CoppAddresd.Application.Features.Chat.VitaGreeting>();
         services.AddScoped<VitaMealEstimator>();
         services.AddScoped<IVitaMotorReader, VitaMotorReader>();
         services.AddScoped<IMotorDayCheckinReader, MotorDayCheckinReader>();
