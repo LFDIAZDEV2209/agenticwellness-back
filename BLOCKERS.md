@@ -1,0 +1,4 @@
+# Vita · servidor
+
+- [!] F1-S3 · 2026-12-12 · Toma a demanda. Revisé MedicationControl.cs, MedicationContracts.cs, MedicationControlConfiguration.cs y los repositorios de medicación. MedicationDose exige SlotId y ScheduledAt. La clave foránea apunta a MedicationScheduleSlot y los eventos de ingesta requieren una dosis. Falta un contrato clínico de pautas a demanda y una operación para registrarlas sin inventar un horario. El alcance excluye cambios de esquema. Se necesita identificar el contrato existente o aprobar su diseño con el responsable de medicación. Mantener disponibles las tomas programadas y el aplazamiento de avisos.
+- [!] F1-S5 · 2026-12-12 · Falta desplegar la versión de Fase 1 de ambos servicios en dev con captura habilitada. La versión de menú no incluye el contrato de confirmación móvil ni las herramientas de Fase 1. El orquestador gestiona el despliegue. Verificar los recibos y las lecturas posteriores solo con la cuenta de pruebas.
