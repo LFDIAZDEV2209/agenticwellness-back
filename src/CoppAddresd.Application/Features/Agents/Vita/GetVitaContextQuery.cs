@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CoppAddresd.Application.Features.Agents.Vita;
 
-public sealed record GetVitaContextQuery(Guid UserId, string Scope, string? ResourceVersion = null)
+public sealed record GetVitaContextQuery(Guid UserId, string Scope, string? ResourceVersion = null, bool InternalAgent = false)
     : IRequest<VitaContextDto>;
 
 public sealed class GetVitaContextQueryValidator : AbstractValidator<GetVitaContextQuery>
@@ -30,7 +30,7 @@ public sealed class GetVitaContextQueryHandler(VitaPatientAccess access, IProgra
     IWellnessRepository wellness, INutritionPrescriptionRepository prescriptions,
     IProgramContentResolver content, IHealthTestRepository tests, INutritionPlanWorkflow nutritionStatus,
     IPatientMeasurementRepository devices, TimeProvider clock,
-    ILogger<GetVitaContextQueryHandler> logger) : IRequestHandler<GetVitaContextQuery, VitaContextDto>
+    ILogger<GetVitaContextQueryHandler> logger, IVitaMotorReader? motor = null) : IRequestHandler<GetVitaContextQuery, VitaContextDto>
 {
     public async Task<VitaContextDto> Handle(GetVitaContextQuery request, CancellationToken ct)
     {
@@ -43,7 +43,18 @@ public sealed class GetVitaContextQueryHandler(VitaPatientAccess access, IProgra
             object? data;
             List<(string Destination, Guid? Id)> destinations = [];
             string source;
-            if (request.Scope == "nutrition")
+            // The app only revalidates opaque agent links. Its unversioned context keeps the public DTO.
+            var motorLink = request.ResourceVersion?.StartsWith("m", StringComparison.Ordinal) == true;
+            var current = (request.InternalAgent || motorLink) && motor is not null && request.Scope is "nutrition" or "exercise" or "day" or "progress"
+                ? await motor.ReadAsync(patient.Id, request.UserId, request.Scope, ct) : null;
+            if (current is not null && request.Scope != "progress")
+            {
+                localDate = current.TodayLocalDate;
+                data = current;
+                source = "Motor365";
+                destinations.Add((request.Scope == "day" ? "program" : request.Scope, null));
+            }
+            else if (request.Scope == "nutrition")
             {
                 var plan = await GetMyNutritionPlanQueryHandler.ReadForPatientAsync(patient, wellness,
                     logger, prescriptions, clock, ct, content);
@@ -95,22 +106,22 @@ public sealed class GetVitaContextQueryHandler(VitaPatientAccess access, IProgra
                     .OrderBy(m => m.ObservedAt).ThenBy(m => m.MetricCode, StringComparer.Ordinal)
                     .Select(m => new { m.MetricCode, m.Value, m.UnitCode, m.UnitSymbol, m.ObservedAt, m.Source,
                         LocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(m.ObservedAt, zone).DateTime) }).ToArray();
-                var enrollment = await programs.GetActiveEnrollmentForPatientAsync(patient.Id, ct);
+                var enrollment = current is not null ? null : await programs.GetActiveEnrollmentForPatientAsync(patient.Id, ct);
                 if (enrollment is not null && enrollment.PatientId != patient.Id) throw new ForbiddenException("VITA_PATIENT_UNAVAILABLE");
                 var snapshot = enrollment is null ? null : await programs.GetSnapshotAsync(enrollment.Id,
                     await programs.GetPatientLocalTodayAsync(enrollment.Id, ct) ?? localDate.Value, ct);
-                data = snapshot is null && metrics.Length == 0 ? null : new
+                data = current is null && snapshot is null && metrics.Length == 0 ? null : new
                 {
                     FromLocalDate = from, ToLocalDate = localDate, FromUtc = fromUtc,
                     // El final de la ventana se refleja en asOf; no cambia la revisión cada milisegundo.
                     Timezone = patient.Timezone, DeviceAvailability = metrics.Length == 0 ? "empty" : "ok",
                     Aggregation = "latest-per-metric-local-day", DeviceMetrics = metrics,
-                    Program = snapshot is null ? null : new { snapshot.Xp, snapshot.Streak,
+                    Motor365 = current, Program = snapshot is null ? null : new { snapshot.Xp, snapshot.Streak,
                         Calendar = snapshot.Calendar.Where(d => d.LocalDate >= from && d.LocalDate <= localDate).ToArray(),
                         snapshot.TodayPoints, snapshot.TodayPointsMax }
                 };
                 if (data is not null) destinations.Add(("progress", null));
-                source = "GetSnapshotQuery + IPatientMeasurementRepository.GetDeviceWindowAsync";
+                source = current is not null ? "Motor365 + device metrics" : "GetSnapshotQuery + IPatientMeasurementRepository.GetDeviceWindowAsync";
             }
             else
             {
@@ -146,10 +157,15 @@ public sealed class GetVitaContextQueryHandler(VitaPatientAccess access, IProgra
             }
             if (data is null) return Empty();
             var version = VitaVersions.Hash(new { Scope = request.Scope, LocalDate = localDate, Data = data });
+            if (current is not null) version = "m" + version[1..];
             if (request.ResourceVersion is not null && request.ResourceVersion != version)
                 return Response("stale", null, version, [], [new(request.Scope, source)]);
-            return Response("ok", data, version, destinations.Select(d => new VitaActionDto(
+            return Response("ok", motorLink && !request.InternalAgent ? null : data, version, destinations.Select(d => new VitaActionDto(
                 "navigate", d.Destination, d.Id, localDate!.Value, version)).ToArray(), [new(request.Scope, source)]);
+        }
+        catch (Motor365.MotorException ex)
+        {
+            return Response(ex.Code is "forbidden" or "plan_locked" ? "forbidden" : "unavailable", null, null, [], []);
         }
         catch (ForbiddenException) { return Response("forbidden", null, null, [], []); }
         catch (AiConsentException ex) { return Response(ex.StatusCode == 503 ? "unavailable" : "forbidden", null, null, [], []); }

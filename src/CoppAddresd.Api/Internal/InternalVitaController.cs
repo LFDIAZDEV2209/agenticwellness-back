@@ -23,7 +23,7 @@ public sealed class InternalVitaController(ISender sender, IConfiguration config
         if (!configuration.GetValue<bool>("Vita:InternalEnabled")) return NotFound();
         var result = scope == GetVitaNextStepQuery.Scope
             ? await sender.Send(new GetVitaNextStepQuery(userId, resourceVersion), ct)
-            : await sender.Send(new GetVitaContextQuery(userId, scope, resourceVersion), ct);
+            : await sender.Send(new GetVitaContextQuery(userId, scope, resourceVersion, InternalAgent: true), ct);
         return StatusCode(VitaHttpStatus.For(result.Status), result);
     }
 

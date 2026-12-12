@@ -39,7 +39,8 @@ public sealed class VitaApiHttpTests
         }
     }
     private static WebApplicationFactory<ApiEntryPoint> Host(IProgramRepository programs, bool active = true,
-        bool internalEnabled = true, ILegalConsentService? consent = null, IHealthTestRepository? tests = null) =>
+        bool internalEnabled = true, ILegalConsentService? consent = null, IHealthTestRepository? tests = null,
+        IVitaMotorReader? motor = null) =>
         new WebApplicationFactory<ApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing"); builder.UseSetting("SkipDatabaseInitialization", "true");
@@ -60,6 +61,7 @@ public sealed class VitaApiHttpTests
                 services.AddSingleton(patients); services.AddSingleton(programs);
                 services.AddSingleton(consent ?? Substitute.For<ILegalConsentService>());
                 services.AddSingleton(Substitute.For<IMotorDayCheckinReader>());
+                services.AddSingleton(motor ?? Substitute.For<IVitaMotorReader>());
                 if (tests is not null) services.AddSingleton(tests);
             });
         });
@@ -108,6 +110,36 @@ public sealed class VitaApiHttpTests
         if (key is not null) client.DefaultRequestHeaders.Add("X-Internal-Key", key);
         using var result = await client.GetAsync($"/api/v1/internal/vita/context?userId={UserId}&scope=day");
         Assert.Equal(expected, result.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("day", "program")]
+    [InlineData("exercise", "exercise")]
+    [InlineData("nutrition", "nutrition")]
+    public async Task Motor_AgentReadsDay_AppOnlyValidatesAction(string scope, string destination)
+    {
+        var motor = Substitute.For<IVitaMotorReader>();
+        var date = new DateOnly(2026, 12, 12);
+        motor.ReadAsync(PatientId, UserId, scope, Arg.Any<CancellationToken>())
+            .Returns(new VitaMotorPlan(40, date, "active", "phase", 3, "open", null, null,
+                null, null, null, null, null));
+        await using var host = Host(Substitute.For<IProgramRepository>(), motor: motor);
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Internal-Key", "synthetic-ai-internal");
+        var agent = await client.GetFromJsonAsync<VitaContextDto>(
+            $"/api/v1/internal/vita/context?userId={UserId}&scope={scope}");
+        Assert.Equal("ok", agent!.Status);
+        Assert.Equal(40, agent.Data!.Value.GetProperty("day").GetInt32());
+        Assert.Equal(destination, Assert.Single(agent.Actions).Destination);
+        client.DefaultRequestHeaders.Remove("X-Internal-Key");
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "synthetic-app");
+        var app = await client.GetFromJsonAsync<VitaContextDto>(
+            $"/api/v1/vita/me/context?scope={scope}&resourceVersion={agent.ResourceVersion}");
+        Assert.Equal("ok", app!.Status);
+        Assert.Equal(agent.ResourceVersion, app.ResourceVersion);
+        Assert.Null(app.Data);
+        Assert.Equal(Assert.Single(agent.Actions), Assert.Single(app.Actions));
+        await motor.Received(2).ReadAsync(PatientId, UserId, scope, Arg.Any<CancellationToken>());
     }
 
     [Fact]
