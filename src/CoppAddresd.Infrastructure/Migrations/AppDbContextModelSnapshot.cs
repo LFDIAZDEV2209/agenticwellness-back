@@ -11656,6 +11656,33 @@ namespace CoppAddresd.Infrastructure.Migrations
                     b.ToTable("unit_of_measures", "app");
                 });
 
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.VitaProactive.VitaActivity", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("ActivityId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("activity_id");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("ProtectedToken")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("protected_token");
+
+                    b.HasKey("UserId", "ActivityId");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("vita_activities", "app");
+                });
+
             modelBuilder.Entity("CoppAddresd.Domain.Entities.VitaProactive.VitaProactiveEvent", b =>
                 {
                     b.Property<Guid>("Id")

@@ -86,3 +86,17 @@ Un 400 o 422 indica datos inválidos o caducados. Un 401 o 403 exige revisar ses
 ```json
 {"id":"0a5907c5-e397-4849-8c60-288425138da4","message":"¿Repasamos juntos el menú de hoy?","action":{"type":"navigate","destination":"wellness-diet"}}
 ```
+
+### F2-S2 · Push de Vita en dev
+
+En modo de demostración (`Medications:DemoRemindersOnly=true`) el programador de prueba sustituye al barrido general de Vita proactiva y recorre solo los identificadores MED-1. El envío requiere `VitaProactive:Enabled`, `Fcm:Enabled`, dispositivo móvil, consentimiento de IA vigente y permiso expreso de push. Intervalo predeterminado de 15 minutos. Fuera del modo de demostración se mantiene el programador anterior.
+
+Para el control de Perfil usar GET y PUT `/api/v1/people/me/vita-proactive/preferences`. Conservar los demás canales, las horas locales de silencio y el máximo diario. Al activar, enviar la versión vigente de consentimiento. Desactivar `channels.push` impide los siguientes avisos sin cambiar el chat. Se vuelve a consultar la preferencia después de generar el nudge. También se aplican el presupuesto global, la pausa, los temas silenciados y la deduplicación. La decisión N1 puede ser silencio. Como máximo se intenta una invitación al día local por cuenta, aunque falle el transporte.
+
+El push y la bandeja usan la misma invitación neutra. Nunca se envían el borrador, nombres, medicamentos, mediciones ni el plan por FCM. La app debe validar la sesión, la preferencia y la fila de bandeja antes de abrir Vita. Los datos incluyen `type=vita_proactive`, `event_id` (UUID), `topic=plan_idle` para el plan abierto, `destination=vita` y `thread_id=vita`. Usar el mapa local de destinos y el evento `vita:push-open`. Los valores recibidos no son URL ejecutables.
+
+### F2-A3 · Registro del token de una Live Activity
+
+Con JWT de app de una cuenta MED-1 activa en dev, llamar a PUT `/api/v1/people/me/vita-proactive/activities/{activityId}` por cada cambio de pushToken de la actividad. El cuerpo contiene únicamente `token` como cadena hexadecimal de 64 a 1024 caracteres, de longitud par. El identificador admite de 1 a 128 letras ASCII, números, guiones o guiones bajos. Respuesta 204, 400 por formato y 403 sin acceso. La clave combina usuario autenticado y actividad. El servidor reemplaza el valor cifrado con Data Protection y renueva su vencimiento de ocho horas. Las réplicas que deban leerlo necesitan compartir el anillo de claves.
+
+Al terminar o cerrar sesión, DELETE sobre la misma ruta con el JWT del titular. Es idempotente y devuelve 204. No registrar el token en trazas, no enviarlo al registro de dispositivos FCM y no usar un token de inicio remoto. Esta fase registra y retira el token. El envío de actualizaciones por APNs queda fuera del contrato.

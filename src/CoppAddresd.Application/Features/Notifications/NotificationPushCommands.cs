@@ -21,7 +21,8 @@ public record SendPushNotificationCommand(
     IReadOnlyDictionary<string,string>? Data = null,
     string? EnglishTitle = null,
     string? EnglishBody = null,
-    string? ChatBody = null
+    string? ChatBody = null,
+    bool MobileOnly = false
 ) : IRequest<SendPushNotificationResult>;
 
 /// <summary>Resumen del envío de la notificación push.</summary>
@@ -57,6 +58,7 @@ public sealed class SendPushNotificationCommandHandler(
     )
     {
         var tokens = request.SkipPush ? [] : await repository.GetByUserIdAsync(request.UserId, ct);
+        if (request.MobileOnly) tokens = tokens.Where(t => t.Platform is "ios" or "android").ToArray();
         if (tokens.Count == 0)
         {
             logger.LogInformation(

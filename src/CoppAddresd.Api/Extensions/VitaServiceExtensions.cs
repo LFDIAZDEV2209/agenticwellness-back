@@ -46,7 +46,13 @@ public static class VitaServiceExtensions
         services.AddScoped<CoppAddresd.Application.Features.VitaProactive.IVitaProactiveSignalReader,
             CoppAddresd.Application.Features.VitaProactive.VitaProactiveSignalReader>();
         services.AddScoped<CoppAddresd.Application.Features.VitaProactive.VitaProactiveJob>();
-        services.AddHostedService<CoppAddresd.Api.BackgroundJobs.VitaProactiveHostedService>();
+        if (MedicationReminderTestScope.IsDemoOnly(configuration))
+        {
+            services.AddScoped<VitaNudges>();
+            services.AddHostedService<CoppAddresd.Api.BackgroundJobs.VitaDemoNudgeService>();
+        }
+        else
+            services.AddHostedService<CoppAddresd.Api.BackgroundJobs.VitaProactiveHostedService>();
         services.AddHttpClient<VitaDocumentIndexClient>((sp, client) =>
         {
             var settings = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<CoppAddresd.Application.Common.AiServiceSettings>>().Value;

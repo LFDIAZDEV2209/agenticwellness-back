@@ -13,7 +13,8 @@ public sealed record VitaProactiveBudgetInput(
     DateOnly LocalDate,
     IReadOnlyList<VitaProactiveEvent> RecentSent,
     int GlobalSentToday,
-    bool DataOk);
+    bool DataOk,
+    bool PushOnly = false);
 
 /// <summary>Resultado del presupuesto: motivo de supresión (null = pasa) y canal resuelto.</summary>
 public sealed record VitaProactiveBudgetDecision(string? Reason, string Channel)
@@ -40,8 +41,9 @@ public static class VitaProactiveBudget
         string? reason =
             !s.Enabled ? R.KillSwitch
             : !s.IsTriggerEnabled(input.Trigger) ? R.TriggerDisabled
-            : !s.IsChannelEnabled(VitaProactiveCatalog.ChannelChat) ? R.ChannelDisabled
-            : !HasConsent(p) ? R.NoConsent
+            : input.PushOnly && channel != VitaProactiveCatalog.ChannelPush ? R.ChannelDisabled
+            : !input.PushOnly && !s.IsChannelEnabled(VitaProactiveCatalog.ChannelChat) ? R.ChannelDisabled
+            : !HasConsent(p, input.PushOnly) ? R.NoConsent
             : p!.QuietModeUntil is { } until && until > input.NowUtc ? R.QuietMode
             : p.MutedTopics.Contains(topic, StringComparer.Ordinal) ? R.TopicMuted
             : IsQuiet(input.LocalTime, p.QuietStart, p.QuietEnd) ? R.QuietHours
@@ -57,8 +59,8 @@ public static class VitaProactiveBudget
     }
 
     /// <summary>Opt-in: preferencia habilitada, consentida y con canal chat (la entrega pasa siempre por el hilo).</summary>
-    public static bool HasConsent(VitaProactivePreference? p) =>
-        p is { Enabled: true, ConsentedAt: not null, Channels.Chat: true };
+    public static bool HasConsent(VitaProactivePreference? p, bool pushOnly = false) =>
+        p is { Enabled: true, ConsentedAt: not null } && (pushOnly ? p.Channels.Push : p.Channels.Chat);
 
     /// <summary>
     /// Silencio nocturno local; admite rango que cruza la medianoche
