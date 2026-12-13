@@ -95,6 +95,9 @@ public sealed class MedicationReminderTests : IAsyncLifetime
         await db.SaveChangesAsync();
         Assert.Empty(await store.ListReminderPatientsAsync(null, default, demoOnly: true));
 
+        Assert.Equal(patientId, Assert.Single(await store.ListReminderPatientsAsync(null, default, true, [userId])));
+        Assert.Empty(await store.ListReminderPatientsAsync(null, default, true, []));
+
         var demoUserId = MedicationReminderTestScope.UserId;
         await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO auth."Users" ("Id") VALUES ({demoUserId})""");
         (await db.PatientProfiles.SingleAsync(p => p.Id == demoPatientId)).UserId = demoUserId;

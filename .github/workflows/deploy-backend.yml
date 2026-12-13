@@ -262,6 +262,7 @@ jobs:
         id: taskdef
         shell: bash
         env:
+          DEMO_REMINDER_USER_IDS: ${{ vars.MEDICATION_DEMO_USER_IDS_DEV }}
           DEMO_REMINDERS_ONLY: ${{ vars.MEDICATION_DEMO_REMINDERS_ONLY_DEV || 'false' }}
           AUTH_ORDINARY_LOGS_ENABLED: ${{ vars.AUTH_ORDINARY_LOGS_ENABLED_DEV || 'true' }}
           AUTH_PASSWORD_RESET_TRANSPORT: ${{ vars.AUTH_PASSWORD_RESET_TRANSPORT_DEV || 'Smtp' }}
@@ -291,8 +292,8 @@ jobs:
               true|false) ;;
               *) echo "::error::MEDICATION_DEMO_REMINDERS_ONLY_DEV debe ser true o false"; exit 1 ;;
             esac
-            EXTRA_ENV=$(echo "$EXTRA_ENV" | jq --arg enabled "$WA_ENABLED" --arg reminders "$WA_REMINDERS" --arg medications "$MEDICATIONS_ENABLED" --arg demo "$DEMO_REMINDERS_ONLY" \
-              '. + [{name:"WHATSAPP_ENABLED",value:$enabled},{name:"WhatsApp__Reminders__Enabled",value:$reminders},{name:"Medications__Enabled",value:$medications},{name:"Medications__DemoRemindersOnly",value:$demo}]')
+            EXTRA_ENV=$(echo "$EXTRA_ENV" | jq --arg enabled "$WA_ENABLED" --arg reminders "$WA_REMINDERS" --arg medications "$MEDICATIONS_ENABLED" --arg demo "$DEMO_REMINDERS_ONLY" --arg demoUsers "$DEMO_REMINDER_USER_IDS" \
+              '. + [{name:"WHATSAPP_ENABLED",value:$enabled},{name:"WhatsApp__Reminders__Enabled",value:$reminders},{name:"Medications__Enabled",value:$medications},{name:"Medications__DemoRemindersOnly",value:$demo},{name:"Medications__DemoReminderUserIds",value:$demoUsers}]')
             if [ "$WA_ENABLED" = "1" ] || [ "$WA_ENABLED" = "true" ]; then
               WA_SECRET_ARN="${{ vars.WHATSAPP_SECRET_ARN_DEV }}"
               test -n "$WA_SECRET_ARN" || { echo "Falta WHATSAPP_SECRET_ARN_DEV"; exit 1; }

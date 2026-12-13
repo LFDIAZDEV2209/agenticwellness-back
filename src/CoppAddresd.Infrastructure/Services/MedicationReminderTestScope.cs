@@ -2,7 +2,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace CoppAddresd.Infrastructure.Services;
 
-/// <summary>Permite probar el transporte de recordatorios con la cuenta sintética reservada.</summary>
+/// <summary>Permite probar el transporte de recordatorios con cuentas de prueba explícitas.</summary>
 public static class MedicationReminderTestScope
 {
     public static readonly Guid PatientId = Guid.Parse("bd0e7dd6-5b05-4fb9-8d09-09d53fe809f5");
@@ -14,6 +14,17 @@ public static class MedicationReminderTestScope
     public static bool AppEnabled(IConfiguration? configuration)
         => IsDemoOnly(configuration) || configuration?.GetValue<bool>("Medications:RemindersEnabled") == true;
 
-    public static bool AppEnabledForUser(IConfiguration? configuration, Guid userId)
-        => AppEnabled(configuration) && (!IsDemoOnly(configuration) || userId == UserId);
+    public static Guid[] DemoUserIds(IConfiguration? configuration)
+    {
+        var value = configuration?["Medications:DemoReminderUserIds"];
+        if (string.IsNullOrWhiteSpace(value)) return [UserId];
+        return value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => Guid.TryParseExact(s, "D", out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty).Distinct().ToArray();
+    }
+
+    public static bool AppEnabledForUser(IConfiguration? configuration, Guid userId, Guid? patientId = null)
+        => userId != Guid.Empty && AppEnabled(configuration) && (!IsDemoOnly(configuration)
+            || (DemoUserIds(configuration).Contains(userId)
+                && (!patientId.HasValue || userId != UserId || patientId == PatientId)));
 }

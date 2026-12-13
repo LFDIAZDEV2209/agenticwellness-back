@@ -17,13 +17,15 @@ public sealed partial class MedicationControlStore : IMedicationReminderSchedule
     private static readonly TimeSpan ReminderLookback = TimeSpan.FromMinutes(100);
     private IQueryable<MedicationReminderDelivery> ReminderDeliveries => db.Set<MedicationReminderDelivery>();
 
-    internal Task<List<Guid>> ListReminderPatientsAsync(Guid? cursor, CancellationToken ct, bool demoOnly = false)
+    internal Task<List<Guid>> ListReminderPatientsAsync(Guid? cursor, CancellationToken ct, bool demoOnly = false,
+        Guid[]? demoUserIds = null)
     {
+        var allowed = demoUserIds ?? [MedicationReminderTestScope.UserId];
         var active = MedicationAccessQuery.Resolve(db).Where(row => row.Enabled);
         return db.PatientProfiles.AsNoTracking()
             .Where(patient => patient.UserId != null
-                && (!demoOnly || (patient.Id == MedicationReminderTestScope.PatientId
-                    && patient.UserId == MedicationReminderTestScope.UserId))
+                && (!demoOnly || (allowed.Contains(patient.UserId.Value)
+                    && (patient.UserId != MedicationReminderTestScope.UserId || patient.Id == MedicationReminderTestScope.PatientId)))
                 && active.Any(row => row.PatientId == patient.Id)
                 && db.MedicationTreatments.Any(t => t.PatientId == patient.Id && t.Status == "active")
                 && (!cursor.HasValue || patient.Id.CompareTo(cursor.Value) > 0))

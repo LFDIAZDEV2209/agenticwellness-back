@@ -32,11 +32,13 @@ public sealed class MedicationReminderWorker(IServiceScopeFactory scopes, IConfi
         if (!listingScope.ServiceProvider.GetServices<IMedicationReminderChannel>().Any(channel => channel.Enabled)) return;
         var followUp = TimeSpan.FromMinutes(Math.Clamp(
             configuration.GetValue("Medications:ReminderFollowUpMinutes", 30), 15, 90));
+        var demoOnly = MedicationReminderTestScope.IsDemoOnly(configuration);
+        var allowed = demoOnly ? MedicationReminderTestScope.DemoUserIds(configuration) : null;
         Guid? cursor = null;
         while (!ct.IsCancellationRequested)
         {
             var patients = await reader.ListReminderPatientsAsync(cursor, ct,
-                demoOnly: MedicationReminderTestScope.IsDemoOnly(configuration));
+                demoOnly, allowed);
             if (patients.Count == 0) return;
             foreach (var patientId in patients)
             {
@@ -53,7 +55,9 @@ public sealed class MedicationReminderWorker(IServiceScopeFactory scopes, IConfi
                             {
                                 // Segunda comprobación tras el commit y antes de llamar al proveedor.
                                 var current = await store.GetPendingAsync(patientId, occurrence.Dose.Id, occurrence.Dose.ScheduledAt, ct);
-                                if (current is not null) await channel.DispatchAsync(current, id, ct);
+                                if (current is not null && (!demoOnly ||
+                                    MedicationReminderTestScope.AppEnabledForUser(configuration, current.UserId, patientId)))
+                                    await channel.DispatchAsync(current, id, ct);
                             }
                             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                             catch (Exception ex)

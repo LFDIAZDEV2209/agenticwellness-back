@@ -119,8 +119,7 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
                         proposal.Data.Severity!, OccurredAt: proposal.Data.ObservedAt), ct);
                 return ("medication_effect_report", effect.Id, null);
             case VitaCaptureRules.Snooze:
-                if (!MedicationReminderTestScope.AppEnabledForUser(configuration, proposal.UserId)
-                    || MedicationReminderTestScope.IsDemoOnly(configuration) && proposal.PatientId != MedicationReminderTestScope.PatientId)
+                if (!MedicationReminderTestScope.AppEnabledForUser(configuration, proposal.UserId, proposal.PatientId))
                     throw new NotFoundException("VITA_CAPTURE_SNOOZE_UNAVAILABLE");
                 var doseId = proposal.Data.DoseId!.Value;
                 if (!await medications.SnoozeInTransactionAsync(proposal.PatientId, doseId,

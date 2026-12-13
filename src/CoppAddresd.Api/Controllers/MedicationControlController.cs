@@ -100,8 +100,7 @@ public sealed partial class MedicationControlController(MedicationControlService
         CancellationToken ct)
     {
         var patient = await SelfAsync(ct);
-        if (!MedicationReminderTestScope.AppEnabledForUser(configuration, ActorId)
-            || (MedicationReminderTestScope.IsDemoOnly(configuration) && patient != MedicationReminderTestScope.PatientId))
+        if (!MedicationReminderTestScope.AppEnabledForUser(configuration, ActorId, patient))
             return NotFound();
         if (request.Minutes is not (15 or 30) || request.ScheduledAt == default) return BadRequest();
         return await reminders.SnoozeAsync(patient, doseId, request.ScheduledAt.UtcDateTime, request.Minutes, ct)
