@@ -29,6 +29,24 @@ public sealed class VitaMealEstimatorTests
             new([new("pan", 50)], [1], "image/png"), default));
     }
 
+    [Theory]
+    [InlineData("manzana")]
+    [InlineData("Apple")]
+    public async Task ExactMotorNamesFillMissingVisionAliasesWithoutGuessingVarietyOrFiber(string apple)
+    {
+        var service = new VitaMealEstimator(Substitute.For<INutritionProvider>(),
+            new NutritionCalculator(), Substitute.For<ISender>());
+        var meal = await service.EstimateAsync(Guid.NewGuid(), "des",
+            new([new(apple, 100), new("Pan integral", 50)]), default);
+        Assert.Equal(177m, meal.Calories);
+        Assert.Equal(5.3m, meal.ProteinG);
+        Assert.Null(meal.FiberG);
+        Assert.Equal(52m, meal.Items![0].Calories);
+        Assert.Equal(125m, meal.Items[1].Calories);
+        await Assert.ThrowsAsync<ValidationException>(() => service.EstimateAsync(Guid.NewGuid(), "des",
+            new([new(apple, 100), new("pan", 50)]), default));
+    }
+
     [Fact]
     public async Task TransientPhotoPreservesEstimatedPortionsAndMacros()
     {

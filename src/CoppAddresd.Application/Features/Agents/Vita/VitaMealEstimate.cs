@@ -1,3 +1,4 @@
+using CoppAddresd.Domain.Wellness365;
 using CoppAddresd.Domain.Entities.ProgramProgress;
 using CoppAddresd.Application.DTOs.FoodAi;
 using CoppAddresd.Application.Features.FoodAi;
@@ -41,18 +42,34 @@ public sealed class VitaMealEstimator(INutritionProvider foods, INutritionCalcul
         if (estimate is not { Foods: { Length: > 0 and <= 12 } items, Photo: null, ContentType: null })
             throw VitaCaptureRules.Invalid("foods", "VITA_CAPTURE_INVALID_MEAL");
         var values = new List<NutritionValueDto>();
+        var fiberKnown = true;
         foreach (var item in items)
         {
             if (item is not { Grams: >= 1 and <= 5000, Name.Length: >= 1 and <= 100 }
                 || string.IsNullOrWhiteSpace(item.Name) || item.Name.Any(char.IsControl))
                 throw VitaCaptureRules.Invalid("foods", "VITA_CAPTURE_INVALID_PORTION");
-            if (await foods.GetNutritionAsync(item.Name, ct) is not { ServingGrams: 100 } entry
+            var entry = await foods.GetNutritionAsync(item.Name, ct);
+            if (entry is null)
+            {
+                // The vision dictionary may lack the localized name used in the Motor menu.
+                var name = item.Name.Trim();
+                var matches = WellnessNutrition.Catalog.Values.Where(f =>
+                    name.Equals(f.Es, StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals(f.En, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                if (matches is not [var food])
+                    throw VitaCaptureRules.Invalid("foods", "VITA_CAPTURE_UNKNOWN_FOOD");
+                fiberKnown &= food.FiberG.HasValue;
+                entry = new FoodNutritionDto(name, 100, (decimal)food.Kcal, (decimal)food.Protein,
+                    (decimal)food.Carbs, (decimal)food.Fat, (decimal)(food.FiberG ?? 0),
+                    0, 0, "Motor365", "food-and-templates");
+            }
+            if (entry.ServingGrams != 100
                 || calculator.Calculate(entry, item.Grams, null, null).Nutrition is not { } nutrition)
                 throw VitaCaptureRules.Invalid("foods", "VITA_CAPTURE_UNKNOWN_FOOD");
             values.Add(nutrition);
         }
         return new(code, values.Sum(x => x.Calories), values.Sum(x => x.Protein),
-            values.Sum(x => x.Carbohydrates), values.Sum(x => x.Fat), values.Sum(x => x.Fiber),
+            values.Sum(x => x.Carbohydrates), values.Sum(x => x.Fat), fiberKnown ? values.Sum(x => x.Fiber) : null,
             Items: items.Select((food, index) => Item(food.Name, $"{food.Grams} g", values[index])).ToArray());
     }
 }
