@@ -1,3 +1,5 @@
+using CoppAddresd.Domain.Entities.ProgramProgress;
+using CoppAddresd.Infrastructure.Persistence;
 using System.Data;
 using CoppAddresd.Application.DTOs.ProgramProgress;
 using CoppAddresd.Application.Features.Agents.Vita;
@@ -41,7 +43,36 @@ public sealed partial class ProgramRepository : IVitaTaskWriter
             intake, proposal.UserId, $"vita:{proposal.Nonce:N}", ct, program.EnrollmentId);
     }
 
-    internal async Task<CompleteTaskResult> RecordVitaCheckInAsync(VitaCaptureProposal proposal, CancellationToken ct)
+    private async Task<bool> UsesProtocolRewardsAsync(Guid patientId, CancellationToken ct) =>
+        await dbContext.Motor365People.AsNoTracking().AnyAsync(p => p.PatientId == patientId, ct)
+            || await dbContext.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM app.protocol_reward_entries WHERE patient_id = {patientId}) AS "Value"
+                """).SingleAsync(ct);
+
+    internal sealed record VitaMood(DateTime CreatedAt, SavedEmotionalAssessmentDto Assessment);
+
+    internal static Task<VitaMood?> ReadVitaMoodAsync(AppDbContext db, Guid patient, Guid enrollment,
+        DateOnly date, CancellationToken ct) =>
+        db.EmotionalRecords.AsNoTracking()
+            .Where(x => x.PatientId == patient && x.ProgramEnrollmentId == enrollment && x.RecordedLocalDate == date)
+            .Select(x => new VitaMood(x.CreatedAt, new SavedEmotionalAssessmentDto(x.MoodScore, x.Barriers,
+                new EmotionalAssessmentPayload(x.StressScore, x.MotivationScore, x.SleepMinutes, x.SleepSource,
+                    x.SleepRecordedAt, x.Notes, x.SleepDeviceId, x.SleepNightDate, x.SleepQuality))))
+            .SingleOrDefaultAsync(ct);
+
+    internal static EmotionalRecord VitaMoodRecord(VitaCaptureProposal proposal)
+    {
+        if (proposal.Data.Tool != VitaCaptureRules.CheckIn ||
+            proposal.Data.Program is not { MoodScore: >= 1 and <= 5 } program)
+            throw new UnprocessableEntityException("VITA_CAPTURE_INVALID_MOOD");
+        return new EmotionalRecord
+        {
+            Id = Guid.NewGuid(), PatientId = proposal.PatientId, ProgramEnrollmentId = program.EnrollmentId,
+            RecordedLocalDate = program.LocalDate, MoodScore = program.MoodScore.Value
+        };
+    }
+
+    internal async Task<(Guid Id, CompleteTaskResult? Legacy)> RecordVitaCheckInAsync(VitaCaptureProposal proposal, CancellationToken ct)
     {
         if (dbContext.Database.CurrentTransaction is null)
             throw new InvalidOperationException("El check-in de Vita requiere la transacción de la persona.");
@@ -56,12 +87,22 @@ public sealed partial class ProgramRepository : IVitaTaskWriter
                 && r.RecordedLocalDate == program.LocalDate, ct))
             throw new BusinessRuleViolationException("VITA_CAPTURE_CHECKIN_ALREADY_RECORDED");
 
+        if (await UsesProtocolRewardsAsync(proposal.PatientId, ct))
+        {
+            var mood = VitaMoodRecord(proposal);
+            dbContext.EmotionalRecords.Add(mood);
+            // VitaCaptureStore commits the mood, protocol step and receipt together.
+            return (mood.Id, null);
+        }
+
         var result = await CompleteTaskCoreAsync(new(enrollment.Id, program.LocalDate, TaskCode.emocional,
             $"vita:{proposal.Nonce:N}", proposal.Data.ObservedAt.UtcDateTime,
             program.MoodScore, null, null, SourceRefType: proposal.Channel, ActorId: proposal.UserId), ct);
         if (result.Outcome != CompleteTaskOutcome.Created)
             throw new BusinessRuleViolationException("VITA_CAPTURE_CHECKIN_ALREADY_RECORDED");
-        return result;
+        var id = await dbContext.TaskCompletions.AsNoTracking().Where(x => x.Id == result.TaskCompletionId)
+            .Select(x => x.DailyCheckinId).SingleAsync(ct);
+        return (id, result);
     }
 
     public Task<CompleteTaskResult> CompleteAsync(VitaTaskProposal proposal,

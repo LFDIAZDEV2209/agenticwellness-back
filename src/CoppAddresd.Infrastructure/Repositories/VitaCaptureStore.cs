@@ -141,13 +141,13 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
                 return (water ? "water" : "nutrition_intake_log", intakeId, new(meal.LocalDate, null,
                     water ? "NUTRITION_HYDRATION" : $"NUTRITION_{meal.MealCode}", meal.XpAwarded));
             case VitaCaptureRules.CheckIn:
-                var checkin = await programs.RecordVitaCheckInAsync(proposal, ct);
+                var (id, legacy) = await programs.RecordVitaCheckInAsync(proposal, ct);
+                if (legacy is not null)
+                    return ("daily_checkin", id, new(proposal.Data.Program!.LocalDate,
+                        "emocional", "TASK_emocional", legacy.PointsAwarded));
                 await new ProtocolRewardsRepository(db, clock).CompleteVitaStepAsync(proposal.PatientId,
                     proposal.Data.Program!.LocalDate, "emotional", null, ct);
-                var checkinId = await db.TaskCompletions.AsNoTracking().Where(x => x.Id == checkin.TaskCompletionId)
-                    .Select(x => x.DailyCheckinId).SingleAsync(ct);
-                return ("daily_checkin", checkinId, new(proposal.Data.Program!.LocalDate,
-                    "emocional", "TASK_emocional", checkin.PointsAwarded));
+                return ("emotional_record", id, null);
             default:
                 throw VitaCaptureRules.Invalid("tool", "VITA_CAPTURE_INVALID_PROGRAM");
         }

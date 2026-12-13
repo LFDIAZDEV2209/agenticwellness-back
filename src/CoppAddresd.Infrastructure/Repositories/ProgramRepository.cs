@@ -721,10 +721,7 @@ public sealed partial class ProgramRepository(
         await dbContext.Database.SqlQuery<Guid>($"""
             SELECT id AS "Value" FROM app.patient_profiles WHERE id = {enrollment.PatientId} FOR SHARE
             """).SingleAsync(ct);
-        var rewardProtocol = await dbContext.Motor365People.AsNoTracking().AnyAsync(p => p.PatientId == enrollment.PatientId, ct)
-            || await dbContext.Database.SqlQuery<bool>($"""
-                SELECT EXISTS(SELECT 1 FROM app.protocol_reward_entries WHERE patient_id = {enrollment.PatientId}) AS "Value"
-                """).SingleAsync(ct);
+        var rewardProtocol = await UsesProtocolRewardsAsync(enrollment.PatientId, ct);
         if (rewardProtocol)
             throw new UnprocessableEntityException("PROTOCOL_REWARDS_ONLY: este perfil usa los cinco pasos del protocolo.");
         if (input.LocalDate < enrollment.StartLocalDate || input.LocalDate >= enrollment.StartLocalDate.AddDays(EffectiveDayContentResolver.DurationDays(template)))
@@ -1987,6 +1984,9 @@ public sealed partial class ProgramRepository(
         if (snapshotTasks.Count == 0)
             snapshotTasks = ParseSnapshot(await BuildSnapshotFromTemplateAsync(row.TemplateId, week.WeekNumber, ct));
 
+        // Motor365 stores mood independently of legacy task completions.
+        var mood = await ReadVitaMoodAsync(dbContext, row.PatientId, enrollmentId, todayLocalDate, ct);
+
         var todayCompletions = await dbContext
             .TaskCompletions.AsNoTracking()
             .Where(t => t.EnrollmentId == enrollmentId && t.LocalDate == todayLocalDate)
@@ -2472,16 +2472,17 @@ public sealed partial class ProgramRepository(
                     );
                 }
 
+                var standaloneMood = taskCode == TaskCode.emocional ? mood : null;
                 return new TodayTaskDto(
                     taskCode,
                     catalog.Title,
                     catalog.Short,
                     t.Points,
-                    done is null ? "Pending" : "Completed",
-                    done?.CompletedAt,
+                    done is null && standaloneMood is null ? "Pending" : "Completed",
+                    done?.CompletedAt ?? standaloneMood?.CreatedAt,
                     content,
                     contentUnavailable,
-                    done?.EmotionalAssessment
+                    done?.EmotionalAssessment ?? standaloneMood?.Assessment
                 );
             })
             .ToList();
