@@ -1912,6 +1912,19 @@ public sealed partial class ProgramRepository(
 
     // ---------------------------------------------------------------- Lecturas
 
+    // An active Motor profile may outlive its enrollment template. Keep the local
+    // intake and mood read models without recycling a past day's missions or XP.
+    internal async Task<IReadOnlyList<WeekSnapshotTaskRow>?> MotorSnapshotRowsAsync(
+        Guid patientId, DateOnly start, int weeks, DateOnly today, CancellationToken ct)
+    {
+        var elapsed = today.DayNumber - start.DayNumber;
+        if (weeks <= 0 || elapsed < EffectiveDayContentResolver.DurationDays(new ProgramTemplate { TotalWeeks = weeks })
+            || !await dbContext.Motor365People.AsNoTracking().AnyAsync(p => p.PatientId == patientId, ct))
+            return null;
+        var weekday = ToIsoWeekday(today);
+        return [new(weekday, "nut", 0, 1), new(weekday, "emocional", 0, 2)];
+    }
+
     public async Task<ProgramSnapshotDto?> GetSnapshotAsync(
         Guid enrollmentId,
         DateOnly todayLocalDate,
@@ -1927,6 +1940,7 @@ public sealed partial class ProgramRepository(
                 e.Id,
                 e.PatientId,
                 e.StartLocalDate,
+                e.Status,
                 e.CurrentWeekNumber,
                 Timezone = e.Timezone,
                 TemplateId = e.Template!.Id,
@@ -1980,7 +1994,10 @@ public sealed partial class ProgramRepository(
         }
 
         var weekday = ToIsoWeekday(todayLocalDate);
-        var snapshotTasks = ParseSnapshot(week.TasksSnapshot);
+        var motorRows = row.Status == ProgramEnrollmentStatus.Active
+            ? await MotorSnapshotRowsAsync(row.PatientId, row.StartLocalDate, row.TemplateTotalWeeks, todayLocalDate, ct)
+            : null;
+        var snapshotTasks = motorRows ?? ParseSnapshot(week.TasksSnapshot);
         if (snapshotTasks.Count == 0)
             snapshotTasks = ParseSnapshot(await BuildSnapshotFromTemplateAsync(row.TemplateId, week.WeekNumber, ct));
 
@@ -2025,7 +2042,7 @@ public sealed partial class ProgramRepository(
         // Una sola llamada al resolver (anti N+1): el resultado se reutiliza
         // para todas las tareas nut/ejercicio del día.
         ProgramContentResolution? contentResolution = null;
-        if (_programContentResolver is not null || effectiveResolver is not null)
+        if (motorRows is null && (_programContentResolver is not null || effectiveResolver is not null))
         {
             contentResolution = await ResolveEnrollmentContentAsync(enrollmentId, row.PatientId, todayLocalDate, ct);
         }
