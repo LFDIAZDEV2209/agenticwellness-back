@@ -2249,7 +2249,8 @@ public sealed partial class ProgramRepository(
                 l.WaterMl,
                 l.Source,
                 l.FoodAnalysisId,
-                l.CreatedAt
+                l.CreatedAt,
+                l.Items
             ))
             .ToListAsync(ct);
 
@@ -5403,6 +5404,7 @@ public sealed partial class ProgramRepository(
                                 Source = string.IsNullOrWhiteSpace(intake?.Source)
                                     ? "manual"
                                     : intake!.Source,
+                                Items = intake?.Items,
                                 FoodAnalysisId = intake?.FoodAnalysisId,
                             }
                         );
@@ -5502,6 +5504,7 @@ public sealed partial class ProgramRepository(
                         Source = string.IsNullOrWhiteSpace(intake?.Source)
                             ? "manual"
                             : intake!.Source,
+                        Items = intake?.Items,
                         FoodAnalysisId = intake?.FoodAnalysisId,
                         NutritionPlanId = resolvedPlanId,
                         NutritionPlanDayNumber = resolvedPlanDayNumber,
@@ -5668,6 +5671,7 @@ public sealed partial class ProgramRepository(
                 row.Source = string.IsNullOrWhiteSpace(intake?.Source)
                     ? row.Source
                     : intake!.Source;
+                row.Items = intake?.Items;
                 row.FoodAnalysisId = intake?.FoodAnalysisId;
 
                 var balance = await CurrentBalanceAsync(enrollment.Id, ct);

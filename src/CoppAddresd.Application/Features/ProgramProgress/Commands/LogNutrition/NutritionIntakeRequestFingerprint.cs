@@ -16,6 +16,13 @@ public static class NutritionIntakeRequestFingerprint
         var data = JsonSerializer.Serialize(new { meal, date, Calories = Number(intake?.Calories), Protein = Number(intake?.ProteinG),
             Carbs = Number(intake?.CarbsG), Fat = Number(intake?.FatG), Fiber = Number(intake?.FiberG), intake?.WaterMl,
             Source = string.IsNullOrWhiteSpace(intake?.Source) ? "manual" : intake.Source, intake?.FoodAnalysisId });
+        // Preserve existing idempotency keys for clients without a breakdown.
+        if (intake?.Items is { Length: > 0 } items)
+            data += JsonSerializer.Serialize(items.Select(i => new
+            {
+                i.Name, i.Portion, Calories = Number(i.Calories), Protein = Number(i.ProteinG),
+                Carbs = Number(i.CarbsG), Fat = Number(i.FatG)
+            }));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data)));
     }
 }

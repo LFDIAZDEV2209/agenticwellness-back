@@ -1,3 +1,4 @@
+using CoppAddresd.Domain.Entities.ProgramProgress;
 using CoppAddresd.Application.Features.Wellness365;
 using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Application.Features.Medications;
@@ -46,9 +47,10 @@ public sealed record VitaDayInput(decimal? Adherence, decimal? SleepHours, int? 
 public sealed record VitaProtocolCapture(string Step, DateOnly LocalDate, int? Day = null, int? Minutes = null);
 
 public sealed record VitaMealCapture(string MealCode, decimal? Calories = null, decimal? ProteinG = null,
-    decimal? CarbsG = null, decimal? FatG = null, decimal? FiberG = null, int? AmountMl = null)
+    decimal? CarbsG = null, decimal? FatG = null, decimal? FiberG = null, int? AmountMl = null,
+    NutritionIntakeItem[]? Items = null)
 {
-    public NutritionIntakePayload ToIntake(string? source) => new(Calories, ProteinG, CarbsG, FatG, FiberG, AmountMl, source, null);
+    public NutritionIntakePayload ToIntake(string? source) => new(Calories, ProteinG, CarbsG, FatG, FiberG, AmountMl, source, null, Items);
 }
 
 public sealed record VitaProgramCapture(Guid EnrollmentId, DateOnly LocalDate, VitaMealCapture? Meal, short? MoodScore);
@@ -97,7 +99,7 @@ public sealed class ConfirmVitaCaptureValidator : AbstractValidator<ConfirmVitaC
     public ConfirmVitaCaptureValidator()
     {
         RuleFor(x => x.UserId).NotEmpty();
-        RuleFor(x => x.Input.Token).NotEmpty().MaximumLength(4096);
+        RuleFor(x => x.Input.Token).NotEmpty().MaximumLength(VitaCaptureRules.MaxTokenLength);
         RuleFor(x => x.Input.Channel).Must(VitaCaptureRules.IsChannel);
         RuleFor(x => x.Input.TurnId).Must(VitaCaptureRules.IsTurnId);
         RuleFor(x => x.Input.Confirmed).Equal(true);
@@ -106,6 +108,8 @@ public sealed class ConfirmVitaCaptureValidator : AbstractValidator<ConfirmVitaC
 
 public static class VitaCaptureRules
 {
+    // Encrypted proposals carry the confirmed portion details, including non-ASCII labels.
+    public const int MaxTokenLength = 32768;
     public const string CloseDay = "close_day";
     public const string Exercise = "complete_exercise";
     public const string ProtocolStep = "complete_protocol_step";
@@ -216,7 +220,7 @@ public static class VitaCaptureRules
 
         if (data.Tool == Water)
         {
-            if (program.MoodScore is not null || program.Meal is not { MealCode: "agua", AmountMl: >= 1 and <= 5000,
+            if (program.MoodScore is not null || program.Meal is not { MealCode: "agua", Items: null, AmountMl: >= 1 and <= 5000,
                 Calories: null, ProteinG: null, CarbsG: null, FatG: null, FiberG: null })
                 throw Invalid("amountMl", "VITA_CAPTURE_INVALID_WATER");
             return;
@@ -251,6 +255,9 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
         var observedAt = VitaCaptureRules.NormalizeInstant(input.ObservedAt);
         if (input.ObservedAt == default || input.ObservedAt > now)
             throw VitaCaptureRules.Invalid("observedAt", "VITA_CAPTURE_INVALID_DATE");
+        // The internal caller supplies source foods or a photo, never computed item values.
+        if (input.Meal?.Items is not null)
+            throw VitaCaptureRules.Invalid("items", "VITA_CAPTURE_INVALID_MEAL");
         if (input.Estimate is { } estimate)
         {
             if (estimator is null || input.Tool != VitaCaptureRules.Meal || input.Meal is not { } meal
@@ -323,7 +330,10 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
 
         var expiresAt = now.AddMinutes(5);
         var proposal = new VitaCaptureProposal(patient.Id, request.UserId, input.Channel, input.TurnId, data, expiresAt, Guid.NewGuid());
-        return new(tokens.Protect(proposal), expiresAt, VitaCaptureRules.RequiresAdditionalConfirmation(data), data);
+        var token = tokens.Protect(proposal);
+        if (token.Length > VitaCaptureRules.MaxTokenLength)
+            throw VitaCaptureRules.Invalid("items", "VITA_CAPTURE_TOO_LARGE");
+        return new(token, expiresAt, VitaCaptureRules.RequiresAdditionalConfirmation(data), data);
     }
 
     public async Task<VitaCaptureReceiptDto> Handle(ConfirmVitaCaptureCommand request, CancellationToken ct)

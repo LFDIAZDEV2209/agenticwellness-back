@@ -1,3 +1,4 @@
+using CoppAddresd.Domain.Entities.ProgramProgress;
 using System.Text.Json.Serialization;
 
 namespace CoppAddresd.Application.Features.ProgramProgress.DTOs.Nutrition;
@@ -5,7 +6,7 @@ namespace CoppAddresd.Application.Features.ProgramProgress.DTOs.Nutrition;
 /// <summary>
 /// Payload opcional de intake nutricional de <c>POST /api/v1/program/nutrition/log</c>
 /// (SPEC nutrition-intake-adherence): extiende <c>{ mealCode, localDate }</c> con
-/// 8 campos opcionales de intake. El cliente NUNCA envía contexto de plan
+/// campos opcionales de intake. El cliente NUNCA envía contexto de plan
 /// (patientId y plan-day se resuelven server-side). Un payload sin intake
 /// (o todos los campos null) sigue persistiendo el marcador de comida.
 ///
@@ -53,7 +54,9 @@ public sealed record NutritionIntakePayload(
     [property: JsonPropertyName("fiberG")] decimal? FiberG,
     [property: JsonPropertyName("waterMl")] int? WaterMl,
     [property: JsonPropertyName("source")] string? Source,
-    [property: JsonPropertyName("foodAnalysisId")] Guid? FoodAnalysisId
+    [property: JsonPropertyName("foodAnalysisId")] Guid? FoodAnalysisId,
+    [property: JsonPropertyName("items"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    NutritionIntakeItem[]? Items = null
 );
 
 /// <summary>

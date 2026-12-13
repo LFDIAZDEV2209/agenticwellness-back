@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using CoppAddresd.Domain.Entities;
 using CoppAddresd.Domain.Entities.FoodAi;
 using CoppAddresd.Domain.Entities.ProgramProgress;
@@ -20,6 +22,17 @@ public sealed class NutritionIntakeLogConfiguration : IEntityTypeConfiguration<N
     public void Configure(EntityTypeBuilder<NutritionIntakeLog> builder)
     {
         builder.ToTable("nutrition_intake_logs", "app");
+
+        builder.Property(x => x.Items)
+            .HasColumnName("items")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                items => JsonSerializer.Serialize(items, JsonSerializerOptions.Default),
+                json => JsonSerializer.Deserialize<NutritionIntakeItem[]>(json, JsonSerializerOptions.Default),
+                new ValueComparer<NutritionIntakeItem[]?>(
+                    (left, right) => left == right || (left != null && right != null && left.SequenceEqual(right)),
+                    items => items == null ? 0 : items.Aggregate(0, (hash, item) => HashCode.Combine(hash, item)),
+                    items => items == null ? null : items.ToArray()));
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");

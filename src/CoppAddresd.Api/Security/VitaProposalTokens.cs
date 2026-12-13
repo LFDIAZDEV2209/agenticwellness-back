@@ -78,7 +78,7 @@ public sealed class VitaProposalTokens : IVitaProposalTokens
 
     private static T Unprotect<T>(string token, byte[] key, byte[] purpose)
     {
-        if (token.Length > 4096) throw new CryptographicException();
+        if (token.Length > (typeof(T) == typeof(VitaCaptureProposal) ? VitaCaptureRules.MaxTokenLength : 4096)) throw new CryptographicException();
         var parts = token.Split('.');
         if (parts.Length != 4 || parts[0] != "v1") throw new CryptographicException();
         var nonce = DecodeCanonical(parts[1]);

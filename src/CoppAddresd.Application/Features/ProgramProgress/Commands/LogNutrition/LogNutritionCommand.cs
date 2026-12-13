@@ -55,6 +55,11 @@ public sealed class LogNutritionCommandValidator : AbstractValidator<LogNutritio
         // Intake enriquecido opcional (SPEC nutrition-intake-adherence): los
         // rangos 0–5000 los valida NutritionIntakePayloadValidator; un intake
         // null (shape anterior) sigue siendo válido.
+        RuleFor(x => x.Intake)
+            .Must(intake => intake?.Items is not { Length: > 0 })
+            .When(x => x.MealCode == MealCode.agua)
+            .WithMessage("La hidratación se registra en mililitros, sin alimentos.");
+
         RuleFor(x => x.Intake!)
             .SetValidator(new NutritionIntakePayloadValidator())
             .When(x => x.Intake is not null);

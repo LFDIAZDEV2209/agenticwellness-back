@@ -40,6 +40,8 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
             data.Tool, data.MetricCode, Value = data.Value?.ToString("G29", CultureInfo.InvariantCulture), data.UnitCode,
             data.ObservedAt, data.SupersedesId, data.DoseId, data.ScheduledAt, data.Status,
         });
+        if (data.Program?.Meal?.Items is { Length: > 0 } items)
+            hash = VitaVersions.Hash(new { hash, items });
         int? adjustments = null;
         var result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
         {

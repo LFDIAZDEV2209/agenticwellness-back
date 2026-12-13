@@ -5,7 +5,7 @@ namespace CoppAddresd.Application.Features.ProgramProgress.Commands.LogNutrition
 
 /// <summary>
 /// Validación de forma del intake opcional de <c>POST /api/v1/program/nutrition/log</c>
-/// (SPEC nutrition-intake-adherence): los 8 campos son opcionales y sus rangos
+/// (SPEC nutrition-intake-adherence): los campos son opcionales y sus rangos
 /// replican el precedente de signos vitales (kcal/macros/agua 0–5000;
 /// negativos → error de validación). Solo valida forma: las reglas de negocio
 /// (hoy local, duplicado 409, ownership D6 del <c>foodAnalysisId</c>,
@@ -16,8 +16,19 @@ public sealed class NutritionIntakePayloadValidator : AbstractValidator<Nutritio
 {
     private const int MaxIntakeValue = 5000;
 
+    private static bool Label(string? text) =>
+        !string.IsNullOrWhiteSpace(text) && text.Length <= 120 && !text.Any(char.IsControl);
+
+    private static bool Valid(decimal? value) => value is null or >= 0 and <= MaxIntakeValue;
+
     public NutritionIntakePayloadValidator()
     {
+        RuleFor(x => x.Items)
+            .Must(items => items is null || items.Length <= 50 && items.All(item =>
+                item is not null && Label(item.Name) && Label(item.Portion)
+                && Valid(item.Calories) && Valid(item.ProteinG) && Valid(item.CarbsG) && Valid(item.FatG)))
+            .WithMessage("Revisa los nombres, las porciones y los nutrientes de los alimentos.");
+
         RuleFor(x => x.Calories)
             .InclusiveBetween(0, MaxIntakeValue)
             .WithMessage("Las calorías deben estar entre 0 y 5000 kcal.");

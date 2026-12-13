@@ -38,6 +38,11 @@ public sealed class UpdateNutritionIntakeCommandValidator
             .IsInEnum()
             .WithMessage("Código de comida/hidratación inválido (des/alm/mer/cen/agua).");
 
+        RuleFor(x => x.Intake)
+            .Must(intake => intake?.Items is not { Length: > 0 })
+            .When(x => x.MealCode == MealCode.agua)
+            .WithMessage("La hidratación se registra en mililitros, sin alimentos.");
+
         RuleFor(x => x.Intake!)
             .SetValidator(new NutritionIntakePayloadValidator())
             .When(x => x.Intake is not null);

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CoppAddresd.Domain.Enums.ProgramProgress;
 
 namespace CoppAddresd.Domain.Entities.ProgramProgress;
@@ -43,6 +44,8 @@ public sealed class NutritionIntakeLog
     /// </summary>
     public decimal? Calories { get; set; }
 
+    public NutritionIntakeItem[]? Items { get; set; }
+
     /// <summary>Gramos de proteína. Null si no se informaron.</summary>
     public decimal? ProteinG { get; set; }
 
@@ -87,3 +90,12 @@ public sealed class NutritionIntakeLog
 
     public HabitCheck? HabitCheck { get; set; }
 }
+
+/// <summary>Desglose confirmado por porción, en el orden registrado.</summary>
+public sealed record NutritionIntakeItem(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("portion")] string Portion,
+    [property: JsonPropertyName("calories")] decimal? Calories = null,
+    [property: JsonPropertyName("proteinG")] decimal? ProteinG = null,
+    [property: JsonPropertyName("carbsG")] decimal? CarbsG = null,
+    [property: JsonPropertyName("fatG")] decimal? FatG = null);

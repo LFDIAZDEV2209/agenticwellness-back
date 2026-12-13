@@ -51,7 +51,7 @@ public sealed class VitaController(ISender sender, IConfiguration configuration)
         if (UserId is not { } userId) return Forbid();
         if (!configuration.GetValue<bool>("Vita:InternalEnabled") || !configuration.GetValue<bool>("Vita:CaptureEnabled"))
             return NotFound();
-        if (!request.Confirmed || string.IsNullOrWhiteSpace(request.ProposalId) || request.ProposalId.Length > 4096)
+        if (!request.Confirmed || string.IsNullOrWhiteSpace(request.ProposalId) || request.ProposalId.Length > VitaCaptureRules.MaxTokenLength)
             return BadRequest();
         var tokens = HttpContext.RequestServices.GetRequiredService<IVitaCaptureProposalTokens>();
         var original = tokens.Unprotect(request.ProposalId);

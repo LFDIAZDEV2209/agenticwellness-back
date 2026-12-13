@@ -1,3 +1,4 @@
+using CoppAddresd.Domain.Entities.ProgramProgress;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CoppAddresd.Domain.Enums.ProgramProgress;
@@ -245,7 +246,9 @@ public sealed record NutritionIntakeLogDto(
     [property: System.Text.Json.Serialization.JsonPropertyName("source")] string Source,
     [property: System.Text.Json.Serialization.JsonPropertyName("foodAnalysisId")]
         Guid? FoodAnalysisId,
-    [property: System.Text.Json.Serialization.JsonPropertyName("createdAt")] DateTime CreatedAt
+    [property: System.Text.Json.Serialization.JsonPropertyName("createdAt")] DateTime CreatedAt,
+    [property: JsonPropertyName("items"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    NutritionIntakeItem[]? Items = null
 );
 
 /// <summary>
