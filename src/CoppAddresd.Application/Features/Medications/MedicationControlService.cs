@@ -40,6 +40,15 @@ public sealed class MedicationControlService(IMedicationControlStore store, IPat
         catch (NotFoundException) { return new(false, 0); }
     }
 
+    // VitaPatientAccess already resolved the owner and consent on the internal route.
+    internal async Task EnsureVitaAccessAsync(Guid patientId, CancellationToken ct)
+    {
+        EnsureEnabled();
+        if (patientId == Guid.Empty || !await store.IsActivePatientAsync(patientId, ct)
+            || !(await store.GetAccessAsync(patientId, ct)).Enabled)
+            throw new ForbiddenException("VITA_MEDICATIONS_FORBIDDEN");
+    }
+
     public async Task<Guid> EnsureSelfAsync(Guid userId, CancellationToken ct)
     {
         EnsureEnabled();

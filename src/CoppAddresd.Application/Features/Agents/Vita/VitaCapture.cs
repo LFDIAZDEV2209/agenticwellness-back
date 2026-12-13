@@ -313,10 +313,7 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
         if (data.Tool == VitaCaptureRules.Measurement)
             await store.ValidateMeasurementAsync(patient.Id, data, ct);
         else if (data.Tool == VitaCaptureRules.Symptom)
-        {
-            if (await medications.EnsureSelfAsync(request.UserId, ct) != patient.Id)
-                throw new ForbiddenException("VITA_MEDICATIONS_FORBIDDEN");
-        }
+            await medications.EnsureVitaAccessAsync(patient.Id, ct);
         else if (data.Tool is VitaCaptureRules.Medication or VitaCaptureRules.Snooze)
         {
             var zone = MedicationControlService.Zone(patient.Timezone);
