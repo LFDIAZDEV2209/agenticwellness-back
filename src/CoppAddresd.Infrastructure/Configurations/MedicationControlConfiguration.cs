@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CoppAddresd.Infrastructure.Configurations;
 
-public sealed class MedicationControlConfiguration :
+public sealed partial class MedicationControlConfiguration :
     IEntityTypeConfiguration<MedicationTreatment>, IEntityTypeConfiguration<MedicationRegimen>,
     IEntityTypeConfiguration<MedicationScheduleSlot>, IEntityTypeConfiguration<MedicationDose>,
     IEntityTypeConfiguration<MedicationIntakeEvent>, IEntityTypeConfiguration<PatientModuleAccess>,

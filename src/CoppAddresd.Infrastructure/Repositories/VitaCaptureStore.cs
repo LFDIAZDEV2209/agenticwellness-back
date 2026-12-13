@@ -25,7 +25,7 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
     {
         var data = proposal.Data;
         var patientId = proposal.PatientId;
-        var hash = data.Protocol is not null || data.Tool is VitaCaptureRules.Symptom or VitaCaptureRules.Snooze
+        var hash = data.Protocol is not null || data.Tool is VitaCaptureRules.Symptom or VitaCaptureRules.Snooze or VitaCaptureRules.Prn
             ? VitaVersions.Hash(data) : data.Tool == VitaCaptureRules.Water ? VitaVersions.Hash(new
         {
             data.Tool, data.ObservedAt, data.Program!.EnrollmentId, data.Program.LocalDate, data.Program.Meal!.AmountMl
@@ -118,6 +118,10 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
                     "patient_reported", new MedicationEffectRequest(proposal.Nonce, null, proposal.Data.Symptom!.Trim(),
                         proposal.Data.Severity!, OccurredAt: proposal.Data.ObservedAt), ct);
                 return ("medication_effect_report", effect.Id, null);
+            case VitaCaptureRules.Prn:
+                var prn = await medications.RecordPrnInTransactionAsync(proposal.PatientId, proposal.UserId,
+                    proposal.Data.PrnRegimenId!.Value, new(proposal.Nonce, proposal.Data.ObservedAt), proposal.Channel, ct);
+                return ("prn_intake", prn.Id, null);
             case VitaCaptureRules.Snooze:
                 if (!MedicationReminderTestScope.AppEnabledForUser(configuration, proposal.UserId, proposal.PatientId))
                     throw new NotFoundException("VITA_CAPTURE_SNOOZE_UNAVAILABLE");

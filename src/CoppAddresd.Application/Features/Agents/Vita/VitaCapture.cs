@@ -19,7 +19,7 @@ public sealed record ProposeVitaCaptureRequest(string Tool, string Channel, stri
     Guid? DoseId = null, DateTimeOffset? ScheduledAt = null, string? Status = null,
     VitaMealCapture? Meal = null, short? MoodScore = null,
     string? Symptom = null, string? Severity = null, int? SnoozeMinutes = null,
-    string? Step = null, bool Yesterday = false, VitaMealEstimate? Estimate = null, VitaDayInput? Closure = null);
+    string? Step = null, bool Yesterday = false, VitaMealEstimate? Estimate = null, VitaDayInput? Closure = null, string? PrnName = null);
 
 public sealed record ConfirmVitaCaptureRequest(string Token, string Channel, string TurnId,
     bool Confirmed, bool ConfirmedUnusual = false);
@@ -27,7 +27,9 @@ public sealed record ConfirmVitaCaptureRequest(string Token, string Channel, str
 public sealed record VitaCaptureData(string Tool, string? MetricCode, decimal? Value, string? UnitCode,
     DateTimeOffset ObservedAt, Guid? SupersedesId, Guid? DoseId, DateTimeOffset? ScheduledAt, string? Status,
     VitaProgramCapture? Program = null, string? Symptom = null, string? Severity = null, int? SnoozeMinutes = null,
-    VitaProtocolCapture? Protocol = null, bool Estimated = false, VitaDayInput? Closure = null);
+    VitaProtocolCapture? Protocol = null, bool Estimated = false, VitaDayInput? Closure = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? PrnName = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? PrnRegimenId = null);
 
 public sealed record VitaDayInput(decimal? Adherence, decimal? SleepHours, int? Energy, int? Pain,
     bool? CompletedExercise, string[]? Symptoms)
@@ -116,8 +118,9 @@ public static class VitaCaptureRules
     public const string Measurement = "record_measurement";
     public const string Medication = "record_medication_dose";
     public const string Symptom = "record_symptom";
+    public const string Prn = "record_prn_dose";
     public const string Snooze = "snooze_dose";
-    public static bool RequiresMedicationAccess(string? tool) => tool is Symptom or Snooze or Medication;
+    public static bool RequiresMedicationAccess(string? tool) => tool is Symptom or Snooze or Medication or Prn;
     public const string Water = "record_water";
     public const string Meal = "record_meal";
     public const string CheckIn = "record_checkin";
@@ -138,6 +141,18 @@ public static class VitaCaptureRules
         if (data.ObservedAt == default || data.ObservedAt > now)
             throw Invalid("observedAt", "VITA_CAPTURE_INVALID_DATE");
 
+        if (data.Tool == Prn)
+        {
+            if (data.PrnRegimenId is not { } regimen || regimen == Guid.Empty
+                || string.IsNullOrWhiteSpace(data.PrnName) || data.PrnName.Length > 150
+                || data is not { Program: null, MetricCode: null, UnitCode: null, Value: null, DoseId: null,
+                    Status: null, ScheduledAt: null, SupersedesId: null, SnoozeMinutes: null, Severity: null,
+                    Symptom: null, Protocol: null, Closure: null, Estimated: false })
+                throw Invalid("prnName", "VITA_CAPTURE_PRN_INVALID");
+            return;
+        }
+        if (data.PrnName is not null || data.PrnRegimenId is not null)
+            throw Invalid("prnName", "VITA_CAPTURE_PRN_INVALID");
         if ((data.Tool == CloseDay) != (data.Closure is not null))
             throw Invalid("closure", "VITA_CAPTURE_INVALID_CLOSURE");
         data.Closure?.RequireValid();
@@ -304,10 +319,18 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
                 throw new NotFoundException("VITA_SESSION_UNAVAILABLE");
             protocol = new("exercise", plan.TodayLocalDate.AddDays(input.Yesterday ? -1 : 0), plan.Day, session.Minutes);
         }
+        PrnDto? prn = null;
+        if (input.Tool == VitaCaptureRules.Prn)
+        {
+            if (string.IsNullOrWhiteSpace(input.PrnName) || input.PrnName.Length > 150)
+                throw VitaCaptureRules.Invalid("prnName", "VITA_CAPTURE_PRN_INVALID");
+            prn = await medications.RequireVitaPrnAsync(patient.Id, input.PrnName, observedAt.UtcDateTime, ct);
+        }
         var data = new VitaCaptureData(input.Tool, input.MetricCode, input.Value,
             input.UnitCode, observedAt, input.SupersedesId,
             input.DoseId, input.ScheduledAt?.ToUniversalTime(), input.Status, program,
-            input.Symptom, input.Severity, input.SnoozeMinutes, protocol, input.Estimate is not null, input.Closure);
+            input.Symptom, input.Severity, input.SnoozeMinutes, protocol, input.Estimate is not null, input.Closure,
+            prn?.Name ?? input.PrnName, prn?.Id);
         VitaCaptureRules.Validate(data, now);
         // Las unidades y códigos vienen del catálogo canónico. Nunca se convierten por inferencia.
         if (data.Tool == VitaCaptureRules.Measurement)

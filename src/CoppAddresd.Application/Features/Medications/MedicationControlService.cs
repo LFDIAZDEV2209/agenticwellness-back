@@ -49,6 +49,16 @@ public sealed class MedicationControlService(IMedicationControlStore store, IPat
             throw new ForbiddenException("VITA_MEDICATIONS_FORBIDDEN");
     }
 
+    internal async Task<PrnDto> RequireVitaPrnAsync(Guid patientId, string name, DateTime taken, CancellationToken ct)
+    {
+        await EnsureVitaAccessAsync(patientId, ct);
+        var matches = (await store.ListPrnAsync(patientId, ct))
+            .Where(x => string.Equals(x.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (matches is not [var regimen]) throw new NotFoundException("VITA_CAPTURE_PRN_UNAVAILABLE");
+        await store.ValidatePrnAsync(patientId, regimen.Id, taken, ct);
+        return regimen;
+    }
+
     public async Task<Guid> EnsureSelfAsync(Guid userId, CancellationToken ct)
     {
         EnsureEnabled();

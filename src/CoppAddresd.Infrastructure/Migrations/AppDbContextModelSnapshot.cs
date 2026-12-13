@@ -5145,6 +5145,130 @@ namespace CoppAddresd.Infrastructure.Migrations
                     b.ToTable("medication_patient_state", "app");
                 });
 
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.MedicationPrnIntake", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("channel");
+
+                    b.Property<DateOnly>("LocalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("local_date");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("RegimenId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("regimen_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PatientId", "RegimenId", "LocalDate");
+
+                    b.HasIndex("PatientId", "RegimenId", "OccurredAt")
+                        .IsUnique();
+
+                    b.ToTable("medication_prn_intakes", "app");
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.MedicationPrnRegimen", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<decimal>("Dosage")
+                        .HasColumnType("numeric")
+                        .HasColumnName("dosage");
+
+                    b.Property<DateOnly?>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<int>("MaxPerDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_per_day");
+
+                    b.Property<int>("MinIntervalMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("min_interval_minutes");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("unit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PatientId", "Name");
+
+                    b.ToTable("medication_prn_regimens", "app", t =>
+                        {
+                            t.HasCheckConstraint("ck_prn_limits", "dosage > 0 AND min_interval_minutes > 0 AND max_per_day > 0 AND (end_date IS NULL OR end_date >= start_date)");
+                        });
+                });
+
             modelBuilder.Entity("CoppAddresd.Domain.Entities.MedicationRegimen", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14026,6 +14150,25 @@ namespace CoppAddresd.Infrastructure.Migrations
                     b.HasOne("CoppAddresd.Domain.Entities.PatientProfile", null)
                         .WithOne()
                         .HasForeignKey("CoppAddresd.Domain.Entities.MedicationPatientState", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.MedicationPrnIntake", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Entities.MedicationPrnRegimen", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId", "RegimenId")
+                        .HasPrincipalKey("PatientId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.MedicationPrnRegimen", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Entities.PatientProfile", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -71,6 +71,11 @@ public sealed record MedicationCreateResult(MedicationTreatmentDto Treatment, bo
 
 public interface IMedicationControlStore
 {
+    Task<PrnDto> CreatePrnAsync(Guid patientId, Guid actor, CreatePrnRequest input, CancellationToken ct);
+    Task<IReadOnlyList<PrnDto>> ListPrnAsync(Guid patientId, CancellationToken ct);
+    Task<IReadOnlyList<PrnIntakeDto>> PrnHistoryAsync(Guid patientId, CancellationToken ct);
+    Task<PrnIntakeDto> RecordPrnAsync(Guid patientId, Guid actor, Guid regimenId, RecordPrnRequest input, CancellationToken ct);
+    Task ValidatePrnAsync(Guid patientId, Guid regimenId, DateTime taken, CancellationToken ct);
     Task<MedicationOverviewDto> OverviewAsync(DateOnly today, string timeZone, Guid? clinicId, Guid? organizationId, CancellationToken ct);
     Task<MedicationAccessDto> GetAccessAsync(Guid patientId, CancellationToken ct);
     Task<bool> IsActivePatientAsync(Guid patientId, CancellationToken ct);

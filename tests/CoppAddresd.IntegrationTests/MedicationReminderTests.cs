@@ -189,6 +189,34 @@ public sealed class MedicationReminderTests : IAsyncLifetime
         Assert.All(await db.Set<MedicationReminderDelivery>().ToListAsync(), delivery => Assert.Equal(1, delivery.Phase));
     }
 
+    [NutritionPostgresFact]
+    public async Task PrnIntake_ReplaysAndSerializesLimitWithoutCreatingScheduledDoses()
+    {
+        clock.UtcNow = scheduled.AddHours(4);
+        await using var db = Context();
+        var store = Store(db);
+        var input = new CoppAddresd.Application.Features.Medications.CreatePrnRequest(
+            Guid.NewGuid(), "Producto PRN", 1, "unidad", 30, 1, "UTC", DateOnly.FromDateTime(scheduled));
+        var regimen = await store.CreatePrnAsync(patientId, userId, input, default);
+        Assert.Equal(regimen, await store.CreatePrnAsync(patientId, userId, input, default));
+        var request = new CoppAddresd.Application.Features.Medications.RecordPrnRequest(Guid.NewGuid(), scheduled);
+        async Task<Guid> Take()
+        {
+            await using var concurrent = Context();
+            return (await Store(concurrent).RecordPrnAsync(patientId, userId, regimen.Id, request, default)).Id;
+        }
+        var results = await Task.WhenAll(Take(), Take());
+        Assert.Equal(results[0], results[1]);
+        await Assert.ThrowsAsync<CoppAddresd.Domain.Exceptions.BusinessRuleViolationException>(() =>
+            store.RecordPrnAsync(patientId, userId, regimen.Id,
+                new(Guid.NewGuid(), scheduled.AddHours(2)), default));
+        Assert.Single(await store.PrnHistoryAsync(patientId, default));
+        Assert.Empty(await store.PrnHistoryAsync(Guid.NewGuid(), default));
+        Assert.Empty(await db.MedicationDoses.ToListAsync());
+        Assert.Single(await db.MedicationScheduleSlots.ToListAsync()); // Only the scheduled treatment from setup.
+        Assert.Equal(2, await db.MedicationAuditEntries.CountAsync(x => x.PatientId == patientId));
+    }
+
     private sealed class TestClock : TimeProvider
     {
         public DateTime UtcNow { get; set; }
