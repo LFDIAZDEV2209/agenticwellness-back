@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <EmbeddedResource Include="../../docs/contracts/vita-pilot-v1.schema.json" LogicalName="vita-pilot-v1.schema.json" />
     <ProjectReference Include="..\CoppAddresd.Domain\CoppAddresd.Domain.csproj" />
     <Compile Include="../Shared/PilotAnalyticsPseudonym.cs" Link="Security/PilotAnalyticsPseudonym.cs" />
   </ItemGroup>
