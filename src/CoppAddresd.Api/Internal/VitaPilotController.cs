@@ -36,6 +36,22 @@ public sealed class VitaPilotController(IConfiguration configuration) : Controll
         return frame is null ? NoContent() : Ok(frame);
     }
 
+    /// <summary>Suscripción SSE de un evento con cursor y latido. Sin tokens en la URL.</summary>
+    [Authorize]
+    [HttpPost("api/v1/vita/me/pilot/events")]
+    public async Task<IActionResult> Events(PilotInput input, CancellationToken ct)
+    {
+        if (!User.HasClaim("aud", "app") ||
+            !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var user)) return Forbid();
+        if (Pilot is not { } pilot) return NotFound();
+        if (input.Operation != "events" || input.Revision <= 0) return BadRequest();
+        var frame = await pilot.ExchangeAsync(user, input, ct);
+        Response.Headers["X-Accel-Buffering"] = "no";
+        var data = frame is null ? ": keepalive" :
+            "data: " + System.Text.Json.JsonSerializer.Serialize(frame, System.Text.Json.JsonSerializerOptions.Web);
+        return Content(data + "\n\n", "text/event-stream");
+    }
+
     [AllowAnonymous, RequireAiInternalKey]
     [HttpPost("api/v1/internal/vita/pilot/context")]
     public async Task<IActionResult> Context([FromQuery] Guid userId, PilotContextRequest input, CancellationToken ct)

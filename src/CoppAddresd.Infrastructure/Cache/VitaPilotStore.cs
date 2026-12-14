@@ -9,6 +9,28 @@ public sealed class VitaPilotStore(IConnectionMultiplexer connection, Func<strin
     Func<string, string> unprotect) : IPilotStore
 {
     private static RedisKey Key(string key) => $"vita:pilot:v1:{key}";
+    private static RedisChannel Events(string key) => RedisChannel.Literal($"vita:pilot:events:{key}");
+
+    /// <summary>Suscribir antes de releer evita perder la publicación entre ambas operaciones.</summary>
+    public async Task WaitAsync(string key, long revision, CancellationToken ct)
+    {
+        var subscriber = connection.GetSubscriber();
+        var wake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var channel = Events(key);
+        void Signal(RedisChannel _, RedisValue value) => wake.TrySetResult();
+        await subscriber.SubscribeAsync(channel, Signal);
+        try
+        {
+            var current = await ReadAsync(key, ct);
+            if (current?.Revision != revision) return;
+            await Task.WhenAny(wake.Task, Task.Delay(TimeSpan.FromSeconds(20), ct));
+            ct.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            await subscriber.UnsubscribeAsync(channel, Signal);
+        }
+    }
 
     public async Task<PilotFrame?> ReadAsync(string key, CancellationToken ct)
     {
@@ -27,6 +49,9 @@ public sealed class VitaPilotStore(IConnectionMultiplexer connection, Func<strin
         var transaction = db.CreateTransaction();
         transaction.AddCondition(current.IsNull ? Condition.KeyNotExists(Key(key)) : Condition.StringEqual(Key(key), current));
         var write = transaction.StringSetAsync(Key(key), protect(JsonSerializer.Serialize(next)), TimeSpan.FromMinutes(5));
-        return await transaction.ExecuteAsync().WaitAsync(ct) && await write.WaitAsync(ct);
+        var signal = transaction.PublishAsync(Events(key), next.Revision);
+        if (!await transaction.ExecuteAsync().WaitAsync(ct)) return false;
+        await signal.WaitAsync(ct);
+        return await write.WaitAsync(ct);
     }
 }

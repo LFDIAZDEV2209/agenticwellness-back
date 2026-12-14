@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenticwellness.ai/schemas/vita/pilot-v1.json",
+  "title": "Agentic Wellness · Pasos del piloto v1",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 5,
+  "items": {
+    "oneOf": [
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "const": "navigate"
+          },
+          "target": {
+            "enum": [
+              "home",
+              "wellness-plan",
+              "protocol",
+              "wellness-diet",
+              "wellness-vitals",
+              "wellness-checkin",
+              "wellness-notifications",
+              "wellness-goal",
+              "wellness-exercise",
+              "wellness-privacy",
+              "wellness-year",
+              "prof",
+              "com",
+              "medications",
+              "wellness-supplements",
+              "wellness-supplements-new",
+              "wellness-symptoms",
+              "wellness-emergency",
+              "wellness-weight",
+              "wellness-pace"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "const": "capture"
+          },
+          "target": {
+            "enum": [
+              "record_measurement",
+              "record_medication_dose",
+              "record_prn_dose",
+              "record_meal",
+              "record_checkin",
+              "record_water",
+              "close_day",
+              "complete_exercise",
+              "complete_protocol_step",
+              "record_symptom",
+              "snooze_dose"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "const": "scroll_to"
+          },
+          "target": {
+            "enum": [
+              "screen.heading",
+              "nutrition.summary"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "const": "highlight"
+          },
+          "target": {
+            "enum": [
+              "screen.heading",
+              "nutrition.summary"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "const": "open"
+          },
+          "target": {
+            "enum": [
+              "nutrition.entry"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "const": "tap"
+          },
+          "target": {
+            "enum": [
+              "nutrition.entry"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "const": "select_tab"
+          },
+          "target": {
+            "enum": [
+              "nutrition.today",
+              "nutrition.plan",
+              "nutrition.history"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "target"
+        ],
+        "properties": {
+          "type": {
+            "const": "select_day"
+          },
+          "target": {
+            "enum": [
+              "nutrition.today"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "contains": {
+    "type": "object",
+    "required": [
+      "type"
+    ],
+    "properties": {
+      "type": {
+        "const": "capture"
+      }
+    }
+  },
+  "minContains": 0,
+  "maxContains": 1
+}

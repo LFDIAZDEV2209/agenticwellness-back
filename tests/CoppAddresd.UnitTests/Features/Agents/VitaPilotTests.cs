@@ -47,6 +47,10 @@ public sealed class VitaPilotTests
         Assert.Null(await pilot.ExchangeAsync(user, new("s", "read", start.Revision), default));
         var publish = new PilotInput("s", "publish", start.Revision);
         var plan = (await pilot.ExchangeAsync(user, publish, default, [Home, new("navigate", "prof")]))!;
+        var pushed = await pilot.ExchangeAsync(user, new("s", "events", start.Revision), default);
+        Assert.Equal(plan, pushed);
+        Assert.NotNull(pushed!.PublishedAtMs);
+        await store.Received().WaitAsync(key, start.Revision, default);
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() => pilot.ExchangeAsync(user, publish, default, [Home]));
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
             pilot.ExchangeAsync(user, new("s", "mounted", plan.Revision, "prof"), default));
@@ -56,6 +60,6 @@ public sealed class VitaPilotTests
         Assert.Empty(cancelled!.Steps);
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
             pilot.ExchangeAsync(user, new("s", "mounted", mounted.Revision, "prof"), default));
-        await consent.Received(8).EnsureUserAsync(user, "voice", default);
+        await consent.Received(10).EnsureUserAsync(user, "voice", default);
     }
 }

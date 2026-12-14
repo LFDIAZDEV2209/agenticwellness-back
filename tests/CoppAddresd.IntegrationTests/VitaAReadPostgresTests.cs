@@ -548,6 +548,10 @@ public sealed partial class NutritionPlanWorkflowTests
             builder.Services.AddHostedService<CoppAddresd.Infrastructure.Metrics.BiometriaMetricsProcessorHostedService>();
         }
         builder.Services.AddVita(builder.Configuration);
+        // El host aislado no registra Motor ni los proveedores de alimentos de producción.
+        builder.Services.AddSingleton(Substitute.For<IVitaMotorReader>());
+        builder.Services.AddSingleton(Substitute.For<INutritionProvider>());
+        builder.Services.AddSingleton(Substitute.For<INutritionCalculator>());
         builder.Services.AddScoped<IMedicationControlStore, MedicationControlStore>();
         builder.Services.AddScoped<MedicationControlService>();
         builder.Services.AddScoped<IClinicalMeasurementRepository, ClinicalMeasurementRepository>();
