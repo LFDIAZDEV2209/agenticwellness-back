@@ -13,10 +13,14 @@ internal static class WellnessRules
         _ => throw new ArgumentOutOfRangeException(nameof(level))
     };
 
-    internal static double TargetShare(WellnessProfile profile)
+    internal static double TargetShare(WellnessProfile profile) => TargetShare(profile, profile.Pace);
+
+    internal static double TargetShare(WellnessProfile profile, int day) => TargetShare(profile, profile.PaceOn(day));
+
+    internal static double TargetShare(WellnessProfile profile, WellnessPace pace)
     {
         var goal = profile.Parameters.Pct.For(profile.Goal);
-        return profile.Pace switch
+        return pace switch
         {
             WellnessPace.Slow => goal.Slow,
             WellnessPace.Moderate => goal.Moderate,

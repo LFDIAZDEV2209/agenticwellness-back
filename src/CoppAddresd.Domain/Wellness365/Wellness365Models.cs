@@ -23,6 +23,16 @@ public sealed record WellnessProfile(
     public WellnessFoodCatalog? FoodCatalog { get; init; }
     public WellnessExerciseCatalog? ExerciseCatalog { get; init; }
     public WellnessPace Pace { get; init; } = WellnessPace.Moderate;
+    // Cambios de ritmo pedidos por la persona. Cada uno rige desde su día y no reescribe días anteriores.
+    public IReadOnlyList<WellnessPaceChange> PaceChanges { get; init; } = [];
+
+    public WellnessPace PaceOn(int day)
+    {
+        var pace = Pace;
+        foreach (var change in PaceChanges)
+            if (change.FromDay <= day) pace = change.Pace;
+        return pace;
+    }
     public IReadOnlyDictionary<int, WellnessDailyLog> Logs { get; init; } =
         new Dictionary<int, WellnessDailyLog>();
     public bool Real { get; init; } = true;
@@ -37,6 +47,8 @@ public sealed record WellnessProfile(
     public double? CurrentCalorieAdjustment { get; init; }
     public int? CurrentStreak { get; init; }
 }
+
+public sealed record WellnessPaceChange(int FromDay, WellnessPace Pace);
 
 public sealed record WellnessDailyLog(
     double Adherence, double SleepHours, int Energy, int Pain,

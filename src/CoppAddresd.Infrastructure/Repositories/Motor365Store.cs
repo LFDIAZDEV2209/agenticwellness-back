@@ -86,7 +86,9 @@ public sealed class Motor365Store(AppDbContext db, IOptionsMonitor<AccountLegalC
         var owner = await db.PatientProfiles.AsNoTracking().Where(x => x.Id == id).Select(x => x.UserId).SingleAsync(ct);
         var receipts = owner.HasValue ? await FindCurrentReceiptsAsync(id, owner.Value, true, null, ct) : null;
         var logs = await Tracking(db.Motor365DailyLogs, tracked).Where(x => x.PersonId == id).OrderBy(x => x.Day).ToListAsync(ct);
-        return new(person, screening, approved, receipts, logs);
+        var paces = await db.Motor365PaceChanges.AsNoTracking().Where(x => x.PersonId == id)
+            .OrderBy(x => x.ChangedAt).ThenBy(x => x.Id).ToListAsync(ct);
+        return new(person, screening, approved, receipts, logs) { PaceChanges = paces };
 
         static IQueryable<T> Tracking<T>(DbSet<T> rows, bool enabled) where T : class => enabled ? rows : rows.AsNoTracking();
     }
@@ -167,6 +169,7 @@ public sealed class Motor365Store(AppDbContext db, IOptionsMonitor<AccountLegalC
     public void AddPerson(Motor365Person person) => db.Motor365People.Add(person);
     public void AddScreening(Motor365Screening screening) => db.Motor365Screenings.Add(screening);
     public void AddLog(Motor365DailyLog log) => db.Motor365DailyLogs.Add(log);
+    public void AddPaceChange(Motor365PaceChange change) => db.Motor365PaceChanges.Add(change);
     public void AddParams(Motor365EngineParams parameters) => db.Motor365EngineParams.Add(parameters);
     public Task<Motor365PlanSnapshot?> ReadSnapshotAsync(Guid personId, int planVersion, int paramsVersion, CancellationToken ct) =>
         db.Motor365PlanSnapshots.AsNoTracking().SingleOrDefaultAsync(
