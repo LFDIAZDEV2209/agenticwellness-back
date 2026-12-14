@@ -192,7 +192,7 @@ public static class VitaCaptureRules
         if (data.Tool is Medication or Snooze)
         {
             if (data.DoseId is null || data.DoseId == Guid.Empty || data.ScheduledAt is null || data.ScheduledAt == default(DateTimeOffset)
-                || (data.Tool == Snooze ? data.SnoozeMinutes is not (15 or 30) || data.Status is not null
+                || (data.Tool == Snooze ? !MedicationSnooze.Supported(data.SnoozeMinutes) || data.Status is not null
                     : data.Status is not ("taken" or "omitted")) || data.SupersedesId is not null
                 || data.MetricCode is not null || data.UnitCode is not null || data.Value is not null)
                 throw Invalid("doseId", "VITA_CAPTURE_INVALID_DOSE");
@@ -340,7 +340,10 @@ public sealed class VitaCaptureHandlers(VitaPatientAccess access, IVitaCapturePr
         else if (data.Tool is VitaCaptureRules.Medication or VitaCaptureRules.Snooze)
         {
             var zone = MedicationControlService.Zone(patient.Timezone);
-            var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+            var instant = data.Tool == VitaCaptureRules.Snooze ? data.ScheduledAt!.Value : now;
+            if (instant < now - MedicationSnooze.Window || instant > now)
+                throw new BusinessRuleViolationException("VITA_CAPTURE_DOSE_CHANGED");
+            var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
             var day = await medications.ReadCurrentDayAsync(patient.Id, localDate, zone, now, ct);
             var dose = day.Doses.SingleOrDefault(x => x.Id == data.DoseId && x.ScheduledAt == data.ScheduledAt!.Value.UtcDateTime)
                 ?? throw new NotFoundException("VITA_CAPTURE_DOSE_UNAVAILABLE");

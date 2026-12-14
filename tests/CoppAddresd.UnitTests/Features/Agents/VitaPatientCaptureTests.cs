@@ -38,6 +38,8 @@ public sealed class VitaPatientCaptureTests
         var snooze = Water with { Tool = "snooze_dose", Program = null, DoseId = Guid.NewGuid(),
             ScheduledAt = Now, SnoozeMinutes = 15 };
         VitaCaptureRules.Validate(snooze, Now);
+        VitaCaptureRules.Validate(snooze with { SnoozeMinutes = 60 }, Now);
+        Assert.Throws<ValidationException>(() => VitaCaptureRules.Validate(snooze with { SnoozeMinutes = 61 }, Now));
         Assert.Throws<ValidationException>(() => VitaCaptureRules.Validate(snooze with { Status = "taken" }, Now));
         Assert.Throws<ValidationException>(() => VitaCaptureRules.Validate(snooze with { SnoozeMinutes = 1 }, Now));
     }

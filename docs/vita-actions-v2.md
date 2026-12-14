@@ -100,3 +100,13 @@ El push y la bandeja usan la misma invitación neutra. Nunca se envían el borra
 Con JWT de app de una cuenta MED-1 activa en dev, llamar a PUT `/api/v1/people/me/vita-proactive/activities/{activityId}` por cada cambio de pushToken de la actividad. El cuerpo contiene únicamente `token` como cadena hexadecimal de 64 a 1024 caracteres, de longitud par. El identificador admite de 1 a 128 letras ASCII, números, guiones o guiones bajos. Respuesta 204, 400 por formato y 403 sin acceso. La clave combina usuario autenticado y actividad. El servidor reemplaza el valor cifrado con Data Protection y renueva su vencimiento de ocho horas. Las réplicas que deban leerlo necesitan compartir el anillo de claves.
 
 Al terminar o cerrar sesión, DELETE sobre la misma ruta con el JWT del titular. Es idempotente y devuelve 204. No registrar el token en trazas, no enviarlo al registro de dispositivos FCM y no usar un token de inicio remoto. Esta fase registra y retira el token. El envío de actualizaciones por APNs queda fuera del contrato.
+
+### MED-1 · Recordatorio relativo de medicación
+
+«Recuérdame mi medicamento en una hora» consulta `GET /api/v1/internal/vita/medications/reminder` con la identidad autorizada del turno. Requiere consentimiento, acceso a Medicamentos y habilitación para posponer. Usar el reloj y zona del servidor. Se elige la toma pendiente más reciente de los últimos 100 minutos, incluso si cambió la fecha local. Una toma futura nunca se adelanta.
+
+- `pending` permite proponer `snooze_dose` con el identificador y hora exactos de esa toma. La tarjeta incluye scheduledAt y snoozeMinutes (15, 30 o 60). La confirmación conserva el horario original y el estado pendiente. El plazo empieza al confirmar.
+- `none` muestra nextAt en hora local si existe en la proyección de nueve días UTC desde el inicio de la ventana. No crea una alarma independiente.
+- `ambiguous` requiere aclaración entre tomas simultáneas. `snoozed` informa del aviso vigente. `unavailable` evita prometer el aviso si no puede programarse.
+
+La reserva del aviso se serializa por paciente. Si ya salió el seguimiento automático, una solicitud explícita puede reservar un aviso adicional sin reescribir la entrega anterior. El programador vuelve a verificar la toma antes de enviarla. Desplegar primero el backend.

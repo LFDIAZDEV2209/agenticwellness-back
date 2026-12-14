@@ -1,5 +1,7 @@
 using CoppAddresd.Api.Controllers;
 using CoppAddresd.Application.Features.Agents.Vita;
+using CoppAddresd.Application.Features.Medications;
+using CoppAddresd.Infrastructure.Services;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -47,6 +49,20 @@ public sealed class InternalVitaController(ISender sender, IConfiguration config
     {
         if (!configuration.GetValue<bool>("Vita:InternalEnabled")) return NotFound();
         return Ok(await sender.Send(new GetVitaVitalsQuery(userId, from, to), ct));
+    }
+
+    [HttpGet("medications/reminder")]
+    public async Task<ActionResult<MedicationReminderTarget>> Reminder([FromQuery, BindRequired] Guid userId,
+        [FromServices] VitaPatientAccess access, [FromServices] MedicationControlService medication,
+        [FromServices] IMedicationReminderScheduler reminders, CancellationToken ct)
+    {
+        if (!CaptureEnabled)
+            return NotFound();
+        var patient = await access.RequireAsync(userId, "chat", ct);
+        await medication.EnsureVitaAccessAsync(patient.Id, ct);
+        if (!MedicationReminderTestScope.AppEnabledForUser(configuration, userId, patient.Id))
+            return StatusCode(StatusCodes.Status403Forbidden);
+        return Ok(await reminders.FindAppTargetAsync(patient.Id, patient.Timezone, ct));
     }
 
     [HttpGet("medications")]

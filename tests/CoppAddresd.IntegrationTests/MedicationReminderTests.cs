@@ -190,6 +190,26 @@ public sealed class MedicationReminderTests : IAsyncLifetime
     }
 
     [NutritionPostgresFact]
+    public async Task ExplicitHourAfterAutomaticFollowUpIsDeliveredOnceBeyondOriginalLookback()
+    {
+        await using var db = Context();
+        var store = Store(db);
+        clock.UtcNow = scheduled + FollowUp;
+        var automatic = Assert.Single(await store.ClaimRemindersAsync(patientId, "app", FollowUp, default));
+        clock.UtcNow = scheduled.AddMinutes(99);
+        var target = await store.FindAppTargetAsync(patientId, "America/Bogota", default);
+        Assert.Equal(automatic.Occurrence.Dose.Id, target.DoseId);
+        Assert.True(await store.SnoozeAsync(patientId, target.DoseId!.Value, scheduled, 60, default));
+        Assert.Equal("snoozed", (await store.FindAppTargetAsync(patientId, "America/Bogota", default)).State);
+        clock.UtcNow = scheduled.AddMinutes(158);
+        Assert.Empty(await store.ClaimRemindersAsync(patientId, "app", FollowUp, default));
+        clock.UtcNow = scheduled.AddMinutes(159);
+        var delivery = Assert.Single(await store.ClaimRemindersAsync(patientId, "app", FollowUp, default));
+        Assert.NotEqual(automatic.DeliveryId, delivery.DeliveryId);
+        Assert.Empty(await store.ClaimRemindersAsync(patientId, "app", FollowUp, default));
+    }
+
+    [NutritionPostgresFact]
     public async Task PrnIntake_ReplaysAndSerializesLimitWithoutCreatingScheduledDoses()
     {
         clock.UtcNow = scheduled.AddHours(4);

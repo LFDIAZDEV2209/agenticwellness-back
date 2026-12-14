@@ -41,7 +41,7 @@ public sealed class MedicationControlService(IMedicationControlStore store, IPat
     }
 
     // VitaPatientAccess already resolved the owner and consent on the internal route.
-    internal async Task EnsureVitaAccessAsync(Guid patientId, CancellationToken ct)
+    public async Task EnsureVitaAccessAsync(Guid patientId, CancellationToken ct)
     {
         EnsureEnabled();
         if (patientId == Guid.Empty || !await store.IsActivePatientAsync(patientId, ct)

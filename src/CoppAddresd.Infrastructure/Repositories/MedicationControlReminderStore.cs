@@ -14,7 +14,7 @@ public sealed partial class MedicationControlStore : IMedicationReminderSchedule
     internal const string ReminderTitle = "Recordatorio de medicación";
     internal const string ReminderMessage = "Tienes una toma pendiente en Mis medicamentos.";
     private static readonly TimeSpan ReminderGrace = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan ReminderLookback = TimeSpan.FromMinutes(100);
+    private static readonly TimeSpan ReminderLookback = MedicationSnooze.Window;
     private IQueryable<MedicationReminderDelivery> ReminderDeliveries => db.Set<MedicationReminderDelivery>();
 
     internal Task<List<Guid>> ListReminderPatientsAsync(Guid? cursor, CancellationToken ct, bool demoOnly = false,
@@ -57,11 +57,27 @@ public sealed partial class MedicationControlStore : IMedicationReminderSchedule
             ApplyReminderOverrides(await GetReminderPreferencesAsync(patientId, ct), reminder));
     }
 
+    public async Task<MedicationReminderTarget> FindAppTargetAsync(Guid patientId, string zone, CancellationToken ct)
+    {
+        var now = Now;
+        var start = DateOnly.FromDateTime(now - ReminderLookback);
+        var rows = await ProjectDosesAsync(patientId, start, TimeZoneInfo.Utc, ct, days: 9);
+        var target = MedicationSnooze.Select(rows.Select(x => x.Dto), now, zone);
+        if (target.DoseId is not { } id) return target;
+        var occurrence = await GetPendingAsync(patientId, id, target.ScheduledAt!.Value, ct);
+        if (occurrence is null || !ChannelEnabled(occurrence.Preferences!, AppReminderChannel))
+            return new("unavailable", now, zone, NextAt: target.NextAt);
+        var prior = await ReminderDeliveries.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.PatientId == patientId && x.Channel == AppReminderChannel && x.DoseId == id && x.Snoozed, ct);
+        return prior is null ? target : new(prior.ClaimedAt is null && prior.DueAt > now ? "snoozed" : "unavailable",
+            now, zone, NextAt: target.NextAt, SnoozedUntil: prior.DueAt);
+    }
+
     public Task<bool> SnoozeAsync(Guid patientId, Guid doseId, DateTime scheduledAt, int minutes,
         CancellationToken ct, string? channel = null)
     {
         var code = channel ?? AppReminderChannel;
-        if (minutes is not (15 or 30) || scheduledAt > Now || scheduledAt < Now - ReminderLookback
+        if (!MedicationSnooze.Supported(minutes) || scheduledAt > Now || scheduledAt < Now - ReminderLookback
             || code is not (AppReminderChannel or WhatsAppReminderChannel))
             return Task.FromResult(false);
 
@@ -72,16 +88,20 @@ public sealed partial class MedicationControlStore : IMedicationReminderSchedule
     internal async Task<bool> SnoozeInTransactionAsync(Guid patientId, Guid doseId, DateTime scheduledAt,
         int minutes, string code, CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is null || minutes is not (15 or 30)
+        if (db.Database.CurrentTransaction is null || !MedicationSnooze.Supported(minutes)
             || scheduledAt > Now || scheduledAt < Now - ReminderLookback
             || code is not (AppReminderChannel or WhatsAppReminderChannel)) return false;
         var occurrence = await GetPendingAsync(patientId, doseId, scheduledAt, ct);
         if (occurrence is null || !ChannelEnabled(occurrence.Preferences!, code)) return false;
 
         // Entre peticiones concurrentes, solo hay una fase de seguimiento pendiente.
-        var existing = await ReminderDeliveries.SingleOrDefaultAsync(
-            row => row.PatientId == patientId && row.DoseId == doseId
-                && row.Channel == code && row.Phase == 1, ct);
+        var deliveries = await ReminderDeliveries.Where(row => row.PatientId == patientId
+            && row.DoseId == doseId && row.Channel == code && row.Phase >= 1).ToListAsync(ct);
+        // A delivered automatic follow-up remains immutable. Only a subsequent
+        // explicit app request can reserve one additional notification.
+        var phase = code == AppReminderChannel && deliveries.Any(d =>
+            d.Phase == 1 && !d.Snoozed && d.ClaimedAt != null) ? 2 : 1;
+        var existing = deliveries.SingleOrDefault(d => d.Phase == phase);
         if (existing?.ClaimedAt is not null) return false;
         var dueAt = Now.AddMinutes(minutes);
         if (existing is null)
@@ -89,7 +109,7 @@ public sealed partial class MedicationControlStore : IMedicationReminderSchedule
             db.Add(new MedicationReminderDelivery
             {
                 Id = Guid.NewGuid(), PatientId = patientId, DoseId = doseId, Channel = code,
-                Phase = 1, DueAt = dueAt, ScheduledAt = scheduledAt, Snoozed = true,
+                Phase = phase, DueAt = dueAt, ScheduledAt = scheduledAt, Snoozed = true,
             });
         }
         else
@@ -114,7 +134,7 @@ public sealed partial class MedicationControlStore : IMedicationReminderSchedule
             if (userId is not { } user) return [];
 
             var now = Now;
-            var oldest = now - ReminderLookback - TimeSpan.FromMinutes(30) - ReminderGrace;
+            var oldest = now - ReminderLookback - TimeSpan.FromMinutes(MedicationSnooze.MaxMinutes) - ReminderGrace;
             var starts = DateOnly.FromDateTime(oldest);
             var horizon = now.AddMinutes(30);
             var ends = DateOnly.FromDateTime(horizon);
@@ -154,7 +174,7 @@ public sealed partial class MedicationControlStore : IMedicationReminderSchedule
                 var later = reserved.GetValueOrDefault((dose.Id, 1));
                 // Un posponer explícito reemplaza la hora inicial y la de seguimiento para el canal.
                 var phase = later is not null || now >= followUpAt ? 1 : 0;
-                var delivery = phase == 0 ? initial : later;
+                var delivery = reserved.GetValueOrDefault((dose.Id, 2)) ?? (phase == 0 ? initial : later);
                 var dueAt = delivery?.DueAt ?? (phase == 0 ? firstAt : followUpAt);
                 if (delivery?.ClaimedAt is not null || dueAt > now || dueAt < now - ReminderGrace) continue;
 
