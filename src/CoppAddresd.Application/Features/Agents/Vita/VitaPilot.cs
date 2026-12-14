@@ -16,11 +16,12 @@ public sealed record PilotStep(string Type, string? Destination = null, string? 
 
 /// <summary>Mensajes del dispositivo. Ningún comando del piloto confirma una escritura.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record PilotInput(string SessionId, string Operation, long Revision, string? Screen = null);
+public sealed record PilotInput(string SessionId, string Operation, long Revision, string? Screen = null,
+    bool SupportsBatch = false);
 
 /// <summary>Estado transitorio compartido. Los recibos clínicos se conservan en su propio dominio.</summary>
 public sealed record PilotFrame(long Revision, string Screen, PilotStep[] Steps, int Index = 0,
-    string? Ready = null, int PlanVersion = 1, long? PublishedAtMs = null);
+    string? Ready = null, int PlanVersion = 1, long? PublishedAtMs = null, bool SupportsBatch = false);
 
 /// <summary>Comparación atómica contra la revisión leída.</summary>
 public interface IPilotStore
@@ -49,7 +50,7 @@ private static readonly JsonElement Contract = LoadContract();
 
     public static bool Screen(string? value) => value is not null && Catalog["navigate"].Contains(value);
 
-    public static bool Valid(PilotStep[]? steps)
+    public static bool Valid(PilotStep[]? steps, bool batch = false)
     {
         if (steps is null || steps.Length < Contract.GetProperty("minItems").GetInt32() ||
             steps.Length > Contract.GetProperty("maxItems").GetInt32()) return false;
@@ -61,14 +62,19 @@ private static readonly JsonElement Contract = LoadContract();
             if (step is { Target: not null, Type: not null and not ("navigate" or "capture") } &&
                 step == new PilotStep(step.Type, Target: step.Target) &&
                 Catalog.TryGetValue(step.Type, out var targets) && targets.Contains(step.Target)) continue;
-            if (++captures > Contract.GetProperty("maxContains").GetInt32() ||
+            if (++captures > (batch ? Contract.GetProperty("maxItems").GetInt32() : Contract.GetProperty("maxContains").GetInt32()) ||
                 step is not { Type: "capture_proposal", Target: null, Kind: not null,
                     Destination: null, ProposalId.Length: > 0 and <= VitaCaptureRules.MaxTokenLength,
                     Resumen.Length: > 0 and <= 256, ExpiresAt: not null, RequiresAdditionalConfirmation: not null,
                     Campos: { ValueKind: JsonValueKind.Object } } || !Catalog["capture"].Contains(step.Kind))
                 return false;
         }
-        return true;
+        if (captures <= 1) return true;
+        // Solo un prefijo de propuestas distintas, sin operaciones intercaladas ni decisiones inusuales.
+        var group = steps.Take(captures).ToArray();
+        return group.All(s => s.ProposalId is not null && s.RequiresAdditionalConfirmation == false)
+            && group.Select(s => s.ProposalId).Distinct(StringComparer.Ordinal).Count() == captures
+            && group.Select(s => s.Kind).Distinct(StringComparer.Ordinal).Count() == captures;
     }
 
     public static string Digest(string token) =>
@@ -101,14 +107,15 @@ public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalToke
         if (frame is null)
         {
             if (input.Operation != "start" || !PilotRules.Screen(input.Screen)) throw Conflict();
-            next = new(revision, input.Screen!, []);
+            next = new(revision, input.Screen!, [], SupportsBatch: input.SupportsBatch);
         }
         else if (input.Operation == "publish" && publication is not null && frame.Steps.Length == 0)
         {
-            if (!PilotRules.Valid(publication)) throw VitaCaptureRules.Invalid("steps", "VITA_PILOT_INVALID");
-            var pos = Array.FindIndex(publication, s => s.ProposalId is not null);
-            if (pos >= 0 && publication[pos].ProposalId is { } token)
+            if (!PilotRules.Valid(publication, frame.SupportsBatch))
+                throw VitaCaptureRules.Invalid("steps", "VITA_PILOT_INVALID");
+            for (var pos = 0; pos < publication.Length; pos++)
             {
+                if (publication[pos].ProposalId is not { } token) continue;
                 var original = tokens.Unprotect(token);
                 if (original.UserId != owner || original.PatientId != patient.Id ||
                     original.Channel != "vita_voice" || original.Data.Tool != publication[pos].Kind ||
@@ -134,15 +141,21 @@ public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalToke
                     }, JsonSerializerOptions.Web)
                 };
             }
-            next = new(revision, frame.Screen, publication, PublishedAtMs: clock.GetUtcNow().ToUnixTimeMilliseconds());
+            next = new(revision, frame.Screen, publication, PublishedAtMs: clock.GetUtcNow().ToUnixTimeMilliseconds(),
+                SupportsBatch: frame.SupportsBatch);
         }
         else if (input.Operation is "cancel" or "screen" && PilotRules.Screen(input.Screen) &&
             (input.Operation == "cancel" || frame.Steps.Length == 0))
-            next = new(revision, input.Screen!, []);
+            next = new(revision, input.Screen!, [], SupportsBatch: frame.SupportsBatch);
         else if (input.Operation == "ready" && PilotRules.Screen(input.Screen) &&
             frame.Steps.ElementAtOrDefault(frame.Index)?.ProposalId is { } pending && frame.Ready is null &&
             frame.Steps[frame.Index].ExpiresAt > clock.GetUtcNow())
-            next = frame with { Revision = revision, Screen = input.Screen!, Ready = PilotRules.Digest(pending) };
+        {
+            var proposals = frame.Steps.Where(s => s.ProposalId is not null).ToArray();
+            if (proposals.Any(s => s.ExpiresAt <= clock.GetUtcNow())) throw Conflict();
+            var summary = proposals.Length == 1 ? pending : string.Join("\n", proposals.Select(s => s.ProposalId));
+            next = frame with { Revision = revision, Screen = input.Screen!, Ready = PilotRules.Digest(summary) };
+        }
         else if (input.Operation == "mounted" && frame.Steps.ElementAtOrDefault(frame.Index) is { } step &&
             PilotRules.Screen(input.Screen) && (step.Destination == input.Screen ||
                 (step.Target is not null && input.Screen == frame.Screen) ||
@@ -150,8 +163,10 @@ public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalToke
         {
             if (step.ProposalId is { } proposalId &&
                 await sender.Send(new FindVitaReceipt(owner, proposalId), ct) is null) throw Conflict();
-            next = frame.Index + 1 == frame.Steps.Length ? new(revision, input.Screen!, [])
-                : frame with { Revision = revision, Index = frame.Index + 1, Screen = input.Screen!, Ready = null };
+            next = frame.Index + 1 == frame.Steps.Length
+                ? new(revision, input.Screen!, [], SupportsBatch: frame.SupportsBatch)
+                : frame with { Revision = revision, Index = frame.Index + 1, Screen = input.Screen!,
+                    Ready = frame.Steps[frame.Index + 1].ProposalId is not null ? frame.Ready : null };
         }
         else throw Conflict();
         if (!await store.ReplaceAsync(key, frame, next, ct)) throw Conflict();
