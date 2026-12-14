@@ -45,7 +45,10 @@ public sealed class Motor365PlanController(IPatientScopeGuard scope, IPatientSco
             var result = ai is { Enabled: true }
                 ? await ai.ReadDayAsync(patientId, requested, window, includeMenu, ct)
                 : await people.ReadCalendarDayAsync(patientId, requested, ct, window, includeMenu);
-            return Results.Ok(Motor365DayResponse.From(result));
+            var response = Motor365DayResponse.From(result);
+            if (personId == "me" && day is null && User.HasClaim("aud", "app"))
+                response = response with { Objective = result.Objective };
+            return Results.Ok(response);
         }
         catch (MotorException ex) { return MotorError(ex); }
     }
@@ -237,6 +240,9 @@ public sealed record Motor365DayResponse(int Day, int Today, DateOnly TodayLocal
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MotorPlanOverview? Overview { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MotorPlanObjective? Objective { get; init; }
 
     public IReadOnlyList<MotorText> Why { get; init; } = [];
     public bool LighterDinner { get; init; }

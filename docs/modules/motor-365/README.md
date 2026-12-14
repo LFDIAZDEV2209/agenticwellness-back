@@ -235,6 +235,15 @@ La [tabla de operaciones, roles, errores y gates](../../../.ai-coord/KAN130.md)
 documenta el contrato, la prueba optativa en BD efímera y las decisiones de
 integración pendientes.
 
+### Objetivo de Inicio
+
+La respuesta autorizada de la app a `GET /api/v1/people/me/plan` incluye
+`objective` con `goal` (`bajar`, `masa` o `def`), `initialWeightKg` y
+`targetWeightKg` opcional. El peso inicial pertenece al plan y se distingue
+de la medición del día (`measuredWeightKg`). Se usa la misma lectura del plan
+y se conservan los controles de acceso y bloqueo. Las rutas con día o
+identificador explícito y la vista ERP conservan su contrato anterior.
+
 ### Sesión de ejercicio del día (KAN-125)
 
 `GET /api/v1/people/me/plan` y la lectura equivalente por paciente para ERP

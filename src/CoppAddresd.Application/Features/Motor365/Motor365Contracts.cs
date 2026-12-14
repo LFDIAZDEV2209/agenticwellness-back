@@ -25,10 +25,15 @@ public sealed record MotorPersonDto(
     public DateOnly TodayLocalDate { get; init; }
     public string TimeZoneId { get; init; } = "";
 }
+public sealed record MotorPlanObjective(string Goal, decimal InitialWeightKg, decimal? TargetWeightKg);
+
 public sealed record MotorCalendarDay(int Day, int Today, DateOnly TodayLocalDate, DateOnly StartDate,
     string TimeZoneId, string State, string LogStatus, double? Adherence, double? MeasuredWeightKg, int Streak,
     int ParametersVersion, MotorExerciseSessionDto? Exercise, MotorNutritionTargets Nutrition)
 {
+    // Solo el contrato de la lectura propia decide exponer el objetivo.
+    [JsonIgnore]
+    public MotorPlanObjective? Objective { get; init; }
     public IReadOnlyList<MotorText> Why { get; init; } = [];
     public bool LighterDinner { get; init; }
     public MotorSyncSnapshot? Sync { get; init; }

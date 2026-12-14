@@ -393,6 +393,7 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             new(value.Targets.Kcal, value.Targets.Protein, value.Targets.Carbs, value.Targets.Fat,
                 value.FiberGrams, value.WaterMl))
         {
+            Objective = new(view.Person.Goal, view.Person.W0, view.Person.Target),
             Why = MotorProjection.Reasons(value),
             RequiresLiveContentReview = computation.RequiresLiveContentReview,
             ContentVersions = computation.Catalogs?.Versions,

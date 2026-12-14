@@ -1,4 +1,9 @@
 using System.Text.Json;
+using System.Security.Claims;
+using CoppAddresd.Api.Controllers;
+using CoppAddresd.Application.Features.Wellness365;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Domain.Wellness365;
@@ -52,6 +57,43 @@ public sealed class Motor365HandlerTests
         Assert.Empty(result.Exercise.Items);
         Assert.Equal(4, result.Menu!.Count);
         Assert.All(result.Menu, meal => Assert.NotEmpty(meal.Items));
+    }
+
+    [Fact]
+    public async Task Solo_el_plan_actual_propio_incluye_el_objetivo_persistido()
+    {
+        SetUp();
+        PlanRead<(Motor365Person, MotorData, MotorPersonDto, Motor365EngineParams?, MotorServingCatalogs?, IReadOnlyList<Motor365EngineEvent>?)>();
+        var data = Existing();
+        data.Person!.Goal = WellnessGoal.GainMuscle;
+        data.Person.TargetWeightKg = 79.5m;
+        store.LoadAsync(id, true, Arg.Any<CancellationToken>()).Returns(data);
+        var patient = Substitute.For<IPatientScopeActor>();
+        patient.UserId.Returns(user);
+        var controller = new Motor365PlanController(scope, patient, new(store, actor, scope, clock),
+            Substitute.For<IWellnessPlanGate>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("aud", "app")], "test"))
+            } }
+        };
+        async Task<JsonElement> Read(string person, string? day)
+        {
+            var result = await controller.Get(person, day, default);
+            var body = Assert.IsType<Motor365DayResponse>(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
+            return JsonSerializer.SerializeToElement(body, JsonSerializerOptions.Web);
+        }
+
+        var objective = (await Read("me", null)).GetProperty("objective");
+        Assert.Equal(3, objective.EnumerateObject().Count());
+        Assert.Equal("masa", objective.GetProperty("goal").GetString());
+        Assert.Equal(75m, objective.GetProperty("initialWeightKg").GetDecimal());
+        Assert.Equal(79.5m, objective.GetProperty("targetWeightKg").GetDecimal());
+        Assert.False((await Read("me", "1")).TryGetProperty("objective", out _));
+        Assert.False((await Read(id.ToString(), null)).TryGetProperty("objective", out _));
+        Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await controller.Get(Guid.NewGuid().ToString(), null, default)).StatusCode);
     }
 
     [Fact]
