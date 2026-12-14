@@ -9,6 +9,10 @@ namespace CoppAddresd.Api.Controllers;
 [System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record VitaPatientConfirmation(string ProposalId, bool Confirmed, bool ConfirmedUnusual = false);
 
+/// <summary>Identificador protegido en cuerpo para que nunca aparezca en una URL.</summary>
+[System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record VitaReceiptLookup(string ProposalId);
+
 /// <summary>Fachada de Vita para el paciente autenticado; no acepta identidades del cliente.</summary>
 [ApiController]
 [Route("api/v1/vita/me")]
@@ -41,6 +45,21 @@ public sealed class VitaController(ISender sender, IConfiguration configuration)
         {
             return NoContent();
         }
+    }
+
+    /// <summary>Consulta de solo lectura tras una interrupción o pérdida de respuesta.</summary>
+    [HttpPost("capture/receipt")]
+    public async Task<ActionResult<VitaCaptureReceiptDto>> Receipt(
+        [FromBody] VitaReceiptLookup request, CancellationToken ct)
+    {
+        if (UserId is not { } userId) return Forbid();
+        if (!configuration.GetValue<bool>("Vita:InternalEnabled") ||
+            !configuration.GetValue<bool>("Vita:CaptureEnabled") ||
+            !configuration.GetValue<bool>("Vita:PilotEnabled")) return NotFound();
+        if (string.IsNullOrWhiteSpace(request.ProposalId) ||
+            request.ProposalId.Length > VitaCaptureRules.MaxTokenLength) return BadRequest();
+        var receipt = await sender.Send(new FindVitaReceipt(userId, request.ProposalId), ct);
+        return receipt is null ? NoContent() : Ok(receipt);
     }
 
     /// <summary>El botón y la voz confirman la misma propuesta protegida y comparten el recibo.</summary>

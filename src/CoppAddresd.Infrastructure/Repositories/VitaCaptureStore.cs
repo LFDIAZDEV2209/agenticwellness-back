@@ -21,10 +21,23 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
     public async Task ValidateMeasurementAsync(Guid patientId, VitaCaptureData data, CancellationToken ct)
         => await ResolveMeasurementAsync(patientId, data, ct);
 
-    public async Task<VitaCaptureCommit> ConfirmAsync(VitaCaptureProposal proposal, CancellationToken ct)
+    /// <summary>Consulta sin efectos. Solo una propuesta con la misma carga puede acreditar el paso.</summary>
+    public async Task<VitaCaptureReceiptDto?> FindReceiptAsync(VitaCaptureProposal proposal, CancellationToken ct)
     {
-        var data = proposal.Data;
-        var patientId = proposal.PatientId;
+        if (VitaCaptureRules.RequiresMedicationAccess(proposal.Data.Tool) &&
+            !(await medications.GetAccessAsync(proposal.PatientId, ct)).Enabled)
+            throw new ForbiddenException("VITA_MEDICATIONS_FORBIDDEN");
+        var receipt = await db.VitaWriteReceipts.AsNoTracking().SingleOrDefaultAsync(r =>
+            r.PatientId == proposal.PatientId && r.Channel == proposal.Channel &&
+            r.TurnId == proposal.TurnId && r.ToolName == proposal.Data.Tool, ct);
+        if (receipt is null) return null;
+        if (receipt.RequestHash != RequestHash(proposal.Data))
+            throw new BusinessRuleViolationException("VITA_CAPTURE_IDEMPOTENCY_CONFLICT");
+        return ToResult(receipt);
+    }
+
+    private static string RequestHash(VitaCaptureData data)
+    {
         var hash = data.Protocol is not null || data.Tool is VitaCaptureRules.Symptom or VitaCaptureRules.Snooze or VitaCaptureRules.Prn
             ? VitaVersions.Hash(data) : data.Tool == VitaCaptureRules.Water ? VitaVersions.Hash(new
         {
@@ -42,6 +55,14 @@ public sealed class VitaCaptureStore(AppDbContext db, IClinicalMeasurementReposi
         });
         if (data.Program?.Meal?.Items is { Length: > 0 } items)
             hash = VitaVersions.Hash(new { hash, items });
+        return hash;
+    }
+
+    public async Task<VitaCaptureCommit> ConfirmAsync(VitaCaptureProposal proposal, CancellationToken ct)
+    {
+        var data = proposal.Data;
+        var patientId = proposal.PatientId;
+        var hash = RequestHash(data);
         int? adjustments = null;
         var result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
         {

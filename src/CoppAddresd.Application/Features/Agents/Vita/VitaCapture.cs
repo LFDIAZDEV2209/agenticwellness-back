@@ -75,6 +75,8 @@ public interface IVitaCaptureProposalTokens
 
 public interface IVitaCaptureStore
 {
+    /// <summary>Recupera el comprobante de la operación sin repetir la escritura.</summary>
+    Task<VitaCaptureReceiptDto?> FindReceiptAsync(VitaCaptureProposal proposal, CancellationToken ct);
     Task ValidateMeasurementAsync(Guid patientId, VitaCaptureData data, CancellationToken ct);
     Task<VitaCaptureCommit> ConfirmAsync(VitaCaptureProposal proposal, CancellationToken ct);
 }
