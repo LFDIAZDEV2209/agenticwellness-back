@@ -61,7 +61,11 @@ public sealed class PutMotorLogHandler(MotorPeople people) : IRequestHandler<Put
 }
 
 internal sealed record MotorView(MotorPersonDto Person, int Day, IReadOnlyList<Motor365DailyLog> Logs,
-    IReadOnlyList<Motor365EngineEvent>? WeeklyHistory = null);
+    IReadOnlyList<Motor365EngineEvent>? WeeklyHistory = null)
+{
+    // Historial completo de ritmos; los límites de Acelerar cuentan todo lo guardado.
+    public IReadOnlyList<Motor365PaceChange> PaceChanges { get; init; } = [];
+}
 internal sealed record MotorCalculation(WellnessProfile Profile, WellnessSimulation Result, int Version,
     bool RequiresLiveContentReview, MotorServingCatalogs? Catalogs);
 
@@ -300,7 +304,8 @@ public sealed partial class MotorPeople(IMotor365Store store, IMotor365Actor act
                 var history = await ReadSyncWeeklyHistoryAsync(person.PatientId, requestedDay ?? dto.Day, historyDays, token);
                 return (person, data, dto, parameters, catalogs, history);
             }, ct);
-            var result = project(new(inputs.dto, inputs.dto.Day, inputs.data.Logs, inputs.history), Calculate(inputs.person, inputs.data, inputs.dto.Day,
+            var view = new MotorView(inputs.dto, inputs.dto.Day, inputs.data.Logs, inputs.history) { PaceChanges = inputs.data.PaceChanges };
+            var result = project(view, Calculate(inputs.person, inputs.data, inputs.dto.Day,
                 inputs.parameters, ct, includeProjections, includeCurrentWeek, inputs.catalogs));
             if (!includeProjections && inputs.parameters is not null && inputs.catalogs?.Governed != true) snapshots?.TryEnqueue(id);
             return result;

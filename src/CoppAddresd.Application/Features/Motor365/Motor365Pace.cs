@@ -19,7 +19,8 @@ public sealed record MotorPaceChangeInput(string To, int Ver, bool Acknowledged)
 public sealed partial class MotorPeople
 {
     public Task<MotorPaceReview> ReviewPaceAsync(Guid id, CancellationToken ct) =>
-        CalculateAsync(id, (view, calculation) => BuildPaceReview(view.Person, calculation, ct), ct, operation: "pace");
+        CalculateAsync(id, (view, calculation) => BuildPaceReview(view.Person, view.PaceChanges, calculation, ct), ct,
+            operation: "pace");
 
     public async Task<MotorPaceReview> ChangePaceAsync(Guid id, MotorPaceChangeInput input, CancellationToken ct)
     {
@@ -38,7 +39,7 @@ public sealed partial class MotorPeople
             var parameters = await ServingParamsAsync(person.Goal, now, token);
             var catalogs = await ServingCatalogsAsync(person.Goal, now, token);
             var calculation = Calculate(person, data, dto.Day, parameters, token, catalogs: catalogs);
-            var before = BuildPaceReview(dto, calculation, token);
+            var before = BuildPaceReview(dto, data.PaceChanges, calculation, token);
             var (option, blockers) = before.Faster?.Pace == input.To ? (before.Faster, before.FasterBlockers)
                 : before.Slower?.Pace == input.To ? (before.Slower, before.SlowerBlockers)
                 : (null, (IReadOnlyList<string>)["unavailable_pace"]);
@@ -61,19 +62,21 @@ public sealed partial class MotorPeople
             adjustments = await PublishRevisionAsync(person, data, dto.Day, dto.Day, now, actor.UserId, token, priorProfile);
             Audit(person.PatientId, target > change.FromPace ? "person.pace.faster" : "person.pace.slower", now);
             var after = Calculate(person, data, dto.Day, parameters, token, catalogs: catalogs);
-            return BuildPaceReview(dto with { Ver = person.PlanVersion }, after, token);
+            return BuildPaceReview(dto with { Ver = person.PlanVersion }, data.PaceChanges, after, token);
         }, ct);
         EnqueueAfterWrite(id, adjustments);
         return review;
     }
 
-    internal static MotorPaceReview BuildPaceReview(MotorPersonDto person, MotorCalculation calculation, CancellationToken ct)
+    internal static MotorPaceReview BuildPaceReview(MotorPersonDto person, IReadOnlyList<Motor365PaceChange> saved,
+        MotorCalculation calculation, CancellationToken ct)
     {
         var profile = calculation.Profile;
         var result = calculation.Result;
         var today = person.Day;
         var fromDay = Math.Min(today + 1, WellnessEngine.PlanLength);
-        var steps = PaceSteps(profile);
+        // Los límites cuentan todo lo guardado: rehacer el objetivo no devuelve aceleraciones ni acorta la espera.
+        var steps = saved.Select(change => new WellnessPaceStep(change.FromDay, change.FromPace, change.ToPace)).ToArray();
         var pace = profile.PaceOn(fromDay);
         var floor = WellnessEngine.CalorieFloor(profile);
         var current = PaceOption(person, profile, result, pace, today, fromDay);
@@ -109,8 +112,8 @@ public sealed partial class MotorPeople
         }
     }
 
-    // El historial solo vale si encadena ritmos y termina en el ritmo vigente del perfil.
-    // Un objetivo nuevo o un ritmo editado en el formulario reinicia el plan desde ese ritmo.
+    // El motor solo sigue el historial si encadena ritmos y termina en el ritmo vigente del perfil.
+    // Un objetivo nuevo o un ritmo editado en el formulario calcula el plan desde ese ritmo.
     private static WellnessProfile WithPaceHistory(WellnessProfile profile, Motor365Person person,
         IReadOnlyList<Motor365PaceChange> changes)
     {
@@ -125,18 +128,6 @@ public sealed partial class MotorPeople
             Pace = changes[0].FromPace,
             PaceChanges = [.. changes.Select(change => new WellnessPaceChange(change.FromDay, change.ToPace))],
         };
-    }
-
-    private static IReadOnlyList<WellnessPaceStep> PaceSteps(WellnessProfile profile)
-    {
-        var steps = new List<WellnessPaceStep>();
-        var pace = profile.Pace;
-        foreach (var change in profile.PaceChanges)
-        {
-            if (change.Pace != pace) steps.Add(new(change.FromDay, pace, change.Pace));
-            pace = change.Pace;
-        }
-        return steps;
     }
 
     private static MotorPaceOption PaceOption(MotorPersonDto person, WellnessProfile profile, WellnessSimulation simulation,

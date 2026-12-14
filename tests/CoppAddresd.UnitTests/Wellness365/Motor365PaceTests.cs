@@ -201,7 +201,7 @@ public sealed class Motor365PaceTests
     }
 
     [Fact]
-    public async Task A_new_objective_from_the_form_starts_the_plan_from_its_own_pace()
+    public async Task Editing_the_pace_in_the_form_does_not_give_speed_ups_back()
     {
         SetUp();
         PlanRead();
@@ -221,8 +221,11 @@ public sealed class Motor365PaceTests
         data.Person!.Pace = WellnessPace.Moderate;
         Assert.Equal(1, (await people.ReviewPaceAsync(id, default)).AccelerationsUsed);
 
+        // El motor calcula desde el ritmo del formulario, pero el uso ya gastado sigue contando.
         data.Person.Pace = WellnessPace.Slow;
-        Assert.Equal(0, (await people.ReviewPaceAsync(id, default)).AccelerationsUsed);
+        var edited = await people.ReviewPaceAsync(id, default);
+        Assert.Equal("s", edited.Current.Pace);
+        Assert.Equal(1, edited.AccelerationsUsed);
     }
 
     private static WellnessPaceInputs Inputs(int today = 30, IReadOnlyList<WellnessPaceStep>? history = null,
