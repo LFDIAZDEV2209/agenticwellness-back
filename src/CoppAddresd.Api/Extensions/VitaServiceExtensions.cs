@@ -4,6 +4,9 @@ using CoppAddresd.Infrastructure.Repositories;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Api.Security;
 using CoppAddresd.Infrastructure.Services;
+using Microsoft.AspNetCore.DataProtection;
+using StackExchange.Redis;
+using CoppAddresd.Infrastructure.Cache;
 
 namespace CoppAddresd.Api.Extensions;
 
@@ -12,6 +15,16 @@ public static class VitaServiceExtensions
     public static IServiceCollection AddVita(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<VitaPatientAccess>();
+        if (configuration.GetValue<bool>("Vita:PilotEnabled"))
+        {
+            services.AddScoped<VitaPilot>();
+            services.AddScoped<IPilotStore>(sp =>
+            {
+                var protector = sp.GetRequiredService<IDataProtectionProvider>().CreateProtector("Vita.Pilot.v1");
+                return new VitaPilotStore(sp.GetRequiredService<IConnectionMultiplexer>(),
+                    value => protector.Protect(value), value => protector.Unprotect(value));
+            });
+        }
         services.AddScoped<CoppAddresd.Application.Features.Chat.IVitaNudges, VitaNudges>();
         if (configuration.GetValue<bool>("Vita:VoiceFirstMessageEnabled"))
             services.AddScoped<CoppAddresd.Application.Features.Chat.VitaGreeting>();

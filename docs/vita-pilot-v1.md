@@ -1,5 +1,9 @@
 # Agentic Wellness · Piloto de Vita v1
 
+La app autenticada usa POST /api/v1/vita/me/pilot con sessionId de la llamada, operation, revision y screen. start parte de 0. read responde 204 si no hay revisión más reciente. screen actualiza solo en reposo. ready acredita que se montó el resumen y mounted acredita la vista, comprobando además el recibo en servidor si es una captura. cancel invalida la revisión y retira los pasos. Un conflicto exige releer sin reproducir el plan automáticamente.
+
+El runtime usa POST /api/v1/internal/vita/pilot/context y /publish con autenticación interna y userId del turno. La publicación exige la revisión exacta anterior. No enviar estas rutas al proveedor. La sesión permanece cinco minutos en Valkey protegida por Data Protection con anillo compartido. No hay sustituto en memoria. Se requieren Vita:InternalEnabled, Vita:CaptureEnabled, Vita:PilotEnabled y VITA_PILOT_ENABLED en AI, además del cliente habilitado. Desactivar el piloto conserva v2.
+
 Optativo. Con Vita:PilotEnabled apagado, sin consentimiento o sin negociación se mantiene v2 y se ignoran planes. Los pasos son intenciones, no clics. F1 permite navigate de destino cerrado o capture_proposal v2 y hasta cinco pasos en orden de lista, sin saltos. Los controles del piloto solo despliegan la propuesta recibida. Ninguna acción tipada autoriza guardar.
 
 Ejemplo de plan sintético. La revisión es monotónica por sesión. El índice de lista identifica el paso en esa revisión.
