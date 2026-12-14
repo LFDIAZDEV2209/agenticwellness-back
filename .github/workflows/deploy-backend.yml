@@ -269,6 +269,8 @@ jobs:
           AUTH_ACTIVATION_TRANSPORT: ${{ vars.AUTH_ACTIVATION_TRANSPORT_DEV || 'Smtp' }}
           AUTH_EMAIL_TRANSPORT: ${{ vars.AUTH_EMAIL_TRANSPORT_DEV || 'Smtp' }}
           PAID_PUBLIC_DEMO_CHECKOUT: ${{ vars.PAID_PUBLIC_DEMO_CHECKOUT || 'false' }}
+          VITA_PILOT_ENABLED: ${{ vars.VITA_PILOT_ENABLED || 'true' }}
+          VITA_CAPTURE_ENABLED: ${{ vars.VITA_CAPTURE_ENABLED || 'true' }}
         run: |
           TD_NAME="agenticwellness-${{ matrix.service }}"
           TASK_DEF_JSON=$(aws ecs describe-task-definition --task-definition "$TD_NAME" --region "${{ env.AWS_REGION }}" --query "taskDefinition" --output json)
@@ -285,6 +287,16 @@ jobs:
           fi
           if [ "${{ matrix.service }}" = "api" ]; then
             # Referencias al secret; nunca leer valores en el runner ni en sus logs.
+            for flag in "$VITA_PILOT_ENABLED" "$VITA_CAPTURE_ENABLED"; do
+              case "$flag" in true|false) ;; *) echo "::error::Bandera Vita inválida"; exit 1 ;; esac
+            done
+            EXTRA_ENV=$(jq -c --arg pilot "$VITA_PILOT_ENABLED" --arg capture "$VITA_CAPTURE_ENABLED" \
+              '. + [{name:"Vita__PilotEnabled",value:$pilot},{name:"Vita__CaptureEnabled",value:$capture}]' <<< "$EXTRA_ENV")
+            EXTRA_SECRETS=$(jq -ce '
+              (map(select(.name == "Vita__TaskProposalSecret")) | first | .valueFrom) as $source |
+              if ($source | endswith(":task_proposal_secret::")) then
+                . + [{name:"Vita__CaptureProposalSecret",valueFrom:($source | sub(":task_proposal_secret::$";":capture_proposal_secret::"))}]
+              else error("Falta referencia de Secrets Manager para Vita") end' <<< "$EXTRA_SECRETS")
             WA_ENABLED="${{ vars.WHATSAPP_ENABLED_DEV || '0' }}"
             WA_REMINDERS="${{ vars.WHATSAPP_REMINDERS_ENABLED_DEV || 'false' }}"
             MEDICATIONS_ENABLED="${{ vars.MEDICATIONS_ENABLED_DEV || 'false' }}"
