@@ -52,6 +52,37 @@ namespace CoppAddresd.Infrastructure.Migrations
                 schema: "app",
                 table: "engine_pace_change",
                 columns: new[] { "person_id", "changed_at" });
+
+            // Mismo trato que engine_pause_day: el API solo lee e inserta, cada organización ve a sus
+            // pacientes y cada cambio queda auditado. Condicional porque las bases parciales de prueba
+            // no instalan el rol ni las funciones de aislamiento.
+            migrationBuilder.Sql("""
+                DO $pace_acl$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_user') THEN
+                        REVOKE UPDATE, DELETE, TRUNCATE ON app.engine_pace_change FROM app_user;
+                        GRANT SELECT, INSERT ON app.engine_pace_change TO app_user;
+                    END IF;
+                    IF to_regprocedure('app.health_system()') IS NOT NULL THEN
+                        ALTER TABLE app.engine_pace_change ENABLE ROW LEVEL SECURITY;
+                        ALTER TABLE app.engine_pace_change FORCE ROW LEVEL SECURITY;
+                        CREATE POLICY health_visible ON app.engine_pace_change
+                            USING (app.health_system() OR EXISTS (
+                                SELECT 1 FROM app.person p WHERE p.patient_id = engine_pace_change.person_id))
+                            WITH CHECK (app.health_system() OR EXISTS (
+                                SELECT 1 FROM app.person p WHERE p.patient_id = engine_pace_change.person_id));
+                        CREATE POLICY health_insert ON app.engine_pace_change AS RESTRICTIVE
+                            FOR INSERT WITH CHECK (app.health_can_write());
+                        CREATE POLICY health_update ON app.engine_pace_change AS RESTRICTIVE
+                            FOR UPDATE USING (app.health_can_write()) WITH CHECK (app.health_can_write());
+                        CREATE POLICY health_delete ON app.engine_pace_change AS RESTRICTIVE
+                            FOR DELETE USING (app.health_can_write());
+                        CREATE TRIGGER kan155_health_changes AFTER INSERT OR UPDATE OR DELETE ON app.engine_pace_change
+                            FOR EACH ROW EXECUTE FUNCTION audit.health_change('id', 'person_id', '');
+                    END IF;
+                END;
+                $pace_acl$;
+                """);
         }
 
         /// <inheritdoc />
