@@ -7,14 +7,15 @@ const api = 'http://127.0.0.1:51391';
 const erp = process.env.COP_KAN130_ERP_DIR;
 module.exports = defineConfig({
   workers: 1,
-  testMatch: 'kan133.spec.cjs',
+  testMatch: ['kan133.spec.cjs', 'motor-pace.spec.cjs'],
   use: { baseURL: api, trace: 'retain-on-failure' },
   webServer: [{
     command: 'dotnet run -c Release' + (process.env.COP_KAN133_NO_BUILD ? ' --no-build' : '') +
       ' --no-launch-profile --urls ' + api,
     url: api + '/fixture',
     timeout: 180_000,
-    env: { Logging__LogLevel__Default: 'Warning' },
+    // El ritmo comparte límite de solicitudes con el ajuste; el contrato hace varias seguidas.
+    env: { Logging__LogLevel__Default: 'Warning', Motor365Ai__RequestsPerMinute: '100' },
   }, ...(erp ? [{
     command: 'node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 51393',
     cwd: erp,

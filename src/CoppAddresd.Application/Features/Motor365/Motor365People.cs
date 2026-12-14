@@ -61,12 +61,16 @@ public sealed class PutMotorLogHandler(MotorPeople people) : IRequestHandler<Put
 }
 
 internal sealed record MotorView(MotorPersonDto Person, int Day, IReadOnlyList<Motor365DailyLog> Logs,
-    IReadOnlyList<Motor365EngineEvent>? WeeklyHistory = null);
+    IReadOnlyList<Motor365EngineEvent>? WeeklyHistory = null)
+{
+    // Historial completo de ritmos; los límites de Acelerar cuentan todo lo guardado.
+    public IReadOnlyList<Motor365PaceChange> PaceChanges { get; init; } = [];
+}
 internal sealed record MotorCalculation(WellnessProfile Profile, WellnessSimulation Result, int Version,
     bool RequiresLiveContentReview, MotorServingCatalogs? Catalogs);
 
 /// <summary>Orquesta el perfil propio o asignado y el cálculo versionado del motor.</summary>
-public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPatientScopeGuard scope, TimeProvider clock,
+public sealed partial class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPatientScopeGuard scope, TimeProvider clock,
     IMotor365SnapshotQueue? snapshots = null, Motor365Telemetry? telemetry = null, IProtocolRewards? protocolRewards = null,
     Motor365ContentPublication? publication = null,
     CoppAddresd.Application.Features.VitaProactive.IVitaProactiveEventQueue? proactiveQueue = null,
@@ -162,7 +166,10 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
             }
             if (receipt is not null && receipt != data.Receipts)
                 await store.LinkReceiptsAsync(subject.Id, receipt, now, token);
-            data = new(person, screening, approved, receipt, logbook.Values.ToArray(), data.BirthDate);
+            data = new(person, screening, approved, receipt, logbook.Values.ToArray(), data.BirthDate)
+            {
+                PaceChanges = data.PaceChanges
+            };
             var status = Status(person, data, day);
             if (status.Ok)
                 adjustments = await PublishRevisionAsync(person, data, day, firstChangedDay ?? day, now,
@@ -297,7 +304,8 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
                 var history = await ReadSyncWeeklyHistoryAsync(person.PatientId, requestedDay ?? dto.Day, historyDays, token);
                 return (person, data, dto, parameters, catalogs, history);
             }, ct);
-            var result = project(new(inputs.dto, inputs.dto.Day, inputs.data.Logs, inputs.history), Calculate(inputs.person, inputs.data, inputs.dto.Day,
+            var view = new MotorView(inputs.dto, inputs.dto.Day, inputs.data.Logs, inputs.history) { PaceChanges = inputs.data.PaceChanges };
+            var result = project(view, Calculate(inputs.person, inputs.data, inputs.dto.Day,
                 inputs.parameters, ct, includeProjections, includeCurrentWeek, inputs.catalogs));
             if (!includeProjections && inputs.parameters is not null && inputs.catalogs?.Governed != true) snapshots?.TryEnqueue(id);
             return result;
@@ -768,7 +776,7 @@ public sealed class MotorPeople(IMotor365Store store, IMotor365Actor actor, IPat
     }
 
     private static WellnessProfile RecordedProfile(Motor365Person person, MotorData data, int day) =>
-        Profile(person, day, data.BirthDate) with
+        WithPaceHistory(Profile(person, day, data.BirthDate), person, data.PaceChanges) with
         {
             Logs = data.Logs.ToDictionary(log => log.Day, log =>
                 new WellnessDailyLog((double)log.Adherence, (double)log.SleepHours, log.Energy, log.Pain,

@@ -185,6 +185,39 @@ internal sealed class Motor365PauseDayConfiguration : IEntityTypeConfiguration<M
     }
 }
 
+internal sealed class Motor365PaceChangeConfiguration : IEntityTypeConfiguration<Motor365PaceChange>
+{
+    public void Configure(EntityTypeBuilder<Motor365PaceChange> builder)
+    {
+        builder.ToTable("engine_pace_change", "app", table =>
+        {
+            table.HasCheckConstraint("ck_motor365_pace_change_day", "from_day BETWEEN 2 AND 365");
+            table.HasCheckConstraint("ck_motor365_pace_change_goal", "goal IN ('LoseWeight', 'GainMuscle', 'Tone')");
+            table.HasCheckConstraint("ck_motor365_pace_change_pace",
+                "from_pace IN ('Slow', 'Moderate', 'Maximum') AND to_pace IN ('Slow', 'Moderate', 'Maximum') AND from_pace <> to_pace");
+            table.HasCheckConstraint("ck_motor365_pace_change_kcal", "previous_kcal > 0 AND next_kcal > 0");
+            table.HasCheckConstraint("ck_motor365_pace_change_plan_version", "plan_version >= 1");
+        });
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        builder.Property(x => x.PersonId).HasColumnName("person_id");
+        builder.Property(x => x.FromDay).HasColumnName("from_day");
+        builder.Property(x => x.Goal).HasColumnName("goal").HasConversion<string>().HasMaxLength(16);
+        builder.Property(x => x.FromPace).HasColumnName("from_pace").HasConversion<string>().HasMaxLength(12);
+        builder.Property(x => x.ToPace).HasColumnName("to_pace").HasConversion<string>().HasMaxLength(12);
+        builder.Property(x => x.PreviousKcal).HasColumnName("previous_kcal");
+        builder.Property(x => x.NextKcal).HasColumnName("next_kcal");
+        builder.Property(x => x.PreviousGoalDay).HasColumnName("previous_goal_day");
+        builder.Property(x => x.NextGoalDay).HasColumnName("next_goal_day");
+        builder.Property(x => x.PlanVersion).HasColumnName("plan_version");
+        builder.Property(x => x.ActorUserId).HasColumnName("actor_user_id");
+        builder.Property(x => x.ChangedAt).HasColumnName("changed_at");
+        builder.HasIndex(x => new { x.PersonId, x.ChangedAt });
+        builder.HasOne<Motor365Person>().WithMany().HasForeignKey(x => x.PersonId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal sealed class Motor365EngineParamsConfiguration : IEntityTypeConfiguration<Motor365EngineParams>
 {
     public void Configure(EntityTypeBuilder<Motor365EngineParams> builder)

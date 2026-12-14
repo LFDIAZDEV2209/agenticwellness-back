@@ -72,6 +72,9 @@ public sealed class Motor365ContractPostgresTests
             var latest = ids.Single(id => id.EndsWith("_AddMotor365PauseDays", StringComparison.Ordinal));
             await db.Database.ExecuteSqlRawAsync(db.GetService<IMigrator>().GenerateScript(ids[position - 1], latest,
                 MigrationsSqlGenerationOptions.NoTransactions), ct);
+            var paces = Array.FindIndex(ids, x => x.EndsWith("_AddMotor365PaceChanges", StringComparison.Ordinal));
+            await db.Database.ExecuteSqlRawAsync(db.GetService<IMigrator>().GenerateScript(ids[paces - 1], ids[paces],
+                MigrationsSqlGenerationOptions.NoTransactions), ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO app.patient_profiles (id, user_id, first_name, last_name, timezone, status)
                 VALUES ({patient}, {user}, 'Prueba', 'Motor', 'America/Bogota', 'Activo')

@@ -273,6 +273,9 @@ public sealed class PaidWellnessJourneyPersistenceTests
             var pauseDays = migrations.Single(id => id.EndsWith("_AddMotor365PauseDays", StringComparison.Ordinal));
             await db.Database.ExecuteSqlRawAsync(db.GetService<IMigrator>().GenerateScript(
                 migrations[index - 1], pauseDays, MigrationsSqlGenerationOptions.NoTransactions));
+            var paces = Array.FindIndex(migrations, id => id.EndsWith("_AddMotor365PaceChanges", StringComparison.Ordinal));
+            await db.Database.ExecuteSqlRawAsync(db.GetService<IMigrator>().GenerateScript(
+                migrations[paces - 1], migrations[paces], MigrationsSqlGenerationOptions.NoTransactions));
             await run(db);
         }
         finally

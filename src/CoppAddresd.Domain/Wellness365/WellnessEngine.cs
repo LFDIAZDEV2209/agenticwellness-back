@@ -75,7 +75,6 @@ public static class WellnessEngine
         var weight = profile.InitialWeightKg;
         var observedWeight = weight;
         double adjustment = 0;
-        var share = WellnessRules.TargetShare(profile);
         var activity = WellnessRules.ActivityMultiplier(profile.ActivityLevel);
         var gain = profile.Goal == WellnessGoal.GainMuscle;
         var reached = false;
@@ -132,6 +131,7 @@ public static class WellnessEngine
             }
 
             var tdee = BasalMetabolicRate(profile, weight) * activity;
+            var share = WellnessRules.TargetShare(profile, day);
             var baseCalories = mode == WellnessMode.Main ? tdee * (gain ? 1 + share : 1 - share) : tdee;
             var cap = tdee * WellnessRules.AdjustmentCap;
             var cappedAdjustment = Math.Max(-cap, Math.Min(cap, adjustment));
@@ -231,7 +231,7 @@ public static class WellnessEngine
     public static (double Floor, double Ceiling) AiCalorieBounds(WellnessProfile profile, WellnessDay day)
     {
         var tdee = BasalMetabolicRate(profile, day.WeightKg) * WellnessRules.ActivityMultiplier(profile.ActivityLevel);
-        var share = WellnessRules.TargetShare(profile);
+        var share = WellnessRules.TargetShare(profile, day.Day);
         var baseline = day.Mode == WellnessMode.Main
             ? tdee * (profile.Goal == WellnessGoal.GainMuscle ? 1 + share : 1 - share)
             : tdee;

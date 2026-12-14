@@ -12582,6 +12582,84 @@ namespace CoppAddresd.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CoppAddresd.Domain.Wellness365.Motor365PaceChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<int>("FromDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_day");
+
+                    b.Property<string>("FromPace")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("from_pace");
+
+                    b.Property<string>("Goal")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("goal");
+
+                    b.Property<int?>("NextGoalDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("next_goal_day");
+
+                    b.Property<int>("NextKcal")
+                        .HasColumnType("integer")
+                        .HasColumnName("next_kcal");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<int>("PlanVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("plan_version");
+
+                    b.Property<int?>("PreviousGoalDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("previous_goal_day");
+
+                    b.Property<int>("PreviousKcal")
+                        .HasColumnType("integer")
+                        .HasColumnName("previous_kcal");
+
+                    b.Property<string>("ToPace")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("to_pace");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PersonId", "ChangedAt");
+
+                    b.ToTable("engine_pace_change", "app", t =>
+                        {
+                            t.HasCheckConstraint("ck_motor365_pace_change_day", "from_day BETWEEN 2 AND 365");
+
+                            t.HasCheckConstraint("ck_motor365_pace_change_goal", "goal IN ('LoseWeight', 'GainMuscle', 'Tone')");
+
+                            t.HasCheckConstraint("ck_motor365_pace_change_kcal", "previous_kcal > 0 AND next_kcal > 0");
+
+                            t.HasCheckConstraint("ck_motor365_pace_change_pace", "from_pace IN ('Slow', 'Moderate', 'Maximum') AND to_pace IN ('Slow', 'Moderate', 'Maximum') AND from_pace <> to_pace");
+
+                            t.HasCheckConstraint("ck_motor365_pace_change_plan_version", "plan_version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("CoppAddresd.Domain.Wellness365.Motor365ParameterDraft", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15447,6 +15525,15 @@ namespace CoppAddresd.Infrastructure.Migrations
                         .HasForeignKey("ParamsVersion", "EngineVer")
                         .HasPrincipalKey("Version", "EngineVer")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoppAddresd.Domain.Wellness365.Motor365PaceChange", b =>
+                {
+                    b.HasOne("CoppAddresd.Domain.Wellness365.Motor365Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

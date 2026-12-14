@@ -133,6 +133,50 @@ public sealed class Motor365PlanController(IPatientScopeGuard scope, IPatientSco
         return Results.Ok(await ai.ReadAuditAsync(patientId, day, after, limit, ct));
     }
 
+    [HttpGet("plan/pace")]
+    [EndpointSummary("Revisar el ritmo del plan: calorías y fecha estimada de la meta con cada ritmo posible")]
+    [ProducesResponseType<MotorPaceReview>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> GetPace(string personId, CancellationToken ct)
+    {
+        var (patientId, failure) = await ResolveAsync(personId, write: false, ct);
+        if (failure is not null) return failure;
+        var block = await gate.CheckAsync(patientId, ct);
+        if (block is not null) return Locked(block);
+        try { return Results.Ok(await people.ReviewPaceAsync(patientId, ct)); }
+        catch (MotorException ex) { return MotorError(ex); }
+    }
+
+    [HttpPost("plan/pace"), Authorize(Policy = PatientWritePolicy)]
+    [EnableRateLimiting(Motor365Api.AiAdjustmentRate)]
+    [RequestSizeLimit(1024)]
+    [EndpointSummary("Cambiar el ritmo del plan propio desde mañana, con confirmación explícita")]
+    [ProducesResponseType<MotorPaceReview>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> ChangePace(string personId, [FromBody] Motor365PaceRequest request, CancellationToken ct)
+    {
+        var (patientId, failure) = await ResolveAsync(personId, write: true, ct);
+        if (failure is not null) return failure;
+        var block = await gate.CheckAsync(patientId, ct);
+        if (block is not null) return Locked(block);
+        if (request is not { To: { } to, Ver: { } ver, Acknowledged: { } acknowledged })
+            return Results.BadRequest(new { error = "invalid_request" });
+        try { return Results.Ok(await people.ChangePaceAsync(patientId, new(to, ver, acknowledged), ct)); }
+        catch (MotorException ex) when (ex.Code is "acknowledgement_required" or "invalid_request")
+        {
+            return Results.BadRequest(new { error = ex.Code });
+        }
+        catch (MotorException ex) when (ex.Code == "pace_blocked")
+        {
+            return Results.UnprocessableEntity(new { error = ex.Code, blockers = ex.Issues.Select(issue => issue.Code) });
+        }
+        catch (MotorException ex) { return MotorError(ex); }
+    }
+
     [HttpGet("weekly-events")]
     [EndpointSummary("Consultar las decisiones semanales del Motor 365")]
     [ProducesResponseType<IReadOnlyList<MotorEventDto>>(StatusCodes.Status200OK)]
@@ -274,6 +318,11 @@ public sealed record Motor365DayResponse(int Day, int Today, DateOnly TodayLocal
             AiAdjustmentAvailable = day.AiAdjustmentAvailable, AiAdjustment = day.AiAdjustment,
         };
 }
+
+public sealed record Motor365PaceRequest(
+    [Required, StringLength(3)] string? To,
+    [Required, Range(1, int.MaxValue)] int? Ver,
+    [Required] bool? Acknowledged);
 
 public sealed record Motor365ClosureRequest(
     [Required] [property: JsonPropertyName("adh")] decimal? Adherence,
