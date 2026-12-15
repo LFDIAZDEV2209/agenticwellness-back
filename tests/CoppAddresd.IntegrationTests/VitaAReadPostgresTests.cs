@@ -9,6 +9,7 @@ using CoppAddresd.Application.Common;
 using CoppAddresd.Application.Common.Behaviors;
 using CoppAddresd.Application.Features.Agents.Vita;
 using CoppAddresd.Application.Features.Medications;
+using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Application.Features.Nutrition.Queries;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Domain.Entities;
@@ -549,7 +550,11 @@ public sealed partial class NutritionPlanWorkflowTests
         }
         builder.Services.AddVita(builder.Configuration);
         // El host aislado no registra Motor ni los proveedores de alimentos de producción.
-        builder.Services.AddSingleton(Substitute.For<IVitaMotorReader>());
+        // Autopilot usa el host aislado. Las pruebas con Motor365 real sustituyen este registro.
+        var motor = Substitute.For<IVitaMotorReader>();
+        motor.SettingsAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new MotorVitaSettings("bajar", "m", "s"));
+        builder.Services.AddSingleton(motor);
         builder.Services.AddSingleton(Substitute.For<INutritionProvider>());
         builder.Services.AddSingleton(Substitute.For<INutritionCalculator>());
         builder.Services.AddScoped<IMedicationControlStore, MedicationControlStore>();
