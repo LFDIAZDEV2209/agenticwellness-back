@@ -5,6 +5,7 @@ using CoppAddresd.Application.Features.Agents.Vita;
 using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Application.Features.Wellness365;
 using CoppAddresd.Application.Interfaces;
+using CoppAddresd.Application.Services.ProgramProgress;
 using CoppAddresd.Domain.Enums.HealthTests;
 using CoppAddresd.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -87,8 +88,30 @@ public sealed partial class NutritionPlanWorkflowTests
         Assert.Equal(1, await db.Motor365DailyLogs.CountAsync());
     }
 
+    [NutritionPostgresFact]
+    public async Task VitaContext_PostgresHttpResolvesDayAndProgressWithoutAnEnrollment()
+    {
+        await using var db = Context();
+        var patient = await PatientAsync(db);
+        await db.SaveChangesAsync();
+        await using var host = await VitaAHostAsync(configureServices: AddNextStepRepositories);
+        using var client = VitaAClient(host);
+        foreach (var scope in new[] { "day", "progress" })
+        {
+            var dto = await client.GetFromJsonAsync<VitaContextDto>(
+                $"{VitaARoute}/context?scope={scope}&userId={patient.UserId}");
+            Assert.Equal("empty", dto!.Status);
+            Assert.Empty(dto.Actions);
+        }
+    }
+
     private static void AddNextStepRepositories(IServiceCollection services)
     {
+        // El host de pruebas también atiende las consultas de contexto general.
+        services.AddScoped<IWellnessRepository, WellnessRepository>();
+        services.AddScoped<IProgramContentResolver, ProgramContentResolver>();
+        services.AddScoped<IPatientMeasurementRepository, PatientMeasurementRepository>();
+        services.AddSingleton(Substitute.For<INutritionPlanWorkflow>());
         services.AddScoped<IHealthTestRepository, HealthTestRepository>();
         services.AddScoped<IMotor365Store, Motor365Store>();
         services.AddSingleton(Substitute.For<IWellnessPlanGate>());
