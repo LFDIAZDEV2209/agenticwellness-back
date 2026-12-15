@@ -7,14 +7,16 @@ namespace CoppAddresd.Infrastructure.Repositories;
 
 public sealed partial class MedicationControlStore
 {
-    public async Task<MedicationWeekDto> WeekAsync(Guid patientId, DateOnly from, string timeZone, CancellationToken ct)
+    public Task<MedicationWeekDto> WeekAsync(Guid patientId, DateOnly from, string timeZone, CancellationToken ct) => TrackingAsync(patientId, from, 7, timeZone, ct);
+
+    public async Task<MedicationWeekDto> TrackingAsync(Guid patientId, DateOnly from, int days, string timeZone, CancellationToken ct)
     {
         var zone = MedicationControlService.Zone(timeZone);
         var patient = await db.PatientProfiles.AsNoTracking().Where(p => p.Id == patientId && p.DeletedAt == null)
             .Select(p => new MedicationPatientDto(p.Id, p.FirstName + " " + p.LastName, p.MedicalRecordNumber ?? "")).SingleOrDefaultAsync(ct) ?? throw Missing();
         var treatments = await TreatmentDtosAsync(patientId, ct);
         var required = treatments.Where(t => t.IsRequired).Select(t => t.Id).ToHashSet();
-        var projected = await ProjectDosesAsync(patientId, from, zone, ct, 7);
+        var projected = await ProjectDosesAsync(patientId, from, zone, ct, days);
         var now = Now;
         var doses = projected.Select(x => {
             var d = x.Dto;
@@ -24,7 +26,7 @@ public sealed partial class MedicationControlStore
                 : d.ScheduledAt.AddMinutes(60) < now ? "unrecorded" : "pending";
             return new MedicationTrackingDoseDto(d, DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(d.ScheduledAt, zone)), required.Contains(d.TreatmentId), timing, delay);
         }).ToArray();
-        var days = Enumerable.Range(0, 7).Select(i => {
+        var perDay = Enumerable.Range(0, days).Select(i => {
             var date = from.AddDays(i);
             var scheduled = doses.Where(d => d.LocalDate == date && d.IsRequired && d.Dose.Status != "cancelled").ToArray();
             var due = scheduled.Where(d => d.Dose.ScheduledAt <= now).ToArray();
@@ -32,7 +34,7 @@ public sealed partial class MedicationControlStore
             return new MedicationTrackingDayDto(date, scheduled.Length, due.Length, taken, due.Count(d => d.Dose.Status == "omitted"),
                 due.Count(d => d.Dose.Status == "pending"), due.Length == 0 ? null : (int)Math.Round(100m * taken / due.Length));
         }).ToArray();
-        return new(patient, from, from.AddDays(6), zone.Id, treatments, doses, days);
+        return new(patient, from, from.AddDays(days - 1), zone.Id, treatments, doses, perDay);
     }
 
     public async Task<MedicationPage<MedicationSupplyDto>> InventoryAsync(Guid? patientId, string? query, int page, int pageSize,

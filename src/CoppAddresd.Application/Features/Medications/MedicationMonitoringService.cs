@@ -17,6 +17,18 @@ public sealed class MedicationMonitoringService(IMedicationMonitoringStore store
         if (value is { } date && Math.Abs(date.DayNumber - today.DayNumber) > 366) throw Invalid("date", "Fecha fuera de rango.");
         return value ?? today;
     }
+    /// <summary>Resumen de los reportes de síntomas de la persona: frecuencia, intensidad por semana y estado del seguimiento.</summary>
+    public async Task<MedicationEffectInsightsDto> EffectInsightsAsync(Guid patientId, string timeZone, CancellationToken ct) =>
+        MedicationEffectInsights.Build(await store.EffectsAsync(patientId, ct), clock.GetUtcNow(), MedicationControlService.Zone(timeZone));
+
+    /// <summary>Resumen de suplementos: adherencia de 7 y 28 días, racha, puntualidad y existencias por suplemento.</summary>
+    public async Task<MedicationSupplementInsightsDto> SupplementInsightsAsync(Guid patientId, string timeZone, CancellationToken ct)
+    {
+        var today = Date(null, timeZone);
+        var week = await store.TrackingAsync(patientId, today.AddDays(-(MedicationSupplementInsights.WindowDays - 1)), MedicationSupplementInsights.WindowDays, timeZone, ct);
+        var supplies = await store.InventoryAsync(patientId, null, 1, 100, null, null, true, ct);
+        return MedicationSupplementInsights.Build(week.Treatments, week.Doses, supplies.Items, today, clock.GetUtcNow().UtcDateTime);
+    }
     public Task<MedicationSupplyDto> StockAsync(Guid patientId, Guid actorId, string origin, Guid treatmentId, MedicationStockRequest input, CancellationToken ct)
     {
         if (input.ClientRequestId == Guid.Empty || input.Kind is not ("initial" or "refill" or "adjustment")
