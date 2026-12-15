@@ -417,6 +417,44 @@ public sealed class VitaVoiceProxyHttpTests
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10)); Assert.Equal(1, upstream.Calls);
     }
 
+    [Fact]
+    public async Task EscrituraRota_AntesDeLaCancelacion_EsCorteDelClienteYNoSeRelanza()
+    {
+        var upstream = new Upstream((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(Event) { Headers = { ContentType = new MediaTypeHeaderValue("text/event-stream") } }
+        }));
+        var log = new OutcomeLog();
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        http.Request.Headers["X-Vita-Session"] = "v1.synthetic-token.signature";
+        http.Request.Headers["X-Vita-Conversation"] = "conv_synthetic";
+        http.Request.Headers["X-Vita-Turn"] = "1";
+        http.Response.Body = new BrokenPipe();
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        config["Vita:VoiceServiceKey"] = Key;
+        var controller = new VitaVoiceProxyController(new Clients(upstream), config, log)
+        { ControllerContext = new ControllerContext { HttpContext = http } };
+
+        await controller.Stream(JsonDocument.Parse("""{"stream":true}""").RootElement, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal("client_aborted", entry["Outcome"]);
+        Assert.Equal("waiting_first_token", entry["Reason"]);
+        Assert.Equal(1, upstream.Calls);
+    }
+
+    private sealed class Clients(HttpMessageHandler upstream) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(upstream, false) { BaseAddress = new Uri("http://ai.test") };
+    }
+
+    private sealed class BrokenPipe : MemoryStream
+    {
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) =>
+            ValueTask.FromException(new IOException("synthetic broken pipe"));
+    }
+
     private sealed class OutcomeLog : ILogger<VitaVoiceProxyController>
     {
         public ConcurrentQueue<IReadOnlyDictionary<string, object?>> Entries { get; } = new();

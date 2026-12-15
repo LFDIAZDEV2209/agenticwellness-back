@@ -26,6 +26,8 @@ public sealed class VitaVoiceProxyController(
         // Código de diagnóstico sin contenido: motivo del rechazo de AI o fase del corte.
         string? reason = null;
         var phase = "before_response";
+        // Un fallo al escribir es del lado del teléfono o del proveedor, no de AI.
+        var writingToClient = false;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
@@ -77,8 +79,10 @@ public sealed class VitaVoiceProxyController(
             int read;
             while ((read = await stream.ReadAsync(buffer, deadline.Token)) > 0)
             {
+                writingToClient = true;
                 await Response.Body.WriteAsync(buffer.AsMemory(0, read), deadline.Token);
                 await Response.Body.FlushAsync(deadline.Token);
+                writingToClient = false;
                 terminal.Observe(buffer.AsSpan(0, read));
                 phase = terminal.Forwarded ? "after_terminal" : "streaming";
             }
@@ -94,7 +98,13 @@ public sealed class VitaVoiceProxyController(
             // relanzar solo producía un error sin manejar en Kestrel.
             outcome = "client_aborted";
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        catch (IOException) when (writingToClient)
+        {
+            // La conexión se rompió antes de que Kestrel señalara la cancelación.
+            outcome = "client_aborted";
+            HttpContext.Abort();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
         {
             outcome = ex is OperationCanceledException ? "timeout" : "transport_error";
             if (Response.HasStarted) HttpContext.Abort();
