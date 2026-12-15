@@ -15,7 +15,7 @@ namespace CoppAddresd.Api.Controllers;
 [ApiController, Authorize, Route("api/v1/people/{personId}")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class Motor365PlanController(IPatientScopeGuard scope, IPatientScopeActor actor,
-    MotorPeople people, IWellnessPlanGate gate, MotorAiAdjustments? ai = null) : ControllerBase
+    MotorPeople people, IWellnessPlanGate gate, MotorWeightProgressReader weight, MotorAiAdjustments? ai = null) : ControllerBase
 {
     public const string PatientWritePolicy = "Motor365PatientWrite";
 
@@ -146,6 +146,22 @@ public sealed class Motor365PlanController(IPatientScopeGuard scope, IPatientSco
         var block = await gate.CheckAsync(patientId, ct);
         if (block is not null) return Locked(block);
         try { return Results.Ok(await people.ReviewPaceAsync(patientId, ct)); }
+        catch (MotorException ex) { return MotorError(ex); }
+    }
+
+    [HttpGet("plan/weight")]
+    [EndpointSummary("Consultar el progreso de peso: pesajes, promedios por semana, ritmo, avance a la meta y proyección")]
+    [ProducesResponseType<MotorWeightProgress>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> GetWeight(string personId, CancellationToken ct)
+    {
+        var (patientId, failure) = await ResolveAsync(personId, write: false, ct);
+        if (failure is not null) return failure;
+        var block = await gate.CheckAsync(patientId, ct);
+        if (block is not null) return Locked(block);
+        try { return Results.Ok(await weight.ReadAsync(patientId, ct)); }
         catch (MotorException ex) { return MotorError(ex); }
     }
 

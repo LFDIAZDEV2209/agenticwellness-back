@@ -55,6 +55,7 @@ public static class Motor365Api
         services.AddScoped<MotorCatalogReference>();
         services.AddScoped<MotorCatalogDrafts>();
         services.AddScoped<MotorPeople>();
+        services.AddScoped<MotorWeightProgressReader>();
         services.AddScoped<MotorAiAdjustments>();
         services.AddScoped<IMotorAiDecisionStore, MotorAiDecisionStore>();
         services.AddScoped<IMotorAiProposalSource, LocalMotorAiProposalSource>();
