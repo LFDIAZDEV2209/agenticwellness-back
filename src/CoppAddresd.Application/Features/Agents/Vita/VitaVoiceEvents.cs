@@ -2,7 +2,7 @@ namespace CoppAddresd.Application.Features.Agents.Vita;
 
 /// <summary>Etapa técnica de un turno de voz. Solo códigos del catálogo de AI, nunca frases ni valores.</summary>
 public sealed record VitaVoiceEvent(Guid Id, string Stage, string Code, int Seq = 0, string? Reason = null,
-    int? ElapsedMs = null, string? Screen = null, string? Tool = null)
+    int? ElapsedMs = null, string? Screen = null, string? Tool = null, int? Amount = null)
 {
     /// <summary>Evento nuevo con su identificador. La duración se acota a lo que admite AI.</summary>
     public static VitaVoiceEvent New(string stage, string code, int seq = 0, string? reason = null,

@@ -213,11 +213,11 @@ public sealed class VitaVoiceEventsTests
         AssertInCatalog(Assert.Single(batch.Events));
     }
 
-    private static VitaVoiceEventSender Sender(Ai ai, string? release = "f51b3ff0")
+    private static VitaVoiceEventSender Sender(Ai ai, string? release = "f51b3ff0", TimeSpan? timeout = null)
     {
         var clients = Substitute.For<IHttpClientFactory>();
         clients.CreateClient(VitaVoiceEventSender.ClientName).Returns(_ =>
-            new HttpClient(ai, disposeHandler: false) { BaseAddress = new Uri("http://ai.test"), Timeout = TimeSpan.FromMilliseconds(300) });
+            new HttpClient(ai, disposeHandler: false) { BaseAddress = new Uri("http://ai.test"), Timeout = timeout ?? TimeSpan.FromMilliseconds(300) });
         return new(clients, Options.Create(new AiServiceSettings { InternalApiKey = "internal" }),
             new ConfigurationBuilder().AddInMemoryCollection([new("Vita:Release", release)]).Build(),
             NullLogger<VitaVoiceEventSender>.Instance);
@@ -259,24 +259,71 @@ public sealed class VitaVoiceEventsTests
     public async Task Sender_SurvivesErrorsAndTimeoutsAndNeverBlocksTheCaller()
     {
         var turns = new ConcurrentQueue<int>();
-        var done = new TaskCompletionSource();
+        var lost = new TaskCompletionSource<int>();
         using var sender = Sender(new Ai(async (request, ct) =>
         {
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var item = body.RootElement.GetProperty("events")[0];
+            if (item.GetProperty("stage").GetString() == "capture")
+            {
+                lost.TrySetResult(item.GetProperty("amount").GetInt32());
+                return new(HttpStatusCode.Accepted);
+            }
             var turn = body.RootElement.GetProperty("providerTurn").GetInt32();
             turns.Enqueue(turn);
             if (turn == 1) throw new HttpRequestException("caída");
             if (turn == 2) return new(HttpStatusCode.ServiceUnavailable);
             if (turn == 3) await Task.Delay(Timeout.Infinite, ct);
-            done.TrySetResult();
             return new(HttpStatusCode.Accepted);
         }));
         // Sin nadie leyendo, la cola se llena y descarta: Emit vuelve siempre.
         for (var turn = 1; turn <= 2000; turn++) sender.Emit(Batch(turn));
         await sender.StartAsync(default);
-        await done.Task.WaitAsync(Limit);
+        // 1488 no cupieron en la cola de 512 y tres fallaron al enviarse.
+        Assert.Equal(1491, await lost.Task.WaitAsync(Limit));
         await sender.StopAsync(default);
         Assert.Equal([1, 2, 3, 4], turns.Take(4));
+    }
+
+    [Fact]
+    public async Task Sender_KeepsTheLossReportUntilAiAcceptsIt()
+    {
+        var reports = new ConcurrentQueue<(string Id, int Amount)>();
+        var accepted = new TaskCompletionSource();
+        using var sender = Sender(new Ai(async (request, ct) =>
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var item = body.RootElement.GetProperty("events")[0];
+            if (item.GetProperty("stage").GetString() != "capture")
+                return new(body.RootElement.GetProperty("providerTurn").GetInt32() == 1
+                    ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Accepted);
+            reports.Enqueue((item.GetProperty("id").GetString()!, item.GetProperty("amount").GetInt32()));
+            if (reports.Count == 1) return new(HttpStatusCode.ServiceUnavailable);
+            accepted.TrySetResult();
+            return new(HttpStatusCode.Accepted);
+        }));
+        for (var turn = 1; turn <= 3; turn++) sender.Emit(Batch(turn));
+        await sender.StartAsync(default);
+        await accepted.Task.WaitAsync(Limit);
+        await sender.StopAsync(default);
+        Assert.Equal(2, reports.Count);
+        Assert.Equal(1, Assert.Single(reports.Distinct()).Amount);
+    }
+
+    [Fact]
+    public async Task Sender_StopsWithoutWaitingForAi()
+    {
+        var sending = new TaskCompletionSource();
+        using var sender = Sender(new Ai(async (_, ct) =>
+        {
+            sending.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return new(HttpStatusCode.Accepted);
+        }), timeout: Timeout.InfiniteTimeSpan);
+        await sender.StartAsync(default);
+        sender.Emit(Batch(1));
+        await sending.Task.WaitAsync(Limit);
+        await sender.StopAsync(default).WaitAsync(Limit);
     }
 
     [Theory]

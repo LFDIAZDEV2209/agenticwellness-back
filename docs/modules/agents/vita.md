@@ -645,6 +645,8 @@ Con `Vita:ObservabilityEnabled=true` la API envía a AI las etapas de voz que an
 
 Solo viajan códigos de `docs/contracts/vita-voice-events-v1.json`, copia del catálogo de ai-service (`app/observability/voice-events.json`). Nunca frases, valores ni respuestas.
 
-`VitaVoiceEventSender` los envía fuera de la petición, uno a uno, con un máximo de 3 s y sin reintentos. La cola admite 512 lotes; si se llena, descarta. Un fallo deja un aviso sin contenido y no afecta al paciente.
+`VitaVoiceEventSender` los envía fuera de la petición, uno a uno, con un máximo de 3 s y sin reintentos. Un fallo deja un aviso sin contenido y no afecta al paciente.
+
+La cola vive en la memoria de cada instancia y admite 512 lotes; si se llena, descarta. Lo perdido por cola llena, error o plazo vencido se cuenta y llega a AI como `capture/lost`, con su cantidad, cuando vuelve a responder. Lo que quede al parar la instancia se pierde y solo se anota en el log.
 
 `Vita:Release` lleva el commit desplegado. Si no tiene forma de commit o versión, no se envía. AI necesita además `VITA_OBSERVABILITY_ENABLED=true`; si no, responde 404 y los eventos se pierden.
