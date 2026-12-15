@@ -12,6 +12,21 @@ public sealed class VitaPilotTests
     private static readonly PilotStep Home = new("navigate", "home");
 
     [Fact]
+    public void BatchRequiresNegotiationAndUniqueOrdinaryContiguousProposals()
+    {
+        var water = new PilotStep("capture_proposal", ProposalId: "water", Kind: "record_water",
+            Resumen: "Agua", Campos: System.Text.Json.JsonSerializer.SerializeToElement(new { amountMl = 500 }),
+            ExpiresAt: DateTimeOffset.UtcNow.AddMinutes(5), RequiresAdditionalConfirmation: false);
+        var weight = water with { ProposalId = "weight", Kind = "record_measurement" };
+        Assert.False(PilotRules.Valid([water, weight]));
+        Assert.True(PilotRules.Valid([water, weight, Home], batch: true));
+        Assert.False(PilotRules.Valid([water, Home, weight], batch: true));
+        Assert.False(PilotRules.Valid([water, water], batch: true));
+        Assert.False(PilotRules.Valid([water, weight with { ProposalId = "water" }], batch: true));
+        Assert.False(PilotRules.Valid([water, weight with { RequiresAdditionalConfirmation = true }], batch: true));
+    }
+
+    [Fact]
     public void ClosedCatalogRejectsExcessAndExtraArguments()
     {
         Assert.False(PilotRules.Valid([]));

@@ -58,7 +58,8 @@ public sealed class VitaPilotController(IConfiguration configuration) : Controll
     {
         if (Pilot is not { } pilot) return NotFound();
         var frame = await pilot.ExchangeAsync(userId, new(input.SessionId, "context", 0), ct);
-        return frame is null ? NoContent() : Ok(new { frame.PlanVersion, frame.Revision, frame.Screen, frame.Ready });
+        return frame is null ? NoContent() : Ok(new { frame.PlanVersion, frame.Revision, frame.Screen,
+            frame.Ready, frame.SupportsBatch });
     }
 
     [AllowAnonymous, RequireAiInternalKey]
@@ -66,7 +67,7 @@ public sealed class VitaPilotController(IConfiguration configuration) : Controll
     public async Task<IActionResult> Publish([FromQuery] Guid userId, PilotPublication input, CancellationToken ct)
     {
         if (Pilot is not { } pilot) return NotFound();
-        if (input.PlanVersion != 1 || !PilotRules.Valid(input.Steps)) return BadRequest();
+        if (input.PlanVersion != 1 || !PilotRules.Valid(input.Steps, batch: true)) return BadRequest();
         var frame = await pilot.ExchangeAsync(userId, new(input.SessionId, "publish", input.Revision), ct, input.Steps);
         return Ok(new { frame!.Revision });
     }
