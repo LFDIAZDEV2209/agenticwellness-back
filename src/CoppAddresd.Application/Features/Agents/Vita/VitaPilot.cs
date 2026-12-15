@@ -83,10 +83,27 @@ private static readonly JsonElement Contract = LoadContract();
 
 /// <summary>Orquesta una revisión por transición y revalida permisos en todas las lecturas.</summary>
 public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalTokens tokens, ISender sender,
-    IPilotStore store, TimeProvider clock, ILogger<VitaPilot> log)
+    IPilotStore store, TimeProvider clock, ILogger<VitaPilot> log, IVitaVoiceEvents? events = null)
 {
+    private const string Stale = "VITA_PILOT_STALE";
+
     public async Task<PilotFrame?> ExchangeAsync(Guid owner, PilotInput input, CancellationToken ct,
         PilotStep[]? publication = null)
+    {
+        try { return await ExchangeCoreAsync(owner, input, ct, publication); }
+        catch (BusinessRuleViolationException ex) when (ex.Message == Stale)
+        {
+            if (input.Operation is "publish" or "ready" or "mounted" or "cancel")
+                Record(owner, input.SessionId, VitaVoiceEvent.New(input.Operation, "stale"));
+            throw;
+        }
+    }
+
+    private void Record(Guid owner, string sessionId, VitaVoiceEvent item) =>
+        events?.Emit(new("api", [item], SessionId: sessionId, UserId: owner));
+
+    private async Task<PilotFrame?> ExchangeCoreAsync(Guid owner, PilotInput input, CancellationToken ct,
+        PilotStep[]? publication)
     {
         if (input.SessionId is not { Length: >= 1 and <= 200 } ||
             input.SessionId.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
@@ -175,8 +192,22 @@ public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalToke
                 clock.GetUtcNow().ToUnixTimeMilliseconds() - started, frame.Index);
         log.LogInformation("Vita piloto {Operation} revisión {Revision} paso {Index}",
             input.Operation, revision, next.Index);
+        var code = input.Operation switch
+        {
+            "publish" => "published", "ready" => "ready", "mounted" => "mounted", "cancel" => "cancelled", _ => null
+        };
+        if (code is not null)
+        {
+            // Montar y preparar se miden desde la publicación y se numeran por paso.
+            var stepped = input.Operation is "mounted" or "ready";
+            Record(owner, input.SessionId, VitaVoiceEvent.New(input.Operation, code,
+                seq: stepped ? frame!.Index : 0,
+                elapsedMs: stepped && frame!.PublishedAtMs is { } published
+                    ? clock.GetUtcNow().ToUnixTimeMilliseconds() - published : null,
+                screen: next.Screen, tool: stepped ? frame!.Steps[frame.Index].Kind : null));
+        }
         return next;
     }
 
-    private static BusinessRuleViolationException Conflict() => new("VITA_PILOT_STALE");
+    private static BusinessRuleViolationException Conflict() => new(Stale);
 }

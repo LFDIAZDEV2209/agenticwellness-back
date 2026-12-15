@@ -4,6 +4,8 @@
     "TaskCompletionEnabled": false,
     "TaskProposalSecret": "",
     "VoiceProxyEnabled": false,
-    "VoiceServiceKey": ""
+    "VoiceServiceKey": "",
+    "ObservabilityEnabled": false,
+    "Release": ""
   }
 }

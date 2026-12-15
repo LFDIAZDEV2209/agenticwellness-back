@@ -18,7 +18,8 @@ public sealed class VoiceSessionCommandHandler(
     IAiServiceClient aiService,
     ILogger<VoiceSessionCommandHandler> logger,
     VitaPatientAccess access,
-    VitaGreeting? greeting = null
+    VitaGreeting? greeting = null,
+    IVitaVoiceEvents? events = null
 ) : IRequestHandler<VoiceSessionCommand, VoiceSessionResponseDto>
 {
     public async Task<VoiceSessionResponseDto> Handle(
@@ -33,6 +34,7 @@ public sealed class VoiceSessionCommandHandler(
             ? PatientChatThread.ForUser(userId)
             : request.ThreadId;
 
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var result = await aiService.CreateVoiceSessionAsync(
             new VoiceSessionInternalRequest(userId.ToString(), patient.Id.ToString(), threadId,
                 request.Language, request.SupportsVitaVoice),
@@ -40,6 +42,10 @@ public sealed class VoiceSessionCommandHandler(
         );
 
         logger.LogInformation("Sesión de voz creada: modo={RuntimeMode}", result.RuntimeMode);
+        if (result is { RuntimeMode: "vita", SessionId: { } sessionId })
+            events?.Emit(new("api", [VitaVoiceEvent.New("session_open", "opened",
+                elapsedMs: System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds)],
+                SessionId: sessionId, UserId: userId));
 
         var first = greeting is not null && result.RuntimeMode == "vita" && request.SupportsVitaVoice
             && request.Language is null or "es"
