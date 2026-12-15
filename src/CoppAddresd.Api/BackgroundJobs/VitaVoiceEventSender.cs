@@ -78,7 +78,7 @@ internal sealed partial class VitaVoiceEventSender(IHttpClientFactory clients, I
                 Content = JsonContent.Create(new
                 {
                     batch.Source, batch.SessionToken, batch.SessionId, batch.UserId, batch.ProviderTurn,
-                    Release = release, batch.Events
+                    Release = batch.Source == "app" ? batch.Release : release, batch.Events
                 }, options: Json)
             };
             request.Headers.TryAddWithoutValidation("X-Internal-Key", ai.Value.InternalApiKey);
@@ -95,6 +95,6 @@ internal sealed partial class VitaVoiceEventSender(IHttpClientFactory clients, I
         return false;
     }
 
-    [GeneratedRegex(@"^(?:[0-9a-f]{7,40}|\d{1,4}(?:\.\d{1,6}){1,3}(?:\+\d{1,8})?)\z")]
+    [GeneratedRegex("^" + VitaVoiceEventBatch.ReleasePattern + @"\z")]
     private static partial Regex Release();
 }

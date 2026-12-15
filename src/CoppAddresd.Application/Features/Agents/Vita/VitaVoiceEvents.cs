@@ -16,7 +16,12 @@ public sealed record VitaVoiceEvent(Guid Id, string Stage, string Code, int Seq 
 /// titular; AI comprueba ambos. El contexto firmado solo vive en memoria hasta el envío.
 /// </summary>
 public sealed record VitaVoiceEventBatch(string Source, IReadOnlyList<VitaVoiceEvent> Events,
-    string? SessionToken = null, string? SessionId = null, Guid? UserId = null, int? ProviderTurn = null);
+    string? SessionToken = null, string? SessionId = null, Guid? UserId = null, int? ProviderTurn = null,
+    string? Release = null)
+{
+    /// <summary>Commit o versión numérica, como exige AI: un texto libre no cabe.</summary>
+    public const string ReleasePattern = @"(?:[0-9a-f]{7,40}|[0-9]{1,4}(?:\.[0-9]{1,6}){1,3}(?:\+[0-9]{1,8})?)";
+}
 
 /// <summary>Registro de mejor esfuerzo: no espera, no lanza y puede descartar.</summary>
 public interface IVitaVoiceEvents

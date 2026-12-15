@@ -26,6 +26,7 @@ tokens de voz y persistencia del hilo.
 | POST | `/api/v1/chat/voice/session` | Ruta existente, JWT y consentimiento de voz |
 | DELETE | `/api/v1/chat/voice/session/{sessionId}` | JWT app; permite revocar tras retirar consentimiento |
 | POST | `/api/v1/internal/vita/voice/v1/chat/completions` | Clave de voz dedicada y `Vita:VoiceProxyEnabled=true` |
+| POST | `/api/v1/vita/me/voice/events` | JWT app y `Vita:ObservabilityEnabled=true`; 60 por minuto y paciente |
 | POST | `/api/v1/vita/attachments` | JWT app, paciente activo y consentimiento de chat |
 | POST | `/api/v1/vita/attachments/{attachmentId}/archive` | Igual, con confirmación explícita |
 | DELETE | `/api/v1/vita/attachments/{attachmentId}` | JWT app y paciente activo; admite revocación del consentimiento |
@@ -648,5 +649,9 @@ Solo viajan códigos de `docs/contracts/vita-voice-events-v1.json`, copia del ca
 `VitaVoiceEventSender` los envía fuera de la petición, uno a uno, con un máximo de 3 s y sin reintentos. Un fallo deja un aviso sin contenido y no afecta al paciente.
 
 La cola vive en la memoria de cada instancia y admite 512 lotes; si se llena, descarta. Lo perdido por cola llena, error o plazo vencido se cuenta y llega a AI como `capture/lost`, con su cantidad, cuando vuelve a responder. Lo que quede al parar la instancia se pierde y solo se anota en el log.
+
+### Eventos del teléfono
+
+`POST /api/v1/vita/me/voice/events` recibe `sessionId`, `release` opcional y de 1 a 50 `events` con `id`, `stage`, `code`, `seq`, `elapsedMs`, `screen` y `tool`. El titular sale del JWT. Responde 202 sin esperar a AI, que descarta las sesiones ajenas y los códigos fuera del catálogo. La respuesta no distingue una sesión propia de una ajena. Con el interruptor apagado responde 404 y la app debe dejar de enviar.
 
 `Vita:Release` lleva el commit desplegado. Si no tiene forma de commit o versión, no se envía. AI necesita además `VITA_OBSERVABILITY_ENABLED=true`; si no, responde 404 y los eventos se pierden.

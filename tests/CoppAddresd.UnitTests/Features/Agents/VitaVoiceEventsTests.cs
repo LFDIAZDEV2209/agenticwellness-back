@@ -255,6 +255,24 @@ public sealed class VitaVoiceEventsTests
         Assert.Equal(12, body.RootElement.GetProperty("events")[0].GetProperty("elapsedMs").GetInt32());
     }
 
+    [Theory]
+    [InlineData("1.8.0")]
+    [InlineData(null)]
+    public async Task Sender_KeepsThePhoneReleaseApartFromItsOwn(string? release)
+    {
+        var received = new TaskCompletionSource<string>();
+        using var sender = Sender(new Ai(async (request, ct) =>
+        {
+            received.TrySetResult(await request.Content!.ReadAsStringAsync(ct));
+            return new(HttpStatusCode.Accepted);
+        }));
+        await sender.StartAsync(default);
+        sender.Emit(new("app", [VitaVoiceEvent.New("card_shown", "shown")], SessionId: "s", UserId: Guid.NewGuid(), Release: release));
+        using var body = JsonDocument.Parse(await received.Task.WaitAsync(Limit));
+        await sender.StopAsync(default);
+        Assert.Equal(release, body.RootElement.TryGetProperty("release", out var sent) ? sent.GetString() : null);
+    }
+
     [Fact]
     public async Task Sender_SurvivesErrorsAndTimeoutsAndNeverBlocksTheCaller()
     {
