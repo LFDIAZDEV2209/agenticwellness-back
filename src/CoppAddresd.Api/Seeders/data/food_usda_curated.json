@@ -969,6 +969,48 @@
       },
       "notes": "Leche entera (SR Legacy 171265)",
       "data_type": "SR Legacy"
+    },
+    {
+      "canonical": "coffee",
+      "display_name": "Café",
+      "category": "beverage",
+      "alias": "coffee",
+      "fdc_id": "171890",
+      "fdc_name": "Beverages, coffee, brewed, prepared with tap water",
+      "mapping_status": "DIRECT_MATCH",
+      "mapping_confidence": 0.95,
+      "nutrition": {
+        "protein": 0.12,
+        "fat": 0.02,
+        "carbohydrates": 0.0,
+        "calories": 1,
+        "sugar": 0.0,
+        "fiber": 0.0,
+        "sodium": 2
+      },
+      "notes": "Café negro sin azúcar ni leche (SR Legacy 171890)",
+      "data_type": "SR Legacy"
+    },
+    {
+      "canonical": "white bread",
+      "display_name": "Pan blanco",
+      "category": "breakfast",
+      "alias": "white bread",
+      "fdc_id": "174924",
+      "fdc_name": "Bread, white, commercially prepared (includes soft bread crumbs)",
+      "mapping_status": "DIRECT_MATCH",
+      "mapping_confidence": 0.95,
+      "nutrition": {
+        "protein": 8.85,
+        "fat": 3.33,
+        "carbohydrates": 49.4,
+        "calories": 266,
+        "sugar": 5.67,
+        "fiber": 2.7,
+        "sodium": 490
+      },
+      "notes": "Pan blanco comercial (SR Legacy 174924)",
+      "data_type": "SR Legacy"
     }
   ]
 }

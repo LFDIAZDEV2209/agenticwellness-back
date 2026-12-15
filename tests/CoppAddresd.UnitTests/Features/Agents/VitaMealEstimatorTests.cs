@@ -29,6 +29,34 @@ public sealed class VitaMealEstimatorTests
             new([new("pan", 50)], [1], "image/png"), default));
     }
 
+    [Fact]
+    public async Task EachPortionKeepsWhetherItWasEstimated()
+    {
+        var provider = Substitute.For<INutritionProvider>();
+        provider.GetNutritionAsync("egg", default).Returns(new FoodNutritionDto("egg", 100, 155, 12.6m, 1.1m, 10.6m, 0, 0, 0, "test", "1"));
+        provider.GetNutritionAsync("rice", default).Returns(new FoodNutritionDto("rice", 100, 130, 2.7m, 28, 0.3m, 0, 0, 0, "test", "1"));
+        var service = new VitaMealEstimator(provider, new NutritionCalculator(), Substitute.For<ISender>());
+        var meal = await service.EstimateAsync(Guid.NewGuid(), "des",
+            new([new("huevos", 100, true, "egg"), new("arroz", 150, Key: "rice")]), default);
+        Assert.Equal(350m, meal.Calories);
+        Assert.Equal(("huevos", "≈ 100 g", true), (meal.Items![0].Name, meal.Items[0].Portion, meal.Items[0].Estimated));
+        Assert.Equal(("arroz", "150 g", null), (meal.Items[1].Name, meal.Items[1].Portion, meal.Items[1].Estimated));
+        var json = System.Text.Json.JsonSerializer.Serialize(meal.Items);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(json, "estimated"));
+    }
+
+    [Fact]
+    public async Task UnknownFoodNamesOnlyItsPosition()
+    {
+        var provider = Substitute.For<INutritionProvider>();
+        provider.GetNutritionAsync("egg", default).Returns(new FoodNutritionDto("egg", 100, 155, 12.6m, 1.1m, 10.6m, 0, 0, 0, "test", "1"));
+        var service = new VitaMealEstimator(provider, new NutritionCalculator(), Substitute.For<ISender>());
+        var error = await Assert.ThrowsAsync<ValidationException>(() => service.EstimateAsync(Guid.NewGuid(), "des",
+            new([new("huevo", 50, true, "egg"), new("pan", 35, true)]), default));
+        var failure = Assert.Single(error.Errors);
+        Assert.Equal(("foods[1]", "VITA_CAPTURE_UNKNOWN_FOOD"), (failure.PropertyName, failure.ErrorMessage));
+    }
+
     [Theory]
     [InlineData("manzana")]
     [InlineData("Apple")]
@@ -62,7 +90,7 @@ public sealed class VitaMealEstimatorTests
             new(Photo: [1], ContentType: "image/jpeg"), default);
         var item = Assert.Single(meal.ToIntake("vita_chat").Items!);
         Assert.Equal("Manzana", item.Name);
-        Assert.Equal("120 g", item.Portion);
+        Assert.Equal(("≈ 120 g", (bool?)true), (item.Portion, item.Estimated));
         Assert.Equal(14, item.CarbsG);
     }
 
@@ -73,7 +101,7 @@ public sealed class VitaMealEstimatorTests
             Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
         var items = Enumerable.Range(1, 12).Select(i =>
             new CoppAddresd.Domain.Entities.ProgramProgress.NutritionIntakeItem(
-                $"{i} {new string('á', 95)}", "50 g", 100, 5, 15, 2)).ToArray();
+                $"{i} {new string('á', 95)}", "≈ 5000 g", 100, 5, 15, 2, true)).ToArray();
         var now = DateTimeOffset.UtcNow;
         var capture = new VitaCaptureProposal(Guid.NewGuid(), Guid.NewGuid(), "vita_chat", "turn",
             new("record_meal", null, null, null, now, null, null, null, null,
