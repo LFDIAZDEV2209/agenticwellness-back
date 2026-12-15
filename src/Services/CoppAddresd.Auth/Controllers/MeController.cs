@@ -109,7 +109,7 @@ public class MeController : ControllerBase
 
 public record CurrentUserResponse(
     string Id,
-    string Email,
+    string? Email,
     string FirstName,
     string LastName,
     string[] Roles,

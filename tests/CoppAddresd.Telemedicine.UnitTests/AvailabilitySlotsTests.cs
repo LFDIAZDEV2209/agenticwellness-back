@@ -479,7 +479,7 @@ public class AvailabilityRangeSlotsTests
 
         var result = await _handler.Handle(RangoEspecialidad(monday, 7), CancellationToken.None);
 
-        var dia = Assert.Single(result.Days.Where(d => d.Slots.Count > 0));
+        var dia = Assert.Single(result.Days, d => d.Slots.Count > 0);
         // 09:00 solo con 1 profesional libre (Ana tiene cita), 09:30 con 2.
         Assert.Equal(UtcOf(monday, 9), dia.Slots[0].Start);
         Assert.Equal(1, dia.Slots[0].AvailableProfessionalCount);

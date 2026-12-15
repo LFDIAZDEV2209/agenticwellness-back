@@ -186,8 +186,11 @@ public sealed class AuditTriggerTests : IAsyncLifetime
         await using var db = new AppDbContext(options);
         await using var transaction = await db.Database.BeginTransactionAsync();
 
+        // EF1002: los identificadores (schema/base de datos) no se pueden parametrizar y son GUIDs generados por el propio test.
+#pragma warning disable EF1002
         await db.Database.ExecuteSqlRawAsync(
             $"INSERT INTO {_schema}.people VALUES ('{RowId}', 'Ana', 'ana@x.com', 'secret-1');");
+#pragma warning restore EF1002
 
         await transaction.CommitAsync();
 

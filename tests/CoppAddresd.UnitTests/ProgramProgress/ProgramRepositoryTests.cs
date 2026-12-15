@@ -2303,7 +2303,7 @@ public sealed class ProgramRepositoryTests(ProgramRepositoryTestDb fixture)
         await using var db = fixture.CreateDbContext();
         var rows = await db.ClinicalMeasurements
             .Where(m => m.PatientId == patientId)
-            .Select(m => new { m.Metric.Code, m.Value, m.Source })
+            .Select(m => new { m.Metric!.Code, m.Value, m.Source })
             .ToListAsync();
         Assert.Equal(2, rows.Count);
         Assert.Contains(rows, r => r.Code == "step_count" && r.Value == 6240m);
