@@ -36,13 +36,15 @@ public sealed class NutritionRecommendationsHttpTests
         var mediator = Substitute.For<IMediator>(); GetMyNutritionRecommendations? sent = null;
         mediator.Send(Arg.Any<GetMyNutritionRecommendations>(), Arg.Any<CancellationToken>()).Returns(call =>
         { sent = call.Arg<GetMyNutritionRecommendations>(); return new NutritionRecommendationsDto(null, []); });
-        using var server = new TestServer(new WebHostBuilder().ConfigureServices(services =>
-        {
-            services.AddLogging(); services.AddSingleton(current); services.AddSingleton(mediator);
-            services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, Auth>("test", _ => { });
-            services.AddAuthorization(); services.AddControllers().AddApplicationPart(typeof(MyNutritionRecommendationsController).Assembly);
-        }).Configure(app => { app.UseRouting(); app.UseAuthentication(); app.UseAuthorization(); app.UseEndpoints(e => e.MapControllers()); }));
-        using var client = server.CreateClient(); const string path = "/api/v1/me/nutrition/cycles/recommendations";
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton(current); builder.Services.AddSingleton(mediator);
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, Auth>("test", _ => { });
+        builder.Services.AddAuthorization(); builder.Services.AddControllers().AddApplicationPart(typeof(MyNutritionRecommendationsController).Assembly);
+        await using var app = builder.Build();
+        app.UseRouting(); app.UseAuthentication(); app.UseAuthorization(); app.MapControllers();
+        await app.StartAsync();
+        using var client = app.GetTestClient(); const string path = "/api/v1/me/nutrition/cycles/recommendations";
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode); Assert.Null(sent);
         client.DefaultRequestHeaders.Add("X-Test-Audience", "erp");
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path)).StatusCode); Assert.Null(sent);

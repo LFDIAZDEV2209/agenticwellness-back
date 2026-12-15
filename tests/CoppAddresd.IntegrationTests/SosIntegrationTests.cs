@@ -54,10 +54,13 @@ public sealed class SosIntegrationTests : IAsyncLifetime
         {
             // TEMPLATE template0: la template1 del compose local arrastra un
             // collation version mismatch (mismo gotcha que los tests Community).
+            // EF1002: los identificadores (schema/base de datos) no se pueden parametrizar y son GUIDs generados por el propio test.
+#pragma warning disable EF1002
             await adminDb.Database.ExecuteSqlRawAsync(
                 $"CREATE DATABASE \"{_dbName}\" TEMPLATE template0",
                 CancellationToken.None
             );
+#pragma warning restore EF1002
         }
         finally
         {
@@ -360,7 +363,7 @@ public sealed class SosIntegrationTests : IAsyncLifetime
         );
         var final = await verification.SosAlerts.SingleAsync(a => a.Id == alert.Id);
         Assert.NotEqual(SosAlertStatus.Activa, final.Status);
-        Assert.Single(new[] { final.AttendedAt, final.CancelledAt }.Where(t => t is not null));
+        Assert.Single(new[] { final.AttendedAt, final.CancelledAt }, t => t is not null);
     }
 
     [Fact]

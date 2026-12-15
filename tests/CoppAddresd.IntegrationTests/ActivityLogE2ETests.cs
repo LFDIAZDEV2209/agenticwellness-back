@@ -81,12 +81,15 @@ public sealed class ActivityLogE2ETests : IAsyncLifetime
         await using var db = CreateDbContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
 
+        // EF1002: los identificadores (schema/base de datos) no se pueden parametrizar y son GUIDs generados por el propio test.
+#pragma warning disable EF1002
         await db.Database.ExecuteSqlRawAsync($"""
             INSERT INTO {_schema}.customers (name, email, status, secret_value)
             VALUES ('Carlos Test', '{Email}', 'ACTIVE', 'SUPER_SECRET_VALUE');
             UPDATE {_schema}.customers SET name = 'Carlos Updated', status = 'INACTIVE' WHERE email = '{Email}';
             DELETE FROM {_schema}.customers WHERE email = '{Email}';
             """);
+#pragma warning restore EF1002
 
         await transaction.CommitAsync();
 
@@ -136,12 +139,15 @@ public sealed class ActivityLogE2ETests : IAsyncLifetime
         await using var db = CreateDbContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
 
+        // EF1002: los identificadores (schema/base de datos) no se pueden parametrizar y son GUIDs generados por el propio test.
+#pragma warning disable EF1002
         await db.Database.ExecuteSqlRawAsync($"""
             INSERT INTO {_schema}.customers (name, email) VALUES (NULL, '{Email}');
             UPDATE {_schema}.customers SET name = 'Con Valor' WHERE email = '{Email}';
             UPDATE {_schema}.customers SET name = NULL WHERE email = '{Email}';
             UPDATE {_schema}.customers SET name = NULL WHERE email = '{Email}';
             """);
+#pragma warning restore EF1002
 
         await transaction.CommitAsync();
 
@@ -174,8 +180,11 @@ public sealed class ActivityLogE2ETests : IAsyncLifetime
         await using var db = CreateDbContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
 
+        // EF1002: los identificadores (schema/base de datos) no se pueden parametrizar y son GUIDs generados por el propio test.
+#pragma warning disable EF1002
         await db.Database.ExecuteSqlRawAsync(
             $"INSERT INTO {_schema}.customers (name, email) VALUES ('Rollback', '{Email}');");
+#pragma warning restore EF1002
         await transaction.RollbackAsync();
 
         var logs = await QueryLogsAsync();

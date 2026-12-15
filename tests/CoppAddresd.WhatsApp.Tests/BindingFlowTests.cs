@@ -243,7 +243,7 @@ public sealed class BindingFlowTests(PostgresFixture fixture) : IClassFixture<Po
         await Turn(document);
         if (endpoint == "verify") await Turn("654321");
         Assert.Contains("limitó", sent[^1]);
-        Assert.Single(calls.Where(x => x.EndsWith(endpoint == "send" ? "send-otp" : "verify-otp")));
+        Assert.Single(calls, x => x.EndsWith(endpoint == "send" ? "send-otp" : "verify-otp"));
         await using var db = fixture.CreateDb();
         Assert.Empty(await db.PatientLinks.ToListAsync());
     }
@@ -294,7 +294,7 @@ public sealed class BindingFlowTests(PostgresFixture fixture) : IClassFixture<Po
         await Enqueue(body);
         await Process();
         Assert.False(await Process());
-        Assert.Single(calls.Where(x => x.EndsWith("send-otp")));
+        Assert.Single(calls, x => x.EndsWith("send-otp"));
     }
 
     [Theory]

@@ -109,7 +109,7 @@ public sealed class HealthTestsIntegrationTests : IAsyncLifetime
     private async Task AddScaleQuestionAsync(
         HealthTestVersion version,
         string code,
-        string section,
+        string? section,
         decimal[] values,
         HealthTestScoringDirection direction = HealthTestScoringDirection.positive
     )
