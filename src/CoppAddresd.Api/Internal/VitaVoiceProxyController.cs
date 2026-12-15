@@ -23,6 +23,9 @@ public sealed class VitaVoiceProxyController(
     {
         var started = Stopwatch.GetTimestamp();
         var outcome = "transport_error";
+        // Código de diagnóstico sin contenido: motivo del rechazo de AI o fase del corte.
+        string? reason = null;
+        var phase = "before_response";
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
@@ -51,6 +54,7 @@ public sealed class VitaVoiceProxyController(
             if (!response.IsSuccessStatusCode)
             {
                 outcome = "upstream_rejected";
+                reason = await RejectionCodeAsync(response, deadline.Token);
                 Response.StatusCode = (int)response.StatusCode is 400 or 401 or 403 or 404 or 409 or 422 or 429
                     ? (int)response.StatusCode : 503;
                 await Response.WriteAsJsonAsync(new { code = "VITA_VOICE_REQUEST_REJECTED" }, ct);
@@ -67,6 +71,7 @@ public sealed class VitaVoiceProxyController(
             Response.Headers.CacheControl = "no-store";
             Response.Headers["X-Accel-Buffering"] = "no";
             await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+            phase = "waiting_first_token";
             var buffer = new byte[8192];
             var terminal = new TerminalSseFrame();
             int read;
@@ -75,6 +80,7 @@ public sealed class VitaVoiceProxyController(
                 await Response.Body.WriteAsync(buffer.AsMemory(0, read), deadline.Token);
                 await Response.Body.FlushAsync(deadline.Token);
                 terminal.Observe(buffer.AsSpan(0, read));
+                phase = terminal.Forwarded ? "after_terminal" : "streaming";
             }
 
             // Un EOF sin el evento terminal de Vita no prueba que se haya terminado la respuesta.
@@ -82,28 +88,50 @@ public sealed class VitaVoiceProxyController(
                 : deadline.IsCancellationRequested ? "timeout"
                 : terminal.Forwarded ? "completed" : "incomplete";
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (Exception) when (ct.IsCancellationRequested)
         {
+            // El titular habló encima o colgó. No queda nadie a quien responder y no es un fallo:
+            // relanzar solo producía un error sin manejar en Kestrel.
             outcome = "client_aborted";
-            throw;
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
-            outcome = ct.IsCancellationRequested ? "client_aborted"
-                : ex is OperationCanceledException ? "timeout" : "transport_error";
+            outcome = ex is OperationCanceledException ? "timeout" : "transport_error";
             if (Response.HasStarted) HttpContext.Abort();
             else { Response.StatusCode = 503; await Response.WriteAsJsonAsync(new { code = "VITA_VOICE_UNAVAILABLE" }, ct); }
         }
-        catch
-        {
-            outcome = ct.IsCancellationRequested ? "client_aborted" : "transport_error";
-            throw;
-        }
         finally
         {
-            logger.LogInformation("VitaVoiceProxyOutcome {Outcome} {ProxyRequestId} {StatusCode} {DurationMs}",
+            if (outcome == "client_aborted") reason = phase;
+            logger.LogInformation("VitaVoiceProxyOutcome {Outcome} {ProxyRequestId} {StatusCode} {DurationMs} {Reason}",
                 outcome, HttpContext.TraceIdentifier, Response.HasStarted ? Response.StatusCode : (int?)null,
-                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, reason);
+        }
+    }
+
+    /// <summary>
+    /// Código propio de AI (<c>detail</c>). Un error de validación incluye lo que envió el proveedor,
+    /// así que de él solo se conserva que lo fue.
+    /// </summary>
+    private static async Task<string> RejectionCodeAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        const int limit = 16 * 1024;
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            var buffer = new byte[limit];
+            var length = await stream.ReadAtLeastAsync(buffer, limit, throwOnEndOfStream: false, ct);
+            using var body = JsonDocument.Parse(buffer.AsMemory(0, length));
+            if (body.RootElement.ValueKind != JsonValueKind.Object
+                || !body.RootElement.TryGetProperty("detail", out var detail)) return "unknown";
+            if (detail.ValueKind == JsonValueKind.Array) return "request_validation";
+            var code = detail.ValueKind == JsonValueKind.String ? detail.GetString()! : "";
+            return code.Length is > 0 and <= 64 && code.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')
+                ? code : "unknown";
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or HttpRequestException)
+        {
+            return "unknown";
         }
     }
 
