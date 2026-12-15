@@ -632,3 +632,21 @@ No se midieron percentiles con volumen representativo ni se acreditó audio de
 dispositivo. Los resultados y comandos finales se registran en el handoff.
 La CLI Postman instalada no admite `postman status`; la evidencia ejecutable
 se mantiene en los tests .NET y el contrato compartido, sin publicar workspace.
+
+## Eventos técnicos de voz
+
+Con `Vita:ObservabilityEnabled=true` la API envía a AI las etapas de voz que antes solo iban a los logs:
+
+| Etapa | Origen | Duración |
+| --- | --- | --- |
+| `proxy` | Resultado del puente SSE, con la fase del corte o el código del rechazo | Toda la petición |
+| `publish`, `ready`, `mounted`, `cancel` | Piloto, incluidas las revisiones obsoletas (`stale`) | `ready` y `mounted`, desde la publicación |
+| `session_open`, `session_close` | Apertura y revocación de la sesión Vita | Apertura en AI |
+
+Solo viajan códigos de `docs/contracts/vita-voice-events-v1.json`, copia del catálogo de ai-service (`app/observability/voice-events.json`). Nunca frases, valores ni respuestas.
+
+`VitaVoiceEventSender` los envía fuera de la petición, uno a uno, con un máximo de 3 s y sin reintentos. Un fallo deja un aviso sin contenido y no afecta al paciente.
+
+La cola vive en la memoria de cada instancia y admite 512 lotes; si se llena, descarta. Lo perdido por cola llena, error o plazo vencido se cuenta y llega a AI como `capture/lost`, con su cantidad, cuando vuelve a responder. Lo que quede al parar la instancia se pierde y solo se anota en el log.
+
+`Vita:Release` lleva el commit desplegado. Si no tiene forma de commit o versión, no se envía. AI necesita además `VITA_OBSERVABILITY_ENABLED=true`; si no, responde 404 y los eventos se pierden.

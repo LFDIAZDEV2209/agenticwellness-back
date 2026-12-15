@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using CoppAddresd.Api.Authorization;
+using CoppAddresd.Application.Features.Agents.Vita;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,7 +15,8 @@ namespace CoppAddresd.Api.Internal;
 [Route("api/v1/internal/vita/voice/v1")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class VitaVoiceProxyController(
-    IHttpClientFactory clients, IConfiguration config, ILogger<VitaVoiceProxyController> logger) : ControllerBase
+    IHttpClientFactory clients, IConfiguration config, ILogger<VitaVoiceProxyController> logger,
+    IVitaVoiceEvents? events = null) : ControllerBase
 {
     [HttpPost("chat/completions")]
     // Historial + schemas de tools del proveedor pueden superar 64 KiB; mantener un límite acotado.
@@ -116,6 +118,10 @@ public sealed class VitaVoiceProxyController(
             logger.LogInformation("VitaVoiceProxyOutcome {Outcome} {ProxyRequestId} {StatusCode} {DurationMs} {Reason}",
                 outcome, HttpContext.TraceIdentifier, Response.HasStarted ? Response.StatusCode : (int?)null,
                 (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, reason);
+            events?.Emit(new("api",
+                [VitaVoiceEvent.New("proxy", outcome, reason: reason,
+                    elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds)],
+                SessionToken: SessionContext(), ProviderTurn: ProviderTurn()));
         }
     }
 
@@ -194,6 +200,14 @@ public sealed class VitaVoiceProxyController(
             }
         }
     }
+
+    // Sin un contexto legible AI guarda el resultado sin sesión: el fallo se cuenta igual.
+    private string SessionContext() => Request.Headers["X-Vita-Session"] is { Count: 1 } value
+        && SafeOpaque(value.ToString(), 4096, allowDot: true) ? value.ToString() : "invalid";
+
+    private int? ProviderTurn() => int.TryParse(Request.Headers["X-Vita-Turn"].ToString(),
+        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var turn)
+        && turn <= 1_000_000 ? turn : null;
 
     private static bool SafeOpaque(string value, int max, bool allowDot) => value.Length is > 0
         && value.Length <= max && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' || allowDot && c == '.');

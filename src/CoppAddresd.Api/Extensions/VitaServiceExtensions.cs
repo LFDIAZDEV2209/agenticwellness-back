@@ -25,6 +25,19 @@ public static class VitaServiceExtensions
                     value => protector.Protect(value), value => protector.Unprotect(value));
             });
         }
+        if (configuration.GetValue<bool>("Vita:ObservabilityEnabled"))
+        {
+            services.AddHttpClient(CoppAddresd.Api.BackgroundJobs.VitaVoiceEventSender.ClientName, (sp, client) =>
+            {
+                var settings = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<CoppAddresd.Application.Common.AiServiceSettings>>().Value;
+                client.BaseAddress = ApplicationServiceExtensions.ResolveBaseUri(settings.BaseUrl, "http://localhost:8000");
+                client.Timeout = TimeSpan.FromSeconds(3);
+            }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+                .RemoveAllLoggers();
+            services.AddSingleton<CoppAddresd.Api.BackgroundJobs.VitaVoiceEventSender>();
+            services.AddSingleton<IVitaVoiceEvents>(sp => sp.GetRequiredService<CoppAddresd.Api.BackgroundJobs.VitaVoiceEventSender>());
+            services.AddHostedService(sp => sp.GetRequiredService<CoppAddresd.Api.BackgroundJobs.VitaVoiceEventSender>());
+        }
         services.AddScoped<CoppAddresd.Application.Features.Chat.IVitaNudges, VitaNudges>();
         if (configuration.GetValue<bool>("Vita:VoiceFirstMessageEnabled"))
             services.AddScoped<CoppAddresd.Application.Features.Chat.VitaGreeting>();
