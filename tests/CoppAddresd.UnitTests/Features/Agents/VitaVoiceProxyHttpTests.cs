@@ -190,6 +190,35 @@ public sealed class VitaVoiceProxyHttpTests
     }
 
     [Fact]
+    public async Task UpstreamRejection_UnfinishedBodyKeepsTheStatusAndAnswersSoon()
+    {
+        var upstream = new Upstream((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict)
+            { Content = new StreamContent(new UnfinishedStream()) }));
+        var log = new OutcomeLog();
+        await using var host = Host(upstream, outcomeLog: log); using var client = host.CreateClient();
+        using var request = Request();
+        // Muy por debajo del plazo de 90 s de la conversación.
+        using var response = await client.SendAsync(request).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("""{"code":"VITA_VOICE_REQUEST_REJECTED"}""", await response.Content.ReadAsStringAsync());
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal("upstream_rejected", entry["Outcome"]);
+        Assert.Equal("unknown", entry["Reason"]);
+        Assert.InRange(Convert.ToInt64(entry["DurationMs"]), 0, 10_000);
+    }
+
+    /// <summary>AI envía las cabeceras del rechazo y no termina el cuerpo.</summary>
+    private sealed class UnfinishedStream : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+    }
+
+    [Fact]
     public async Task ProxyOutcome_Upstream503DoesNotCountAsACompletedStream()
     {
         var upstream = new Upstream((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)

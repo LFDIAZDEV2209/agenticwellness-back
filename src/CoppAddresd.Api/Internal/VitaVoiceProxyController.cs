@@ -56,7 +56,7 @@ public sealed class VitaVoiceProxyController(
             if (!response.IsSuccessStatusCode)
             {
                 outcome = "upstream_rejected";
-                reason = await RejectionCodeAsync(response, deadline.Token);
+                reason = await RejectionCodeAsync(response, ct);
                 Response.StatusCode = (int)response.StatusCode is 400 or 401 or 403 or 404 or 409 or 422 or 429
                     ? (int)response.StatusCode : 503;
                 await Response.WriteAsJsonAsync(new { code = "VITA_VOICE_REQUEST_REJECTED" }, ct);
@@ -119,18 +119,23 @@ public sealed class VitaVoiceProxyController(
         }
     }
 
+    private static readonly TimeSpan RejectionBodyTimeout = TimeSpan.FromSeconds(1);
+
     /// <summary>
     /// Código propio de AI (<c>detail</c>). Un error de validación incluye lo que envió el proveedor,
-    /// así que de él solo se conserva que lo fue.
+    /// así que de él solo se conserva que lo fue. Tiene plazo propio: es un dato de diagnóstico y no
+    /// puede retrasar ni cambiar la respuesta que AI ya dio.
     /// </summary>
     private static async Task<string> RejectionCodeAsync(HttpResponseMessage response, CancellationToken ct)
     {
         const int limit = 16 * 1024;
+        using var brief = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        brief.CancelAfter(RejectionBodyTimeout);
         try
         {
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            await using var stream = await response.Content.ReadAsStreamAsync(brief.Token);
             var buffer = new byte[limit];
-            var length = await stream.ReadAtLeastAsync(buffer, limit, throwOnEndOfStream: false, ct);
+            var length = await stream.ReadAtLeastAsync(buffer, limit, throwOnEndOfStream: false, brief.Token);
             using var body = JsonDocument.Parse(buffer.AsMemory(0, length));
             if (body.RootElement.ValueKind != JsonValueKind.Object
                 || !body.RootElement.TryGetProperty("detail", out var detail)) return "unknown";
@@ -139,7 +144,8 @@ public sealed class VitaVoiceProxyController(
             return code.Length is > 0 and <= 64 && code.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')
                 ? code : "unknown";
         }
-        catch (Exception ex) when (ex is JsonException or IOException or HttpRequestException)
+        catch (Exception ex) when (ex is JsonException or IOException or HttpRequestException
+            || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             return "unknown";
         }
