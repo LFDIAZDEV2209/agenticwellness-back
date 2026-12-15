@@ -4,7 +4,6 @@ using CoppAddresd.Infrastructure.Repositories;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Api.Security;
 using CoppAddresd.Infrastructure.Services;
-using Microsoft.AspNetCore.DataProtection;
 using StackExchange.Redis;
 using CoppAddresd.Infrastructure.Cache;
 
@@ -20,9 +19,10 @@ public static class VitaServiceExtensions
             services.AddScoped<VitaPilot>();
             services.AddScoped<IPilotStore>(sp =>
             {
-                var protector = sp.GetRequiredService<IDataProtectionProvider>().CreateProtector("Vita.Pilot.v1");
+                var frames = new VitaPilotProtection(sp.GetRequiredService<
+                    Microsoft.Extensions.Options.IOptionsMonitor<VitaCaptureSettings>>().CurrentValue.CaptureProposalSecret);
                 return new VitaPilotStore(sp.GetRequiredService<IConnectionMultiplexer>(),
-                    value => protector.Protect(value), value => protector.Unprotect(value));
+                    frames.Protect, frames.Unprotect);
             });
         }
         if (configuration.GetValue<bool>("Vita:ObservabilityEnabled"))
