@@ -74,6 +74,18 @@ public sealed class MedicationMonitoringController(MedicationControlService poli
         var patient = await Self(ct); var result = await monitoring.Store.EffectsAsync(patient, ct);
         await Audit([patient], "effects", ct); return Ok(result);
     }
+    /// <summary>Resumen de los reportes de síntomas propios: frecuencia, tendencia, intensidad por semana y seguimiento del equipo.</summary>
+    [HttpGet("me/medications/effects/summary")]
+    public async Task<IActionResult> SelfEffectInsights(string timeZone = "America/Bogota", CancellationToken ct = default) {
+        var patient = await Self(ct); var result = await monitoring.EffectInsightsAsync(patient, timeZone, ct);
+        await Audit([patient], "effects_summary", ct); return Ok(result);
+    }
+    /// <summary>Resumen de suplementos propios: adherencia, racha, puntualidad y existencias.</summary>
+    [HttpGet("me/medications/supplements/summary")]
+    public async Task<IActionResult> SelfSupplementInsights(string timeZone = "America/Bogota", CancellationToken ct = default) {
+        var patient = await Self(ct); var result = await monitoring.SupplementInsightsAsync(patient, timeZone, ct);
+        await Audit([patient], "supplements_summary", ct); return Ok(result);
+    }
     [HttpPost("me/medications/effects")]
     public async Task<IActionResult> SelfReport(MedicationEffectRequest request, CancellationToken ct)
         => Ok(await monitoring.ReportAsync(await Self(ct), Actor, Origin, request, ct));

@@ -30,6 +30,8 @@ public sealed record MedicationAuditFilter(Guid? PatientId, string? Action, Date
 public interface IMedicationMonitoringStore
 {
     Task<MedicationWeekDto> WeekAsync(Guid patientId, DateOnly from, string timeZone, CancellationToken ct);
+    /// <summary>Como <see cref="WeekAsync"/> pero con una ventana de <paramref name="days"/> días.</summary>
+    Task<MedicationWeekDto> TrackingAsync(Guid patientId, DateOnly from, int days, string timeZone, CancellationToken ct);
     Task<MedicationPage<MedicationSupplyDto>> InventoryAsync(Guid? patientId, string? query, int page, int pageSize, Guid? clinicId, Guid? organizationId, bool selfService, CancellationToken ct);
     Task<IReadOnlyList<MedicationMovementDto>> MovementsAsync(Guid patientId, Guid treatmentId, CancellationToken ct);
     Task<MedicationSupplyDto> StockAsync(Guid patientId, Guid actorId, string origin, Guid treatmentId, MedicationStockRequest request, CancellationToken ct);
