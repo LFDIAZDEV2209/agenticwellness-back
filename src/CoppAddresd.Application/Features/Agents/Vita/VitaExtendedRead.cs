@@ -15,7 +15,8 @@ public sealed record VitaNutritionDayDto(DateOnly Date, string Status, IReadOnly
 public sealed record VitaNutritionPlanDto(Guid Id, int? Revision, DateOnly StartDate, DateOnly EndDate, IReadOnlyList<VitaNutritionDayDto> Days);
 public sealed record VitaNutritionRecommendationDto(int CycleNumber, DateTime PublishedAt, string PatientMessage);
 public sealed record VitaNutritionHistoryDto(DateOnly Date, string MealCode, decimal? Calories, decimal? ProteinG,
-    decimal? CarbsG, decimal? FatG, decimal? FiberG, int? WaterMl, string Source);
+    decimal? CarbsG, decimal? FatG, decimal? FiberG, int? WaterMl, string Source,
+    IReadOnlyList<string>? Foods = null);
 public sealed record VitaNutritionDto(DateOnly Date, VitaNutritionPlanDto? Plan,
     IReadOnlyList<VitaNutritionRecommendationDto> Recommendations, IReadOnlyList<VitaNutritionHistoryDto> History, VitaMotorPlan? Motor365 = null);
 
@@ -26,6 +27,10 @@ public sealed record VitaAssessmentTestDto(string TestName, string TestCode, Dat
 public sealed record VitaAssessmentBatteryDto(Guid Id, string Name, string Status, DateTime? DueDate, DateTime? CompletedAt,
     IReadOnlyList<VitaAssessmentTestDto> Tests);
 public sealed record VitaAssessmentsDto(IReadOnlyList<VitaAssessmentBatteryDto> Batteries);
+
+/// <summary>Aviso sin leer. El texto de otras personas (chat, Comunidad) nunca se incluye.</summary>
+public sealed record VitaNoticeDto(string Type, string? Title, DateTime SentAt);
+public sealed record VitaNoticesDto(int UnreadCount, IReadOnlyList<VitaNoticeDto> Items);
 
 public sealed record VitaDocumentDto(Guid Id, string Name, string Type, DateTime Date, string Status);
 public sealed record VitaDocumentsDto(IReadOnlyList<VitaDocumentDto> Items, int Total, int Page, int PageSize);
@@ -43,9 +48,27 @@ public interface IVitaDocumentLink
 }
 
 public sealed record GetVitaNutritionQuery(Guid UserId, DateOnly? Date) : IRequest<VitaNutritionDto>;
+public sealed record GetVitaNoticesQuery(Guid UserId) : IRequest<VitaNoticesDto>;
 public sealed record GetVitaAssessmentsQuery(Guid UserId) : IRequest<VitaAssessmentsDto>;
 public sealed record GetVitaDocumentsQuery(Guid UserId, int Page, int PageSize) : IRequest<VitaDocumentsDto>;
 public sealed record GetVitaDocumentQuery(Guid UserId, Guid Id) : IRequest<VitaDocumentReadDto>;
+
+/// <summary>Los avisos sin leer más recientes del titular. Consultarlos no los marca como leídos.</summary>
+public sealed class GetVitaNoticesQueryHandler(VitaPatientAccess access, INotificationLogRepository notices)
+    : IRequestHandler<GetVitaNoticesQuery, VitaNoticesDto>
+{
+    private static readonly string[] WrittenByOthers = ["chat_", "community_", "club_"];
+
+    public async Task<VitaNoticesDto> Handle(GetVitaNoticesQuery request, CancellationToken ct)
+    {
+        var patient = await access.RequireAsync(request.UserId, "chat", ct);
+        var page = await notices.ListAsync(patient.Id, 1, 20, ct);
+        return new(page.UnreadCount, page.Data.Where(n => n.ReadAt is null).Take(3)
+            .Select(n => new VitaNoticeDto(n.Type,
+                WrittenByOthers.Any(prefix => n.Type.StartsWith(prefix, StringComparison.Ordinal)) ? null : n.Title,
+                n.SentAt)).ToArray());
+    }
+}
 
 public sealed class VitaExtendedReadQueries(VitaPatientAccess access, INutritionPrescriptionRepository prescriptions,
     INutritionRecommendationStore recommendations, IVitaExtendedReadStore store, IVitaMotorReader? motor = null)

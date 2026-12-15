@@ -8,6 +8,7 @@ using CoppAddresd.Application.Features.ProgramProgress.Events;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Domain.Entities;
 using CoppAddresd.Domain.Entities.HealthTests;
+using CoppAddresd.Domain.Entities.ProgramProgress;
 using CoppAddresd.Domain.Enums.HealthTests;
 using CoppAddresd.Domain.Enums.ProgramProgress;
 using Microsoft.AspNetCore.WebUtilities;
@@ -59,7 +60,8 @@ public sealed partial class NutritionPlanWorkflowTests
         await db.SaveChangesAsync();
         var historyDate = VitaAToday.AddDays(-2);
         await EffectiveRepository(db).LogNutritionAsync(patient.Id, MealCode.des, historyDate,
-            new NutritionIntakePayload(420m, null, null, null, null, null, "manual", null), patient.UserId.Value, default);
+            new NutritionIntakePayload(420m, null, null, null, null, null, "manual", null,
+                [new NutritionIntakeItem("Huevos", "100 g")]), patient.UserId.Value, default);
 
         await using var host = await VitaAHostAsync();
         using var client = VitaAClient(host);
@@ -76,12 +78,48 @@ public sealed partial class NutritionPlanWorkflowTests
         Assert.Equal("Mensaje publicado", Assert.Single(data.Recommendations).PatientMessage);
         Assert.Equal(420m, Assert.Single(data.History).Calories);
         Assert.Null(data.History[0].ProteinG);
+        Assert.Equal(["Huevos"], data.History[0].Foods);
         var empty = await client.GetFromJsonAsync<VitaNutritionDto>($"{VitaARoute}/nutrition?userId={other.UserId}");
         Assert.Null(empty!.Plan);
         Assert.Empty(empty.Recommendations);
         Assert.Empty(empty.History);
         using var future = await client.GetAsync($"{VitaARoute}/nutrition?userId={patient.UserId}&date=2099-01-01");
         Assert.Equal(HttpStatusCode.BadRequest, future.StatusCode);
+    }
+
+    [NutritionPostgresFact]
+    public async Task VitaRead2_Notices_ReturnsOwnUnreadWithoutTextFromOthersAndKeepsThemUnread()
+    {
+        await using var db = Context();
+        var seed = await EffectiveSeedAsync(db);
+        var patient = await db.PatientProfiles.SingleAsync(p => p.Id == seed.Patient);
+        var other = await PatientAsync(db);
+        AppNotification Notice(Guid owner, string type, string title, int minutes, bool read = false) => new()
+        {
+            Id = Guid.NewGuid(), PatientId = owner, Type = type, Title = title, Message = "Cuerpo privado",
+            Priority = "normal", Channel = "inapp", SentAt = VitaANow.UtcDateTime.AddMinutes(-minutes),
+            ReadAt = read ? VitaANow.UtcDateTime : null,
+        };
+        db.AppNotifications.AddRange(
+            Notice(patient.Id, "nutrition_reminder", "Registra tu almuerzo", 1),
+            Notice(patient.Id, "chat_message", "Texto de otra persona", 2),
+            Notice(patient.Id, "streak_milestone", "Leído antes", 3, read: true),
+            Notice(other.Id, "nutrition_reminder", "Aviso ajeno", 4));
+        await db.SaveChangesAsync();
+
+        await using var host = await VitaAHostAsync();
+        using var client = VitaAClient(host);
+        using var response = await client.GetAsync($"{VitaARoute}/notices?userId={patient.UserId}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Texto de otra persona", body);
+        Assert.DoesNotContain("Cuerpo privado", body);
+        Assert.DoesNotContain("Aviso ajeno", body);
+        var data = await response.Content.ReadFromJsonAsync<VitaNoticesDto>();
+        Assert.Equal(2, data!.UnreadCount);
+        Assert.Equal(["Registra tu almuerzo", null], data.Items.Select(n => n.Title));
+        Assert.Equal(2, await db.AppNotifications.AsNoTracking()
+            .CountAsync(n => n.PatientId == patient.Id && n.ReadAt == null));
     }
 
     [NutritionPostgresFact]

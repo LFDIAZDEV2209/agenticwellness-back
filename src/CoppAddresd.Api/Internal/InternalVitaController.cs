@@ -81,6 +81,13 @@ public sealed class InternalVitaController(ISender sender, IConfiguration config
         return Ok(await sender.Send(new GetVitaNutritionQuery(userId, date), ct));
     }
 
+    [HttpGet("notices")]
+    public async Task<ActionResult<VitaNoticesDto>> Notices([FromQuery, BindRequired] Guid userId, CancellationToken ct)
+    {
+        if (!configuration.GetValue<bool>("Vita:InternalEnabled")) return NotFound();
+        return Ok(await sender.Send(new GetVitaNoticesQuery(userId), ct));
+    }
+
     [HttpGet("assessments")]
     public async Task<ActionResult<VitaAssessmentsDto>> Assessments([FromQuery, BindRequired] Guid userId, CancellationToken ct)
     {
