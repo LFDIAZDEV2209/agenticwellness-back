@@ -1,6 +1,7 @@
 using CoppAddresd.Application.Features.Motor365;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Domain.Wellness365;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace CoppAddresd.UnitTests.Wellness365;
@@ -30,6 +31,26 @@ public sealed class Motor365WeightTests
     // Un pesaje cada tres días: 82 kg el día 3, bajando 0,3 kg por pesaje hasta el día 27.
     private static Dictionary<int, decimal> Weighed() =>
         Enumerable.Range(1, 9).ToDictionary(index => index * 3, index => 82m - index * 0.3m);
+
+    // El host autónomo del Motor 365 (pruebas HTTP de paridad) no registra el historial clínico: el lector debe poder
+    // resolverse igual y responder solo con el registro diario y la talla del plan.
+    [Fact]
+    public async Task The_reader_resolves_without_the_clinical_history_registered_and_still_reads_the_plan()
+    {
+        SetUp();
+        PlanRead();
+        store.LoadAsync(id, true, Arg.Any<CancellationToken>()).Returns(Existing(30, Weighed(), 74, 165));
+        var services = new ServiceCollection()
+            .AddSingleton(new MotorPeople(store, actor, scope, clock))
+            .AddScoped<MotorWeightProgressReader>();
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var requestScope = provider.CreateAsyncScope();
+
+        var progress = await requestScope.ServiceProvider.GetRequiredService<MotorWeightProgressReader>().ReadAsync(id, default);
+
+        Assert.Equal(9, progress.Entries.Count);
+        Assert.Equal(165, progress.HeightCm);
+    }
 
     [Fact]
     public async Task Weighs_are_listed_newest_first_with_the_change_from_the_one_before()

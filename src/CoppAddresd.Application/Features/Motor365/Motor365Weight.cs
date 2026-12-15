@@ -192,10 +192,13 @@ public sealed partial class MotorPeople
 /// Une el plan con las mediciones clínicas del equipo y entrega el progreso de peso. Las mediciones clínicas son
 /// las que ya guarda <c>app.clinical_measurements</c>; no se crea ninguna tabla nueva.
 /// </summary>
-public sealed class MotorWeightProgressReader(MotorPeople people, IMetricsHistoryRepository metrics)
+public sealed class MotorWeightProgressReader(MotorPeople people, IMetricsHistoryRepository? metrics = null)
 {
     public async Task<MotorWeightProgress> ReadAsync(Guid patientId, CancellationToken ct)
     {
+        // El host autónomo del Motor 365 (pruebas HTTP de paridad) no registra el historial clínico:
+        // ahí el progreso se arma solo con el registro diario y la talla del plan.
+        if (metrics is null) return await people.ReadWeightProgressAsync(patientId, [], null, ct);
         var context = await metrics.GetOpenMetricsHistoryContextAsync(patientId, ct);
         // Solo la serie en kg: otra unidad no se mezcla con el peso del plan.
         var weight = GetMetricsHistoryQueryHandler.BuildCachePayload(context).Metrics
