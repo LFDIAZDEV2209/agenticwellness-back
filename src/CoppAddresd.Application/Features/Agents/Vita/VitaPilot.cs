@@ -26,7 +26,10 @@ public sealed record PilotFrame(long Revision, string Screen, PilotStep[] Steps,
 /// <summary>Comparación atómica contra la revisión leída.</summary>
 public interface IPilotStore
 {
+    /// <summary>Lee la sesión. Si existe pero no se puede abrir, lanza <c>VITA_PILOT_SESSION_LOST</c>.</summary>
     Task<PilotFrame?> ReadAsync(string key, CancellationToken ct);
+    /// <summary>Retira una sesión que ya nadie puede abrir. Nunca borra una legible.</summary>
+    Task DiscardUnreadableAsync(string key, CancellationToken ct);
     Task WaitAsync(string key, long revision, CancellationToken ct);
     Task<bool> ReplaceAsync(string key, PilotFrame? previous, PilotFrame next, CancellationToken ct);
 }
@@ -87,6 +90,9 @@ public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalToke
 {
     private const string Stale = "VITA_PILOT_STALE";
 
+    /// <summary>La app responde a este código abriendo otra sesión del piloto en la misma llamada.</summary>
+    public const string SessionLost = "VITA_PILOT_SESSION_LOST";
+
     public async Task<PilotFrame?> ExchangeAsync(Guid owner, PilotInput input, CancellationToken ct,
         PilotStep[]? publication = null)
     {
@@ -115,8 +121,16 @@ public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalToke
             await store.WaitAsync(key, input.Revision, ct);
             await access.RequireChatAndVoiceAsync(owner, ct);
         }
-        var frame = await store.ReadAsync(key, ct);
+        PilotFrame? frame;
+        try { frame = await store.ReadAsync(key, ct); }
+        catch (BusinessRuleViolationException ex) when (ex.Message == SessionLost &&
+            input is { Operation: "start", Revision: 0 })
+        {
+            await store.DiscardUnreadableAsync(key, ct);
+            frame = null;
+        }
         if (input.Operation == "context") return frame;
+        if (frame is null && input.Revision > 0) throw new BusinessRuleViolationException(SessionLost);
         if (input.Operation is "read" or "events") return frame?.Revision > input.Revision ? frame : null;
         if (input.Revision != (frame?.Revision ?? 0)) throw Conflict();
         var revision = (frame?.Revision ?? clock.GetUtcNow().ToUnixTimeMilliseconds()) + 1;

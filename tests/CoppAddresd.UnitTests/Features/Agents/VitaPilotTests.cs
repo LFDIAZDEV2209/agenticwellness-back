@@ -52,7 +52,9 @@ public sealed class VitaPilotTests
         var store = Substitute.For<IPilotStore>();
         PilotFrame? state = null;
         var key = PilotRules.Digest($"{user:N}:s");
-        store.ReadAsync(key, default).Returns(_ => state);
+        var unreadable = false;
+        store.ReadAsync(key, default).Returns(_ =>
+            unreadable ? throw new BusinessRuleViolationException(VitaPilot.SessionLost) : state);
         store.ReplaceAsync(key, Arg.Any<PilotFrame?>(), Arg.Any<PilotFrame>(), default)
             .Returns(call => { state = call.ArgAt<PilotFrame>(2); return true; });
         var pilot = new VitaPilot(new(patients, consent, TimeProvider.System),
@@ -76,5 +78,20 @@ public sealed class VitaPilotTests
         await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
             pilot.ExchangeAsync(user, new("s", "mounted", mounted.Revision, "prof"), default));
         await consent.Received(10).EnsureUserAsync(user, "voice", default);
+
+        // Sesión ilegible: solo abrir de nuevo la reemplaza; lo demás avisa con un código propio.
+        unreadable = true;
+        foreach (var operation in new[] { "context", "events", "screen", "mounted" })
+            Assert.Equal(VitaPilot.SessionLost, (await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
+                pilot.ExchangeAsync(user, new("s", operation, cancelled.Revision, "home"), default))).Message);
+        await store.DidNotReceive().DiscardUnreadableAsync(key, default);
+        var reopened = await pilot.ExchangeAsync(user, new("s", "start", 0, "prof"), default);
+        Assert.Equal("prof", reopened!.Screen);
+        await store.Received(1).DiscardUnreadableAsync(key, default);
+        // Una sesión caducada se comunica igual, en vez de dejar al piloto escuchando nada.
+        (unreadable, state) = (false, null);
+        Assert.Equal(VitaPilot.SessionLost, (await Assert.ThrowsAsync<BusinessRuleViolationException>(() =>
+            pilot.ExchangeAsync(user, new("s", "events", 5), default))).Message);
+        Assert.Null(await pilot.ExchangeAsync(user, new("s", "context", 0), default));
     }
 }
