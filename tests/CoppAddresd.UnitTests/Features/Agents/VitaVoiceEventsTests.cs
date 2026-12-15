@@ -170,6 +170,36 @@ public sealed class VitaVoiceEventsTests
     }
 
     [Theory]
+    [InlineData(true, "context", "decrypt")]
+    [InlineData(true, "screen", "decrypt")]
+    [InlineData(false, "context", "store")]
+    public async Task Pilot_UnreadableSessionIsRecordedAndStillFails(bool unreadable, string operation, string reason)
+    {
+        var user = Guid.NewGuid();
+        var patients = Substitute.For<IPatientRepository>();
+        patients.GetByUserIdAsync(user, default).Returns(new PatientProfile
+            { Id = Guid.NewGuid(), UserId = user, Status = "Activo" });
+        Exception failure = unreadable
+            ? new BusinessRuleViolationException(VitaPilot.SessionLost) : new TimeoutException("dato privado");
+        var store = Substitute.For<IPilotStore>();
+        store.ReadAsync(Arg.Any<string>(), default).Returns(Task.FromException<PilotFrame?>(failure));
+        var events = new Recorder();
+        var pilot = new VitaPilot(new(patients, Substitute.For<ILegalConsentService>(), TimeProvider.System),
+            Substitute.For<IVitaCaptureProposalTokens>(), Substitute.For<MediatR.ISender>(),
+            store, TimeProvider.System, NullLogger<VitaPilot>.Instance, events);
+
+        // La respuesta de la ruta no cambia: sale la misma excepción.
+        Assert.Same(failure, await Record.ExceptionAsync(() =>
+            pilot.ExchangeAsync(user, new("s", operation, 1, "home"), default)));
+        var batch = Assert.Single(events.Batches);
+        Assert.Equal(("s", user), (batch.SessionId, batch.UserId));
+        var sent = Assert.Single(batch.Events);
+        AssertInCatalog(sent);
+        Assert.Equal(("pilot_context", "unavailable", reason), (sent.Stage, sent.Code, sent.Reason));
+        Assert.DoesNotContain("privado", JsonSerializer.Serialize(batch));
+    }
+
+    [Theory]
     [InlineData("vita", 1)]
     [InlineData("legacy", 0)]
     public async Task SessionOpen_IsRecordedOnlyForVita(string mode, int expected)

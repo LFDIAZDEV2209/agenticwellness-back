@@ -105,6 +105,21 @@ public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalToke
         }
     }
 
+    /// <summary>
+    /// Sin el almacén Vita contesta hablando y el turno acaba como completado: el fallo se registra
+    /// aparte. Se registra aunque la app se recupere abriendo otra sesión.
+    /// </summary>
+    private async Task<T> StoreAsync<T>(Guid owner, string sessionId, Func<Task<T>> call)
+    {
+        try { return await call(); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Record(owner, sessionId, VitaVoiceEvent.New("pilot_context", "unavailable",
+                reason: ex is BusinessRuleViolationException { Message: SessionLost } ? "decrypt" : "store"));
+            throw;
+        }
+    }
+
     private void Record(Guid owner, string sessionId, VitaVoiceEvent item) =>
         events?.Emit(new("api", [item], SessionId: sessionId, UserId: owner));
 
@@ -118,11 +133,15 @@ public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalToke
         var key = PilotRules.Digest($"{owner:N}:{input.SessionId}");
         if (input.Operation == "events")
         {
-            await store.WaitAsync(key, input.Revision, ct);
+            await StoreAsync(owner, input.SessionId, async () =>
+            {
+                await store.WaitAsync(key, input.Revision, ct);
+                return true;
+            });
             await access.RequireChatAndVoiceAsync(owner, ct);
         }
         PilotFrame? frame;
-        try { frame = await store.ReadAsync(key, ct); }
+        try { frame = await StoreAsync(owner, input.SessionId, () => store.ReadAsync(key, ct)); }
         catch (BusinessRuleViolationException ex) when (ex.Message == SessionLost &&
             input is { Operation: "start", Revision: 0 })
         {
@@ -200,7 +219,7 @@ public sealed class VitaPilot(VitaPatientAccess access, IVitaCaptureProposalToke
                     Ready = frame.Steps[frame.Index + 1].ProposalId is not null ? frame.Ready : null };
         }
         else throw Conflict();
-        if (!await store.ReplaceAsync(key, frame, next, ct)) throw Conflict();
+        if (!await StoreAsync(owner, input.SessionId, () => store.ReplaceAsync(key, frame, next, ct))) throw Conflict();
         if (input.Operation is "mounted" or "ready" && frame?.PublishedAtMs is { } started)
             log.LogInformation("Vita piloto publicación a montaje {ElapsedMs} ms paso {Index}",
                 clock.GetUtcNow().ToUnixTimeMilliseconds() - started, frame.Index);
