@@ -74,7 +74,7 @@ public sealed class VitaPilotValkeyTests(Xunit.Abstractions.ITestOutputHelper ou
     {
         using var connection = await ConnectionMultiplexer.ConnectAsync(
             Environment.GetEnvironmentVariable("COP_TEST_VALKEY_CONNECTION")!);
-        var store = new VitaPilotStore(connection, s => s, s => s);
+        var store = new VitaPilotStore(connection, (_, s) => s, (_, s) => s);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         var ct = timeout.Token;
         var key = Guid.NewGuid().ToString("N");
