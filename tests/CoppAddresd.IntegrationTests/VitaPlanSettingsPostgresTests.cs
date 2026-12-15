@@ -11,6 +11,32 @@ namespace CoppAddresd.IntegrationTests;
 public sealed partial class NutritionPlanWorkflowTests
 {
     [NutritionPostgresFact]
+    public async Task VitaPlanSettings_HostAisladoExponeMetaYRitmoSinAcciones()
+    {
+        await using var db = Context();
+        var patient = await PatientAsync(db);
+        await using var host = await VitaAHostAsync(configureServices: AddNextStepRepositories);
+        using var client = VitaAClient(host);
+        foreach (var scope in new[] { "plan_goal", "plan_pace" })
+        {
+            var url = $"{VitaARoute}/context?scope={scope}&userId={patient.UserId}";
+            var result = (await client.GetFromJsonAsync<VitaContextDto>(url))!;
+            Assert.Equal("ok", result.Status);
+            Assert.Equal(VitaAToday, result.LocalDate);
+            Assert.False(string.IsNullOrWhiteSpace(result.ResourceVersion));
+            Assert.Empty(result.Actions);
+            var data = result.Data!.Value;
+            if (scope == "plan_goal")
+                Assert.Equal("bajar", data.GetProperty("goal").GetString());
+            else
+            {
+                Assert.Equal("m", data.GetProperty("paceToday").GetString());
+                Assert.Equal("s", data.GetProperty("paceNext").GetString());
+            }
+        }
+    }
+
+    [NutritionPostgresFact]
     public async Task VitaPlanSettings_PostgresReadsOnlyCurrentPlanWithoutSavingCalendar()
     {
         await using var db = Context();
