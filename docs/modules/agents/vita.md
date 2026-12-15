@@ -642,6 +642,7 @@ Con `Vita:ObservabilityEnabled=true` la API envía a AI las etapas de voz que an
 | --- | --- | --- |
 | `proxy` | Resultado del puente SSE, con la fase del corte o el código del rechazo | Toda la petición |
 | `publish`, `ready`, `mounted`, `cancel` | Piloto, incluidas las revisiones obsoletas (`stale`) | `ready` y `mounted`, desde la publicación |
+| `pilot_context` | Sesión del piloto que no se pudo descifrar (`decrypt`) o leer (`store`) | — |
 | `session_open`, `session_close` | Apertura y revocación de la sesión Vita | Apertura en AI |
 
 Solo viajan códigos de `docs/contracts/vita-voice-events-v1.json`, copia del catálogo de ai-service (`app/observability/voice-events.json`). Nunca frases, valores ni respuestas.
