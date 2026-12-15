@@ -190,8 +190,9 @@ public sealed class PaidWellnessJourneyPersistenceTests
         var motorActor = Substitute.For<IMotor365Actor>();
         motorActor.UserId.Returns(user);
         motorActor.IsApp.Returns(true);
-        return new(scope, patientActor, new(new Motor365Store(db), motorActor, scope, clock),
-            new WellnessPlanGate(db, journeys))
+        var motor = new MotorPeople(new Motor365Store(db), motorActor, scope, clock);
+        return new(scope, patientActor, motor, new WellnessPlanGate(db, journeys),
+            new MotorWeightProgressReader(motor, new MetricsHistoryRepository(db)))
         {
             ControllerContext = new ControllerContext { HttpContext = AppContextForTest() }
         };

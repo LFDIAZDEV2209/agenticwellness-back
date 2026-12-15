@@ -70,8 +70,9 @@ public sealed class Motor365HandlerTests
         store.LoadAsync(id, true, Arg.Any<CancellationToken>()).Returns(data);
         var patient = Substitute.For<IPatientScopeActor>();
         patient.UserId.Returns(user);
-        var controller = new Motor365PlanController(scope, patient, new(store, actor, scope, clock),
-            Substitute.For<IWellnessPlanGate>())
+        var motor = new MotorPeople(store, actor, scope, clock);
+        var controller = new Motor365PlanController(scope, patient, motor, Substitute.For<IWellnessPlanGate>(),
+            new MotorWeightProgressReader(motor, Substitute.For<IMetricsHistoryRepository>()))
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
             {
