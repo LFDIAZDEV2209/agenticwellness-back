@@ -20,7 +20,8 @@ public sealed class GetVitaContextQueryValidator : AbstractValidator<GetVitaCont
     public GetVitaContextQueryValidator()
     {
         RuleFor(x => x.UserId).NotEmpty();
-        RuleFor(x => x.Scope).Must(x => Scopes.Contains(x));
+        RuleFor(x => x.Scope).Must((request, scope) => Scopes.Contains(scope)
+            || (request.InternalAgent && scope is "plan_goal" or "plan_pace"));
         RuleFor(x => x.ResourceVersion).MaximumLength(64);
     }
 }
@@ -47,7 +48,18 @@ public sealed class GetVitaContextQueryHandler(VitaPatientAccess access, IProgra
             var motorLink = request.ResourceVersion?.StartsWith("m", StringComparison.Ordinal) == true;
             var current = (request.InternalAgent || motorLink) && motor is not null && request.Scope is "nutrition" or "exercise" or "day" or "progress"
                 ? await motor.ReadAsync(patient.Id, request.UserId, request.Scope, ct) : null;
-            if (current is not null && request.Scope != "progress")
+            if (request.Scope is "plan_goal" or "plan_pace")
+            {
+                if (!request.InternalAgent) throw new ForbiddenException("VITA_PATIENT_UNAVAILABLE");
+                if (motor is null) return Response("unavailable", null, null, [], []);
+                var settings = await motor.SettingsAsync(patient.Id, request.UserId, ct);
+                if (settings is null) return Empty();
+                data = request.Scope == "plan_goal"
+                    ? new { settings.Goal }
+                    : (object)new { settings.PaceToday, settings.PaceNext };
+                source = "Motor365";
+            }
+            else if (current is not null && request.Scope != "progress")
             {
                 localDate = current.TodayLocalDate;
                 data = current;
