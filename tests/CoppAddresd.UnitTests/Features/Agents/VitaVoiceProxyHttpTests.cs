@@ -89,7 +89,7 @@ public sealed class VitaVoiceProxyHttpTests
         Assert.Equal(expected, entry["Outcome"]);
         Assert.Equal(200, entry["StatusCode"]);
         Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(entry["ProxyRequestId"])));
-        Assert.Equal(new[] { "DurationMs", "Outcome", "ProxyRequestId", "StatusCode", "{OriginalFormat}" },
+        Assert.Equal(new[] { "DurationMs", "Outcome", "ProxyRequestId", "Reason", "StatusCode", "{OriginalFormat}" },
             entry.Keys.OrderBy(key => key, StringComparer.Ordinal));
     }
 
@@ -118,6 +118,104 @@ public sealed class VitaVoiceProxyHttpTests
         await log.Written.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(expected, Assert.Single(log.Entries)["Outcome"]);
         Assert.Equal(1, upstream.Calls);
+    }
+
+    [Theory]
+    [InlineData(false, "waiting_first_token")]
+    [InlineData(true, "before_response")]
+    public async Task ClientAbort_EndsWithoutAnUnhandledExceptionAndRecordsThePhase(bool beforeHeaders, string phase)
+    {
+        using var abort = new CancellationTokenSource();
+        var upstream = new Upstream(async (_, ct) =>
+        {
+            if (beforeHeaders)
+            {
+                abort.Cancel();
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new AbortingStream(abort))
+                    { Headers = { ContentType = new MediaTypeHeaderValue("text/event-stream") } }
+            };
+        });
+        var log = new OutcomeLog();
+        var services = new ServiceCollection();
+        services.AddHttpClient("VitaVoice", client => client.BaseAddress = new Uri("http://ai.test"))
+            .ConfigurePrimaryHttpMessageHandler(() => upstream);
+        await using var provider = services.BuildServiceProvider();
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        http.Request.Headers["X-Vita-Session"] = "v1.synthetic-token.signature";
+        http.Request.Headers["X-Vita-Conversation"] = "conv_synthetic";
+        http.Request.Headers["X-Vita-Turn"] = "1";
+        var controller = new VitaVoiceProxyController(provider.GetRequiredService<IHttpClientFactory>(),
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), log)
+        { ControllerContext = new ControllerContext { HttpContext = http } };
+
+        // Kestrel registra como error cualquier excepción que salga de aquí.
+        await controller.Stream(JsonDocument.Parse("{}").RootElement, abort.Token);
+
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal("client_aborted", entry["Outcome"]);
+        Assert.Equal(phase, entry["Reason"]);
+    }
+
+    /// <summary>El cliente se va mientras se espera el primer fragmento.</summary>
+    private sealed class AbortingStream(CancellationTokenSource abort) : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            abort.Cancel();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"detail":"voice_turn_conflict"}""", "voice_turn_conflict")]
+    [InlineData("""{"detail":[{"type":"value_error","input":"dato del paciente"}]}""", "request_validation")]
+    [InlineData("""{"detail":"Texto del Paciente"}""", "unknown")]
+    [InlineData("no es json", "unknown")]
+    public async Task UpstreamRejection_RecordsOnlyTheOwnCode(string body, string expected)
+    {
+        var upstream = new Upstream((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+            { Content = new StringContent(body) }));
+        var log = new OutcomeLog();
+        await using var host = Host(upstream, outcomeLog: log); using var client = host.CreateClient();
+        using var request = Request(); using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("""{"code":"VITA_VOICE_REQUEST_REJECTED"}""", await response.Content.ReadAsStringAsync());
+        Assert.Equal(expected, Assert.Single(log.Entries)["Reason"]);
+    }
+
+    [Fact]
+    public async Task UpstreamRejection_UnfinishedBodyKeepsTheStatusAndAnswersSoon()
+    {
+        var upstream = new Upstream((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict)
+            { Content = new StreamContent(new UnfinishedStream()) }));
+        var log = new OutcomeLog();
+        await using var host = Host(upstream, outcomeLog: log); using var client = host.CreateClient();
+        using var request = Request();
+        // Muy por debajo del plazo de 90 s de la conversación.
+        using var response = await client.SendAsync(request).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("""{"code":"VITA_VOICE_REQUEST_REJECTED"}""", await response.Content.ReadAsStringAsync());
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal("upstream_rejected", entry["Outcome"]);
+        Assert.Equal("unknown", entry["Reason"]);
+        Assert.InRange(Convert.ToInt64(entry["DurationMs"]), 0, 10_000);
+    }
+
+    /// <summary>AI envía las cabeceras del rechazo y no termina el cuerpo.</summary>
+    private sealed class UnfinishedStream : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
     }
 
     [Fact]
@@ -346,6 +444,44 @@ public sealed class VitaVoiceProxyHttpTests
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
         await blocked.Task.WaitAsync(TimeSpan.FromSeconds(10)); cts.Cancel(); response.Dispose();
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10)); Assert.Equal(1, upstream.Calls);
+    }
+
+    [Fact]
+    public async Task EscrituraRota_AntesDeLaCancelacion_EsCorteDelClienteYNoSeRelanza()
+    {
+        var upstream = new Upstream((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(Event) { Headers = { ContentType = new MediaTypeHeaderValue("text/event-stream") } }
+        }));
+        var log = new OutcomeLog();
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        http.Request.Headers["X-Vita-Session"] = "v1.synthetic-token.signature";
+        http.Request.Headers["X-Vita-Conversation"] = "conv_synthetic";
+        http.Request.Headers["X-Vita-Turn"] = "1";
+        http.Response.Body = new BrokenPipe();
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        config["Vita:VoiceServiceKey"] = Key;
+        var controller = new VitaVoiceProxyController(new Clients(upstream), config, log)
+        { ControllerContext = new ControllerContext { HttpContext = http } };
+
+        await controller.Stream(JsonDocument.Parse("""{"stream":true}""").RootElement, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal("client_aborted", entry["Outcome"]);
+        Assert.Equal("waiting_first_token", entry["Reason"]);
+        Assert.Equal(1, upstream.Calls);
+    }
+
+    private sealed class Clients(HttpMessageHandler upstream) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(upstream, false) { BaseAddress = new Uri("http://ai.test") };
+    }
+
+    private sealed class BrokenPipe : MemoryStream
+    {
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) =>
+            ValueTask.FromException(new IOException("synthetic broken pipe"));
     }
 
     private sealed class OutcomeLog : ILogger<VitaVoiceProxyController>
