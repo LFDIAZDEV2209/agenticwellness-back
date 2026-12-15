@@ -1011,6 +1011,111 @@
       },
       "notes": "Pan blanco comercial (SR Legacy 174924)",
       "data_type": "SR Legacy"
+    },
+    {
+      "canonical": "plain yogurt",
+      "display_name": "Yogur natural",
+      "category": "dairy",
+      "alias": "plain yogurt",
+      "fdc_id": "171284",
+      "fdc_name": "Yogurt, plain, whole milk",
+      "mapping_status": "DIRECT_MATCH",
+      "mapping_confidence": 0.95,
+      "nutrition": {
+        "protein": 3.47,
+        "fat": 3.25,
+        "carbohydrates": 4.66,
+        "calories": 61,
+        "sugar": 4.66,
+        "fiber": 0.0,
+        "sodium": 46
+      },
+      "notes": "Yogur natural de leche entera (SR Legacy 171284)",
+      "data_type": "SR Legacy"
+    },
+    {
+      "canonical": "vegetable soup",
+      "display_name": "Sopa de verduras",
+      "category": "lunch",
+      "alias": "vegetable soup",
+      "fdc_id": "2710111",
+      "fdc_name": "Soup, vegetable, canned",
+      "mapping_status": "DIRECT_MATCH",
+      "mapping_confidence": 0.95,
+      "nutrition": {
+        "protein": 1.12,
+        "fat": 0.4,
+        "carbohydrates": 7.62,
+        "calories": 38,
+        "sugar": 0.95,
+        "fiber": 1.2,
+        "sodium": 260
+      },
+      "notes": "Sopa de verduras preparada (Survey (FNDDS) 2710111)",
+      "data_type": "Survey (FNDDS)"
+    },
+    {
+      "canonical": "walnuts",
+      "display_name": "Nueces",
+      "category": "snack",
+      "alias": "walnuts",
+      "fdc_id": "170187",
+      "fdc_name": "Nuts, walnuts, english",
+      "mapping_status": "DIRECT_MATCH",
+      "mapping_confidence": 0.95,
+      "nutrition": {
+        "protein": 15.2,
+        "fat": 65.2,
+        "carbohydrates": 13.7,
+        "calories": 654,
+        "sugar": 2.61,
+        "fiber": 6.7,
+        "sodium": 2
+      },
+      "notes": "Nueces sin sal (SR Legacy 170187)",
+      "data_type": "SR Legacy"
+    },
+    {
+      "canonical": "mixed nuts",
+      "display_name": "Frutos secos",
+      "category": "snack",
+      "alias": "mixed nuts",
+      "fdc_id": "170585",
+      "fdc_name": "Nuts, mixed nuts, dry roasted, with peanuts, without salt added",
+      "mapping_status": "DIRECT_MATCH",
+      "mapping_confidence": 0.95,
+      "nutrition": {
+        "protein": 19.5,
+        "fat": 53.5,
+        "carbohydrates": 22.4,
+        "calories": 607,
+        "sugar": 5.0,
+        "fiber": 6.4,
+        "sodium": 4
+      },
+      "notes": "Mezcla tostada sin sal (SR Legacy 170585)",
+      "data_type": "SR Legacy"
+    },
+    {
+      "canonical": "corn tortilla",
+      "display_name": "Tortilla de maíz",
+      "category": "lunch",
+      "alias": "corn tortilla",
+      "fdc_id": "175036",
+      "fdc_name": "Tortillas, ready-to-bake or -fry, corn",
+      "mapping_status": "DIRECT_MATCH",
+      "mapping_confidence": 0.95,
+      "nutrition": {
+        "protein": 5.7,
+        "fat": 2.85,
+        "carbohydrates": 44.6,
+        "calories": 218,
+        "sugar": 0.88,
+        "fiber": 6.3,
+        "sodium": 45
+      },
+      "notes": "Tortilla de maíz (SR Legacy 175036)",
+      "data_type": "SR Legacy"
     }
   ]
 }
