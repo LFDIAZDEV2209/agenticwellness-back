@@ -527,6 +527,7 @@ public sealed partial class NutritionPlanWorkflowTests
         });
         builder.Services.AddValidatorsFromAssemblyContaining<GetVitaProfileQuery>();
         builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connection));
+        builder.Services.AddScoped<INotificationLogRepository, NotificationLogRepository>();
         builder.Services.AddScoped<IPatientRepository, PatientRepository>();
         builder.Services.AddScoped<IProgramRepository>(sp =>
             EffectiveRepository(sp.GetRequiredService<AppDbContext>())

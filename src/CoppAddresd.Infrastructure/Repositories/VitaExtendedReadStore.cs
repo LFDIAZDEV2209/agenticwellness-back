@@ -10,10 +10,14 @@ public sealed class VitaExtendedReadStore(AppDbContext db) : IVitaExtendedReadSt
 {
     public async Task<IReadOnlyList<VitaNutritionHistoryDto>> NutritionHistoryAsync(Guid patientId, DateOnly from,
         DateOnly to, CancellationToken ct)
-        => await db.NutritionIntakeLogs.AsNoTracking().Where(x => x.PatientId == patientId && x.LocalDate >= from && x.LocalDate <= to)
+    {
+        var rows = await db.NutritionIntakeLogs.AsNoTracking().Where(x => x.PatientId == patientId && x.LocalDate >= from && x.LocalDate <= to)
             .OrderByDescending(x => x.LocalDate).ThenBy(x => x.MealCode).ThenBy(x => x.Id)
-            .Select(x => new VitaNutritionHistoryDto(x.LocalDate, x.MealCode.ToString(), x.Calories, x.ProteinG,
-                x.CarbsG, x.FatG, x.FiberG, x.WaterMl, x.Source)).ToArrayAsync(ct);
+            .Select(x => new { x.LocalDate, x.MealCode, x.Calories, x.ProteinG, x.CarbsG, x.FatG, x.FiberG,
+                x.WaterMl, x.Source, x.Items }).ToArrayAsync(ct);
+        return rows.Select(x => new VitaNutritionHistoryDto(x.LocalDate, x.MealCode.ToString(), x.Calories, x.ProteinG,
+            x.CarbsG, x.FatG, x.FiberG, x.WaterMl, x.Source, x.Items?.Select(item => item.Name).ToArray())).ToArray();
+    }
 
     public async Task<VitaAssessmentsDto> AssessmentsAsync(Guid patientId, CancellationToken ct)
     {
