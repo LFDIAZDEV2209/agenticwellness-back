@@ -32,8 +32,39 @@ public sealed class VitaContextTests
     private readonly Guid mediaId = Guid.NewGuid();
     private static readonly DateOnly Today = new(2026, 11, 14);
     private VitaPatientAccess Access => new(patients, consent, clock);
+    private readonly IVitaMotorReader motor = Substitute.For<IVitaMotorReader>();
     private GetVitaContextQueryHandler Handler => new(Access, programs, wellness, prescriptions, content,
-        tests, nutritionStatus, devices, clock, NullLogger<GetVitaContextQueryHandler>.Instance);
+        tests, nutritionStatus, devices, clock, NullLogger<GetVitaContextQueryHandler>.Instance, motor);
+
+    [Theory]
+    [InlineData("plan_goal", "{\"goal\":\"masa\"}")]
+    [InlineData("plan_pace", "{\"paceToday\":\"s\",\"paceNext\":\"m\"}")]
+    public async Task SoloAgenteLeeElDatoSolicitado(string scope, string expected)
+    {
+        var request = new GetVitaContextQuery(patient.UserId!.Value, scope, InternalAgent: true);
+        var validator = new GetVitaContextQueryValidator();
+        Assert.True(validator.Validate(request).IsValid);
+        Assert.False(validator.Validate(request with { InternalAgent = false }).IsValid);
+        motor.SettingsAsync(patient.Id, request.UserId, Arg.Any<CancellationToken>())
+            .Returns(new CoppAddresd.Application.Features.Motor365.MotorVitaSettings("masa", "s", "m"));
+        var result = await Handler.Handle(request, default);
+        Assert.Equal("ok", result.Status);
+        Assert.Equal(expected, result.Data!.Value.GetRawText());
+        Assert.Empty(result.Actions);
+        var denied = await Handler.Handle(request with { InternalAgent = false }, default);
+        Assert.Equal("forbidden", denied.Status);
+        Assert.Null(denied.Data);
+        await motor.Received(1).SettingsAsync(patient.Id, request.UserId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SinPlanNoInfiereMetaDeNutricion()
+    {
+        var result = await Handler.Handle(new(patient.UserId!.Value, "plan_goal", InternalAgent: true), default);
+        Assert.Equal("empty", result.Status);
+        Assert.Null(result.Data);
+        Assert.Empty(result.Actions);
+    }
 
     public VitaContextTests()
     {

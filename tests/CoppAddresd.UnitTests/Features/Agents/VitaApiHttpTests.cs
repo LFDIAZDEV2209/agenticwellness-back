@@ -113,6 +113,26 @@ public sealed class VitaApiHttpTests
     }
 
     [Theory]
+    [InlineData("plan_goal", "goal", "masa")]
+    [InlineData("plan_pace", "paceNext", "max")]
+    public async Task Motor_ConsultaInternaAcotada(string scope, string field, string expected)
+    {
+        var motor = Substitute.For<IVitaMotorReader>();
+        motor.SettingsAsync(PatientId, UserId, Arg.Any<CancellationToken>())
+            .Returns(new CoppAddresd.Application.Features.Motor365.MotorVitaSettings("masa", "s", "max"));
+        await using var host = Host(Substitute.For<IProgramRepository>(), motor: motor);
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Internal-Key", "synthetic-ai-internal");
+        var result = await client.GetFromJsonAsync<VitaContextDto>(
+            $"/api/v1/internal/vita/context?userId={UserId}&scope={scope}");
+        Assert.Equal("ok", result!.Status);
+        Assert.Empty(result.Actions);
+        Assert.Equal(expected, result.Data!.Value.GetProperty(field).GetString());
+        Assert.NotNull(result.ResourceVersion);
+        await motor.Received(1).SettingsAsync(PatientId, UserId, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
     [InlineData("day", "program")]
     [InlineData("exercise", "exercise")]
     [InlineData("nutrition", "nutrition")]

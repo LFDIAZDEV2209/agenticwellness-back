@@ -9,6 +9,9 @@ public sealed record VitaMotorPlan(int Day, DateOnly TodayLocalDate, string Stat
 
 public interface IVitaMotorReader
 {
+    /// <summary>Lee la meta y el ritmo efectivos con la identidad del turno.</summary>
+    Task<MotorVitaSettings?> SettingsAsync(Guid id, Guid user, CancellationToken ct);
+
     // Null means a confirmed absence of a Motor person. Denials and outages throw.
     Task<VitaMotorPlan?> ReadAsync(Guid id, Guid user, string scope, CancellationToken ct);
 }
@@ -16,6 +19,10 @@ public interface IVitaMotorReader
 public sealed class VitaMotorReader(MotorPeople people, IWellnessPlanGate gate, IProtocolRewards rewards,
     VitaPatientAccess access, MotorAiAdjustments? ai = null) : IVitaMotorReader
 {
+    /// <inheritdoc />
+    public Task<MotorVitaSettings?> SettingsAsync(Guid id, Guid user, CancellationToken ct) =>
+        people.VitaSettingsAsync(id, user, gate, ct);
+
     public async Task<VitaMotorPlan?> ReadAsync(Guid id, Guid user, string scope, CancellationToken ct)
     {
         if (scope == "summary" && (await access.RequireAsync(user, "chat", ct)).Id != id)
