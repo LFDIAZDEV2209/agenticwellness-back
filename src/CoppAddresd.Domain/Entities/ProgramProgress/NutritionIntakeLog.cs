@@ -98,4 +98,6 @@ public sealed record NutritionIntakeItem(
     [property: JsonPropertyName("calories")] decimal? Calories = null,
     [property: JsonPropertyName("proteinG")] decimal? ProteinG = null,
     [property: JsonPropertyName("carbsG")] decimal? CarbsG = null,
-    [property: JsonPropertyName("fatG")] decimal? FatG = null);
+    [property: JsonPropertyName("fatG")] decimal? FatG = null,
+    // Verdadero si Vita estimó la porción. Ausente si la indicó el paciente o el registro es anterior.
+    [property: JsonPropertyName("estimated"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Estimated = null);
