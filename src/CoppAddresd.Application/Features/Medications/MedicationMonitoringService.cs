@@ -38,13 +38,22 @@ public sealed class MedicationMonitoringService(IMedicationMonitoringStore store
             || input.ExpiresOn is { Year: < 1900 or > 2100 }) throw Invalid("inventory", "Revisa la cantidad, vigencia y motivo.");
         return store.StockAsync(patientId, actorId, origin, treatmentId, input with { Reason = input.Reason?.Trim() }, ct);
     }
+    private const int MaxSymptoms = 10;
     public Task<MedicationEffectDto> ReportAsync(Guid patientId, Guid actorId, string origin, MedicationEffectRequest input, CancellationToken ct)
     {
-        if (input.ClientRequestId == Guid.Empty || string.IsNullOrWhiteSpace(input.Symptom) || input.Symptom.Trim().Length > 200
+        var symptoms = input.Symptoms?.Select(name => name?.Trim() ?? "")
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (symptoms is not null && (symptoms.Length is < 1 or > MaxSymptoms
+            || symptoms.Any(name => name.Length is < 1 or > 100 || name.Any(char.IsControl))))
+            throw Invalid("symptoms", "Elige entre uno y diez síntomas de hasta 100 caracteres.");
+        // `Symptom` conserva todos los nombres para quien solo lee ese campo (ERP y avisos).
+        var symptom = symptoms is null ? input.Symptom?.Trim() ?? "" : string.Join(", ", symptoms);
+        if (input.ClientRequestId == Guid.Empty || symptom.Length == 0 || symptom.Length > (symptoms is null ? 200 : 1000)
             || input.Severity is not ("mild" or "moderate" or "severe") || (input.Notes?.Length ?? 0) > 1000
             || input.OccurredAt > clock.GetUtcNow().AddMinutes(1) || input.OccurredAt < clock.GetUtcNow().AddDays(-366))
             throw Invalid("effect", "Revisa el síntoma, intensidad y fecha.");
-        return store.ReportEffectAsync(patientId, actorId, origin, input with { Symptom = input.Symptom.Trim(), Notes = input.Notes?.Trim() }, ct);
+        return store.ReportEffectAsync(patientId, actorId, origin,
+            input with { Symptom = symptom, Symptoms = symptoms, Notes = input.Notes?.Trim() }, ct);
     }
     public Task<MedicationEffectDto> ReviewAsync(Guid patientId, Guid actorId, Guid reportId, MedicationFollowUpRequest input, CancellationToken ct)
     {

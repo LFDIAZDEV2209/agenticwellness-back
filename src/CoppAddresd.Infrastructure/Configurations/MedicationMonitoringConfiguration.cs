@@ -42,7 +42,8 @@ public sealed class MedicationMonitoringConfiguration : IEntityTypeConfiguration
     }
     public void Configure(EntityTypeBuilder<MedicationEffectReport> b)
     {
-        Common(b, "medication_effect_reports"); b.Property(x => x.Symptom).HasMaxLength(200);
+        Common(b, "medication_effect_reports"); b.Property(x => x.Symptom).HasMaxLength(1000);
+        b.Property(x => x.Symptoms).HasDefaultValueSql("'{}'::text[]");
         b.Property(x => x.Severity).HasMaxLength(20); b.Property(x => x.Status).HasMaxLength(20);
         b.Property(x => x.Notes).HasMaxLength(1000); b.Property(x => x.Origin).HasMaxLength(30);
         b.Property(x => x.Revision).IsConcurrencyToken();

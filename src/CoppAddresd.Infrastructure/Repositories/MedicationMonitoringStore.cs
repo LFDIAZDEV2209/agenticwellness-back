@@ -157,7 +157,8 @@ public sealed partial class MedicationControlStore
         var names = await db.MedicationTreatments.AsNoTracking().Where(t => treatmentIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
         return reports.Select(e => new MedicationEffectDto(e.Id, e.PatientId, e.TreatmentId, e.TreatmentId is { } tid ? names.GetValueOrDefault(tid) : null,
             e.Symptom, e.Severity, e.Status, e.Notes, e.OccurredAt, e.CreatedAt, e.Revision,
-            notes.Where(n => n.ReportId == e.Id).Select(n => new MedicationEffectFollowUpDto(n.Id, n.ActorId, n.Status, n.Note, n.CreatedAt)).ToArray())).ToArray();
+            notes.Where(n => n.ReportId == e.Id).Select(n => new MedicationEffectFollowUpDto(n.Id, n.ActorId, n.Status, n.Note, n.CreatedAt)).ToArray(),
+            e.Symptoms.Count > 0 ? e.Symptoms : [e.Symptom])).ToArray();
     }
 
     public Task<MedicationEffectDto> ReportEffectAsync(Guid patientId, Guid actorId, string origin, MedicationEffectRequest request, CancellationToken ct)
@@ -172,7 +173,7 @@ public sealed partial class MedicationControlStore
         if (replay is { } id) return (await ReadEffectsAsync(patientId, id, ct)).Single();
         if (request.TreatmentId is { } tid && !await db.MedicationTreatments.AnyAsync(t => t.Id == tid && t.PatientId == patientId, ct)) throw Missing();
         var effect = new MedicationEffectReport { Id = Guid.NewGuid(), PatientId = patientId, TreatmentId = request.TreatmentId,
-            Symptom = request.Symptom, Severity = request.Severity, Notes = request.Notes, ReportedBy = actorId,
+            Symptom = request.Symptom, Symptoms = [.. request.Symptoms ?? [request.Symptom]], Severity = request.Severity, Notes = request.Notes, ReportedBy = actorId,
             Origin = origin, OccurredAt = (request.OccurredAt ?? clock.GetUtcNow()).UtcDateTime, CreatedAt = Now };
         db.MedicationEffectReports.Add(effect);
         AddMonitoringOperation(patientId, actorId, "effect", request.ClientRequestId, new { origin, request }, effect.Id);

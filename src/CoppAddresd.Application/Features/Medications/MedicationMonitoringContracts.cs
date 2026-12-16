@@ -13,12 +13,20 @@ public sealed record MedicationMovementDto(Guid Id, string Kind, decimal Quantit
 public sealed record MedicationStockRequest(Guid ClientRequestId, string Kind, decimal Quantity,
     int ExpectedRevision, DateOnly? ExpiresOn = null, string? Reason = null);
 public sealed record MedicationEffectRequest(Guid ClientRequestId, Guid? TreatmentId, string Symptom,
-    string Severity, string? Notes = null, DateTimeOffset? OccurredAt = null);
+    string Severity, string? Notes = null, DateTimeOffset? OccurredAt = null,
+    // Se omite al serializar cuando no viene: el hash de idempotencia de los clientes anteriores no cambia.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? Symptoms = null);
 public sealed record MedicationFollowUpRequest(Guid ClientRequestId, string Status, int ExpectedRevision, string Note);
 public sealed record MedicationEffectFollowUpDto(Guid Id, Guid ActorId, string Status, string Note, DateTime CreatedAt);
 public sealed record MedicationEffectDto(Guid Id, Guid PatientId, Guid? TreatmentId, string? TreatmentName,
     string Symptom, string Severity, string Status, string? Notes, DateTime OccurredAt, DateTime CreatedAt,
-    int Revision, IReadOnlyList<MedicationEffectFollowUpDto> FollowUps);
+    int Revision, IReadOnlyList<MedicationEffectFollowUpDto> FollowUps, IReadOnlyList<string>? Symptoms = null)
+{
+    /// <summary>Los síntomas del reporte; los anteriores a AWA-246 solo tienen <see cref="Symptom"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> Names => Symptoms is { Count: > 0 } ? Symptoms : [Symptom];
+}
 public sealed record MedicationAlertFollowUpDto(Guid Id, Guid? ActorId, string Status, string Note, DateTime CreatedAt);
 public sealed record MedicationAlertDto(Guid Id, Guid PatientId, string PatientName, Guid? TreatmentId, string? TreatmentName,
     string Kind, string Severity, string Status, bool ConditionActive, Guid? AssignedTo, string? ResolutionNote,

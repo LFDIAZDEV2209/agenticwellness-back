@@ -34,6 +34,8 @@ public sealed class MedicationEffectReport
     public Guid PatientId { get; set; }
     public Guid? TreatmentId { get; set; }
     public string Symptom { get; set; } = "";
+    /// <summary>Cada síntoma del reporte. Vacío en reportes de un solo síntoma anteriores a AWA-246.</summary>
+    public List<string> Symptoms { get; set; } = [];
     public string Severity { get; set; } = "mild";
     public string Status { get; set; } = "open";
     public string? Notes { get; set; }

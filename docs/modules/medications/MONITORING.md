@@ -16,8 +16,8 @@ reportados. El contador de acceso usa una cifra legible, sin anillo.
 App: Control de medicamentos conserva Hoy/Mi lista/Historial y añade
 Inventario y Reportes. Perfil conserva su lugar en el dock. Inventario permite
 conteo inicial, reposición, ajuste motivado y consulta de movimientos. Reportes
-permite indicar síntoma, intensidad y medicamento opcional; muestra el estado y
-las notas de seguimiento del equipo. Esas notas son visibles al paciente.
+permite indicar uno o varios síntomas, intensidad y medicamento opcional; muestra
+el estado y las notas de seguimiento del equipo. Esas notas son visibles al paciente.
 
 ## Datos y atomicidad
 
@@ -116,6 +116,20 @@ Rutas nuevas bajo `/api/v1`:
 - POST `medications/patients/{patientId}/alerts/{id}/follow-ups`.
 - GET `medications/audit?patientId=&action=&actorId=&from=&to=&page=&pageSize=`.
 - GET `medications/patients/{patientId}/export?from=&timeZone=&purpose=` (CSV semanal).
+
+### Varios síntomas por reporte (AWA-246)
+
+`POST me/medications/effects` admite `symptoms` (de 1 a 10, cada uno de hasta
+100 caracteres, sin repetidos) además de `symptom`. Si llega la lista, el
+servidor guarda `symptom` como los nombres unidos con coma; sin ella se conserva
+el contrato anterior. Las respuestas devuelven `symptoms`. La migración
+`AddEffectReportSymptoms` añade la columna `text[]`.
+
+`GET me/medications/effects/summary` suma `month` (mes calendario en la zona
+pedida: `from`, `reports`, `days`, `severe`, `topSymptoms` y `previousReports`)
+y `knownSymptoms` (hasta 30 síntomas ya usados, del más reciente al más
+antiguo) para reutilizar los escritos por el paciente.
+`previousReports` cuenta el mes anterior solo hasta el mismo día del mes.
 
 Paginados máximos 100; movimientos y reportes muestran los últimos 100. Las
 correcciones/operaciones viejas conservan identidad y no dependen de estar en esa

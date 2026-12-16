@@ -11,6 +11,10 @@ public sealed record MedicationEffectTreatmentStat(Guid TreatmentId, string Name
 public sealed record MedicationEffectRecent(Guid Id, string Symptom, string Severity, string Status, DateTime OccurredAt,
     string? TreatmentName, int FollowUps, string? TeamNote, DateTime? TeamNoteAt);
 public sealed record MedicationEffectSeverityCounts(int Mild, int Moderate, int Severe);
+/// <summary>Resumen del mes calendario en curso, en la zona de la persona. <c>PreviousReports</c> cuenta el mes
+/// anterior solo hasta el mismo día del mes, para que la comparación sea entre tramos iguales.</summary>
+public sealed record MedicationEffectMonth(DateOnly From, int Reports, int Days, int Severe,
+    IReadOnlyList<string> TopSymptoms, int PreviousReports);
 public sealed record MedicationEffectInsightsDto(
     DateOnly Today,
     int Total,
@@ -30,7 +34,10 @@ public sealed record MedicationEffectInsightsDto(
     IReadOnlyList<MedicationEffectTreatmentStat> Treatments,
     IReadOnlyList<MedicationEffectRecent> Recent,
     /// <summary>La lectura trae como máximo los 100 reportes más recientes: con 100 el recuento puede quedarse corto.</summary>
-    bool Truncated);
+    bool Truncated,
+    MedicationEffectMonth Month,
+    /// <summary>Todos los síntomas que la persona ha nombrado, del más reciente al más antiguo, para volver a elegirlos.</summary>
+    IReadOnlyList<string> KnownSymptoms);
 
 public static class MedicationEffectInsights
 {
@@ -51,17 +58,18 @@ public static class MedicationEffectInsights
         var previous14 = rows.Count(row => row.Date <= today.AddDays(-14) && row.Date > today.AddDays(-28));
         var trend = last14 == 0 && previous14 == 0 ? null : last14 > previous14 ? "more" : last14 < previous14 ? "fewer" : "same";
 
-        var top = rows.Where(row => InLast(row.Date, 90))
-            .GroupBy(row => row.Effect.Symptom.Trim().ToLowerInvariant())
-            .Select(group => {
-                var newest = group.First().Effect;
-                // Se muestra la escritura más usada (en empate, la más reciente): "Fatiga" gana sobre un "FATIGA" suelto.
-                var label = group.GroupBy(row => row.Effect.Symptom.Trim()).OrderByDescending(spelling => spelling.Count())
-                    .ThenByDescending(spelling => spelling.Max(row => row.Effect.OccurredAt)).First().Key;
-                return new MedicationEffectSymptomStat(label, group.Count(), newest.Severity,
-                    Name(group.Max(row => Level(row.Effect.Severity))), newest.OccurredAt);
-            })
-            .OrderByDescending(stat => stat.Count).ThenByDescending(stat => stat.LastAt).Take(5).ToArray();
+        // Un reporte con varios síntomas cuenta una vez para cada uno.
+        var named = rows.SelectMany(row => row.Effect.Names.Select(name => (row.Effect, row.Date, Symptom: name.Trim()))).ToArray();
+        var top = Stats(named.Where(row => InLast(row.Date, 90))).Take(5).ToArray();
+
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        var thisMonth = rows.Where(row => row.Date >= monthStart && row.Date <= today).ToArray();
+        var month = new MedicationEffectMonth(monthStart, thisMonth.Length,
+            thisMonth.Select(row => row.Date).Distinct().Count(), thisMonth.Count(row => row.Effect.Severity == "severe"),
+            Stats(named.Where(row => row.Date >= monthStart && row.Date <= today)).Take(3).Select(stat => stat.Symptom).ToArray(),
+            // AddMonths ajusta al último día: el 31 de marzo compara contra todo febrero.
+            rows.Count(row => row.Date >= monthStart.AddMonths(-1) && row.Date <= today.AddMonths(-1)));
+        var known = named.GroupBy(row => row.Symptom.ToLowerInvariant()).Select(group => group.First().Symptom).Take(30).ToArray();
 
         var thisMonday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
         var weeks = Enumerable.Range(0, Weeks).Select(index => thisMonday.AddDays(-7 * (Weeks - 1 - index))).Select(from => {
@@ -88,8 +96,21 @@ public static class MedicationEffectInsights
             rows.Length == 0 ? null : last.Effect.OccurredAt, rows.Length == 0 ? null : Math.Max(0, today.DayNumber - last.Date.DayNumber),
             trend, last14, previous14,
             new(last30.Count(row => row.Effect.Severity == "mild"), last30.Count(row => row.Effect.Severity == "moderate"), last30.Count(row => row.Effect.Severity == "severe")),
-            top, weeks, treatments, recent, effects.Count >= Window);
+            top, weeks, treatments, recent, effects.Count >= Window, month, known);
     }
+
+    private static IEnumerable<MedicationEffectSymptomStat> Stats(
+        IEnumerable<(MedicationEffectDto Effect, DateOnly Date, string Symptom)> named) => named
+            .GroupBy(row => row.Symptom.ToLowerInvariant())
+            .Select(group => {
+                var newest = group.First().Effect;
+                // Se muestra la escritura más usada (en empate, la más reciente): "Fatiga" gana sobre un "FATIGA" suelto.
+                var label = group.GroupBy(row => row.Symptom).OrderByDescending(spelling => spelling.Count())
+                    .ThenByDescending(spelling => spelling.Max(row => row.Effect.OccurredAt)).First().Key;
+                return new MedicationEffectSymptomStat(label, group.Count(), newest.Severity,
+                    Name(group.Max(row => Level(row.Effect.Severity))), newest.OccurredAt);
+            })
+            .OrderByDescending(stat => stat.Count).ThenByDescending(stat => stat.LastAt);
 
     private static DateOnly LocalDate(DateTime utc, TimeZoneInfo zone) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone));
