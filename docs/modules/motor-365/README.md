@@ -235,6 +235,54 @@ La [tabla de operaciones, roles, errores y gates](../../../.ai-coord/KAN130.md)
 documenta el contrato, la prueba optativa en BD efímera y las decisiones de
 integración pendientes.
 
+### Cambio de ritmo desde la app (AWA-251)
+
+`GET /api/v1/people/me/plan/pace` revisa el ritmo y `POST` lo cambia desde
+mañana. Acelerar admite como máximo `MaxAccelerations` (2) dentro de una
+ventana móvil de `AccelerationWindowDays` (182 días); antes el máximo era por
+plan completo. Bajar el ritmo no cuenta ni tiene límite. La respuesta incluye
+`accelerationsUsed` (solo las de la ventana), `accelerationsLimit` y
+`accelerationsWindowDays`. Con el bloqueo `limit`, `fasterAvailableDay` y
+`fasterAvailableDate` indican cuándo sale de la ventana la aceleración más
+antigua, o van vacíos si cae fuera del plan. Regla confirmada el 2026-12-16
+(pregunta 1 de la épica AWA-229).
+
+### Días siguientes para compartir (AWA-249)
+
+`GET /api/v1/people/me/plan/upcoming?days=N` (1 a 30, por defecto 6) devuelve
+los días que siguen a hoy, hasta el final del plan: fecha, estado, metas de
+nutrición, menú con sus opciones y ejercicio. Es una proyección de solo
+lectura; los cierres y pesajes que lleguen después pueden cambiarla, y no
+aplica el ajuste de IA. El día de hoy se sigue leyendo con `GET plan`, y
+`GET plan/{day}` sigue sin admitir días futuros.
+
+### Ejercicios de fuerza nuevos (AWA-252)
+
+Un ejercicio del catálogo `exercise-catalog` con `pool` (`push`, `pull`, `legs`
+o `core`) y `unlockWeek` (1 a 52) se suma a la rotación de su grupo desde esa
+semana. Debe ser de categoría `Fuerza`, impacto `bajo` o `medio`, sin `slotOf`
+y con un código que no esté en la referencia. Sin un catálogo publicado que los
+incluya, la rotación es la del kit v5.2.
+
+[`ejercicios-fuerza-borrador.json`](ejercicios-fuerza-borrador.json) trae 9
+borradores (3 de empuje, 3 de jalón y 3 de core). **No los ha revisado un
+profesional** y no tienen imagen. Para publicarlos se envía el archivo como
+`payload` de un borrador de contenido `exercise-catalog` y se firma con el flujo
+de revisión profesional. El editor de catálogo del ERP no crea este tipo de
+ejercicio.
+
+### Motor de ritmos v1.2, en espera (AWA-255)
+
+`PaceEngineV12` es el port puro de `ritmo-engine.js` v1.2 con las 3
+correcciones de AWA-254. **Nada lo llama**: el ritmo del plan sigue en
+`WellnessPacePolicy`. El 2026-12-16 se decidió dejarlo para una ronda posterior
+(pregunta 2 de la épica AWA-229); para conectarlo falta capturar los datos de salud que usa (insulina, TCA,
+embarazo), el flujo de solicitud y aprobación y el proceso de los lunes. Sus
+umbrales son un borrador sin validación profesional.
+
+`Fixtures/ritmo-v12.json` se generó con el JavaScript corregido y las pruebas
+`PaceEngineV12Tests` comparan las cifras campo a campo.
+
 ### Objetivo de Inicio
 
 La respuesta autorizada de la app a `GET /api/v1/people/me/plan` incluye
