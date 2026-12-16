@@ -11,7 +11,7 @@ public sealed record MotorPaceReview(
     MotorPaceOption Current,
     MotorPaceOption? Faster, IReadOnlyList<string> FasterBlockers, int? FasterAvailableDay, DateOnly? FasterAvailableDate,
     MotorPaceOption? Slower, IReadOnlyList<string> SlowerBlockers,
-    int AccelerationsUsed, int AccelerationsLimit);
+    int AccelerationsUsed, int AccelerationsLimit, int AccelerationsWindowDays);
 
 /// <summary>Cambio pedido por la persona. Debe nombrar el ritmo y la versión que revisó.</summary>
 public sealed record MotorPaceChangeInput(string To, int Ver, bool Acknowledged);
@@ -75,7 +75,7 @@ public sealed partial class MotorPeople
         var result = calculation.Result;
         var today = person.Day;
         var fromDay = Math.Min(today + 1, WellnessEngine.PlanLength);
-        // Los límites cuentan todo lo guardado: rehacer el objetivo no devuelve aceleraciones ni acorta la espera.
+        // Los límites miran todo lo guardado: rehacer el objetivo no devuelve aceleraciones ni acorta la espera.
         var steps = saved.Select(change => new WellnessPaceStep(change.FromDay, change.FromPace, change.ToPace)).ToArray();
         var pace = profile.PaceOn(fromDay);
         var floor = WellnessEngine.CalorieFloor(profile);
@@ -98,11 +98,14 @@ public sealed partial class MotorPeople
         if (WellnessPacePolicy.Slower(pace) is { } previous && today < WellnessEngine.PlanLength)
             slower = Project(previous);
 
-        int? availableDay = fasterBlockers.Any(code => code is "too_early" or "cooldown" or "break")
-            ? AvailableDay(result, WellnessPacePolicy.EarliestAccelerationDay(steps), fromDay) : null;
+        var earliest = Math.Max(WellnessPacePolicy.EarliestAccelerationDay(steps),
+            WellnessPacePolicy.LimitFreeDay(steps, today + 1) ?? 0);
+        int? availableDay = fasterBlockers.Any(code => code is "too_early" or "cooldown" or "break" or "limit")
+            ? AvailableDay(result, earliest, fromDay) : null;
         return new(person.Goal, person.Ver, today, fromDay, person.StartDate.AddDays(fromDay - 1), floor, current,
             faster, fasterBlockers, availableDay, availableDay is { } d ? person.StartDate.AddDays(d - 1) : null,
-            slower, slowerBlockers, WellnessPacePolicy.AccelerationsUsed(steps), WellnessPacePolicy.MaxAccelerations);
+            slower, slowerBlockers, WellnessPacePolicy.AccelerationsUsed(steps, today + 1), WellnessPacePolicy.MaxAccelerations,
+            WellnessPacePolicy.AccelerationWindowDays);
 
         MotorPaceOption Project(WellnessPace candidate)
         {
@@ -158,11 +161,14 @@ public sealed partial class MotorPeople
         return null;
     }
 
-    private static int AvailableDay(WellnessSimulation result, int earliest, int fromDay)
+    // Sin fecha cuando el plan termina antes de que vuelva a estar permitido.
+    private static int? AvailableDay(WellnessSimulation result, int earliest, int fromDay)
     {
-        for (var day = Math.Max(earliest, fromDay); day <= result.Days.Count; day++)
+        var first = Math.Max(earliest, fromDay);
+        if (first > WellnessEngine.PlanLength) return null;
+        for (var day = first; day <= result.Days.Count; day++)
             if (result.Days[day - 1].Mode == WellnessMode.Main) return day;
-        return Math.Max(earliest, fromDay);
+        return first;
     }
 
     private static WellnessPace? ParsePace(string? value) => value switch
