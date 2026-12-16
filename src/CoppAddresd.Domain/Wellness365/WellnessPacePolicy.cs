@@ -26,7 +26,10 @@ public sealed record WellnessPaceStep(int FromDay, WellnessPace From, WellnessPa
 /// </summary>
 public static class WellnessPacePolicy
 {
+    /// <summary>Aceleraciones permitidas dentro de <see cref="AccelerationWindowDays"/>.</summary>
     public const int MaxAccelerations = 2;
+    /// <summary>Ventana móvil del límite: unos seis meses. Bajar el ritmo no consume ni libera cupo.</summary>
+    public const int AccelerationWindowDays = 182;
     public const int EarliestDay = 15;
     public const int CooldownDays = 14;
     public const int SymptomWindowDays = 14;
@@ -47,7 +50,21 @@ public static class WellnessPacePolicy
         _ => null,
     };
 
-    public static int AccelerationsUsed(IReadOnlyList<WellnessPaceStep> history) => history.Count(step => step.Faster);
+    /// <summary>Aceleraciones que todavía cuentan para un cambio que regiría desde <paramref name="fromDay"/>.</summary>
+    public static int AccelerationsUsed(IReadOnlyList<WellnessPaceStep> history, int fromDay) =>
+        Recent(history, fromDay).Count();
+
+    /// <summary>Primer día en que el límite deja acelerar de nuevo; <c>null</c> si hoy queda cupo.</summary>
+    public static int? LimitFreeDay(IReadOnlyList<WellnessPaceStep> history, int fromDay)
+    {
+        var recent = Recent(history, fromDay).OrderBy(step => step.FromDay).ToArray();
+        return recent.Length < MaxAccelerations
+            ? null
+            : recent[recent.Length - MaxAccelerations].FromDay + AccelerationWindowDays;
+    }
+
+    private static IEnumerable<WellnessPaceStep> Recent(IReadOnlyList<WellnessPaceStep> history, int fromDay) =>
+        history.Where(step => step.Faster && step.FromDay > fromDay - AccelerationWindowDays);
 
     /// <summary>Primer día en que vuelve a estar permitido por calendario (día mínimo y espera).</summary>
     public static int EarliestAccelerationDay(IReadOnlyList<WellnessPaceStep> history)
@@ -66,7 +83,7 @@ public static class WellnessPacePolicy
         if (tomorrow > WellnessEngine.PlanLength) blockers.Add("plan_ending");
         if (inputs.Reached || inputs.TomorrowMode == WellnessMode.Maintain) blockers.Add("maintain");
         if (Faster(inputs.Pace) is null) blockers.Add("max_pace");
-        if (AccelerationsUsed(inputs.History) >= MaxAccelerations) blockers.Add("limit");
+        if (AccelerationsUsed(inputs.History, tomorrow) >= MaxAccelerations) blockers.Add("limit");
         if (inputs.ScreeningFlagged) blockers.Add("screening");
         if (HasWarningSymptoms(inputs.Logs, inputs.Today)) blockers.Add("symptoms");
         if (inputs.PausedToday) blockers.Add("paused");

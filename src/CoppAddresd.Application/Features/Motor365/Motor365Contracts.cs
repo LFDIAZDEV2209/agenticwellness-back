@@ -73,6 +73,10 @@ public sealed record MotorParameterImpactDay(int Day, MotorParameterImpactTarget
 
 public sealed record MotorParameterImpactTargets(MotorNutritionTargets Nutrition, bool ScheduledBreak, bool? Deload, int? ExerciseMinutes);
 
+public sealed record MotorUpcomingDay(int Day, DateOnly Date, string State, MotorNutritionTargets Nutrition,
+    MotorMealPlanDto? MealPlan, MotorExerciseSessionDto? Exercise);
+public sealed record MotorUpcomingPlan(int Today, DateOnly TodayLocalDate, IReadOnlyList<MotorUpcomingDay> Days);
+
 public sealed record MotorMealPlanDto(bool Vegetarian, bool DairyFree, bool Simplified, MotorMealTotals Totals,
     IReadOnlyList<MotorMenuSlot> Meals);
 public sealed record MotorMenuSlot(string Id, MotorText Name, double TargetKcal, IReadOnlyList<MotorMenuDish> Options);

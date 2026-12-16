@@ -319,6 +319,24 @@ public sealed partial class MotorPeople(IMotor365Store store, IMotor365Actor act
             computation.Result.Days[(day ?? view.Day) - 1], historyDays, includeMenu),
             ct, day, "Program.Profile360View", includeProjections: false, historyDays: historyDays);
 
+    /// <summary>
+    /// Días que siguen a hoy, con menú y ejercicio, para compartir la semana o el mes (AWA-249).
+    /// Es una proyección: los cierres y pesajes que lleguen pueden cambiarla. No guarda nada.
+    /// </summary>
+    public Task<MotorUpcomingPlan> ReadUpcomingDaysAsync(Guid id, int days, CancellationToken ct) =>
+        CalculateAsync(id, (view, computation) =>
+        {
+            var last = Math.Min(view.Day + days, WellnessEngine.PlanLength);
+            var upcoming = Enumerable.Range(view.Day + 1, Math.Max(0, last - view.Day)).Select(number =>
+            {
+                var day = ProjectCalendarDay(view, computation, computation.Result.Days[number - 1],
+                    historyDays: null, includeMenu: true);
+                return new MotorUpcomingDay(number, view.Person.TodayLocalDate.AddDays(number - view.Day),
+                    day.State, day.Nutrition, day.MealPlan, day.Exercise);
+            }).ToArray();
+            return new MotorUpcomingPlan(view.Day, view.Person.TodayLocalDate, upcoming);
+        }, ct, readPermission: "Program.Profile360View", includeProjections: true, operation: "upcoming");
+
     /// <summary>Compara un plan con un borrador sin guardar proyecciones ni modificar su historial.</summary>
     public async Task<MotorParameterImpactPreview> PreviewParameterImpactAsync(Guid id, Guid draftId, CancellationToken ct)
     {

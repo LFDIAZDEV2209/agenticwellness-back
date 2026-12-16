@@ -107,6 +107,18 @@ internal static class MotorContentBundles
                 throw Invalid();
             var existing = items.GetValueOrDefault(id);
             var isReference = WellnessExercise.Catalog.ContainsKey(id);
+            if (entry.Pool is not null)
+            {
+                // AWA-252: ejercicio de fuerza nuevo que amplía la rotación de su grupo.
+                if (isReference || entry.SlotOf is not null || entry.Pool is not ("push" or "pull" or "legs" or "core") ||
+                    entry.UnlockWeek is not (>= 1 and <= 52) || definition.Category != "Fuerza" ||
+                    definition.Impact is not ("bajo" or "medio") || definition.MinimumLevel is < 0 or > 3 ||
+                    existing is not null && existing.Pool != entry.Pool)
+                    throw Invalid();
+                items[id] = entry;
+                continue;
+            }
+            if (entry.UnlockWeek is not null || existing?.Pool is not null) throw Invalid();
             var source = isReference ? id : entry.SlotOf;
             if ((isReference && entry.SlotOf is not null) || source is null ||
                 !WellnessExercise.Catalog.TryGetValue(source, out var reference) ||

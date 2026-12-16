@@ -78,7 +78,7 @@ public sealed class Motor365PaceTests
         Assert.Contains(code, WellnessPacePolicy.AccelerationBlockers(Inputs(today: today)));
 
     [Fact]
-    public void Each_speed_up_needs_two_weeks_before_the_next_and_there_are_only_two()
+    public void Each_speed_up_needs_two_weeks_before_the_next_and_only_two_fit_in_six_months()
     {
         var one = new WellnessPaceStep[] { new(20, WellnessPace.Slow, WellnessPace.Moderate) };
         Assert.Contains("cooldown", WellnessPacePolicy.AccelerationBlockers(Inputs(today: 30, history: one)));
@@ -92,6 +92,50 @@ public sealed class Motor365PaceTests
         };
         var blockers = WellnessPacePolicy.AccelerationBlockers(Inputs(today: 80, history: two));
         Assert.Equal(["limit"], blockers);
+    }
+
+    [Fact]
+    public void A_speed_up_stops_counting_after_182_days_and_slowing_down_never_counts()
+    {
+        var two = new WellnessPaceStep[]
+        {
+            new(20, WellnessPace.Slow, WellnessPace.Moderate),
+            new(25, WellnessPace.Moderate, WellnessPace.Slow),
+            new(60, WellnessPace.Slow, WellnessPace.Moderate),
+        };
+        // Regiría desde el día 201: el cambio del día 20 todavía está dentro de la ventana.
+        Assert.Contains("limit", WellnessPacePolicy.AccelerationBlockers(Inputs(today: 200, history: two)));
+        Assert.Equal(2, WellnessPacePolicy.AccelerationsUsed(two, 201));
+        Assert.Equal(20 + 182, WellnessPacePolicy.LimitFreeDay(two, 201));
+        // Desde el día 202 sale de la ventana y queda un cupo.
+        Assert.Empty(WellnessPacePolicy.AccelerationBlockers(Inputs(today: 201, history: two)));
+        Assert.Equal(1, WellnessPacePolicy.AccelerationsUsed(two, 202));
+        Assert.Null(WellnessPacePolicy.LimitFreeDay(two, 202));
+    }
+
+    [Fact]
+    public async Task A_used_up_limit_says_when_the_next_speed_up_opens()
+    {
+        SetUp();
+        PlanRead();
+        var data = Existing(today: 100);
+        data = data with { PaceChanges = [Change(31), Change(60)] };
+        data.Person!.Pace = WellnessPace.Moderate;
+        store.LoadAsync(id, true, Arg.Any<CancellationToken>()).Returns(data);
+
+        var review = await new MotorPeople(store, actor, scope, clock).ReviewPaceAsync(id, default);
+
+        Assert.Contains("limit", review.FasterBlockers);
+        Assert.Equal((2, 2, 182), (review.AccelerationsUsed, review.AccelerationsLimit, review.AccelerationsWindowDays));
+        Assert.True(review.FasterAvailableDay >= 31 + 182);
+        Assert.Equal(data.Person.StartDate.AddDays(review.FasterAvailableDay!.Value - 1), review.FasterAvailableDate);
+
+        Motor365PaceChange Change(int fromDay) => new()
+        {
+            Id = Guid.NewGuid(), PersonId = id, FromDay = fromDay, Goal = WellnessGoal.LoseWeight,
+            FromPace = WellnessPace.Slow, ToPace = WellnessPace.Moderate, PreviousKcal = 1700, NextKcal = 1600,
+            PlanVersion = 2, ChangedAt = clock.GetUtcNow(),
+        };
     }
 
     [Theory]
