@@ -1,0 +1,409 @@
+{
+  "exercises": {
+    "incpush": {
+      "definition": {
+        "id": "incpush",
+        "n": "Flexiones inclinadas en mesa",
+        "cat": "Fuerza",
+        "imp": "bajo",
+        "min": 1,
+        "ic": "dumb",
+        "how": "Manos en una mesa firme; baja el pecho al borde y empuja."
+      },
+      "guide": {
+        "es": {
+          "n": "Flexiones inclinadas en mesa",
+          "s": [
+            "Apoya las manos en una mesa firme que no se mueva, un poco más abiertas que los hombros.",
+            "Camina los pies hacia atrás hasta formar una línea de la cabeza a los talones.",
+            "Baja el pecho hacia el borde doblando los codos.",
+            "Empuja la mesa para volver."
+          ],
+          "b": "Inhala al bajar, exhala al empujar.",
+          "m": "Hundir la cadera;Abrir los codos a 90 grados;Usar un mueble inestable",
+          "e": "Usa un apoyo más alto.",
+          "h": "Usa un apoyo más bajo y firme."
+        },
+        "en": {
+          "n": "Incline push-ups on a table",
+          "s": [
+            "Place your hands on a sturdy table that will not move, a little wider than your shoulders.",
+            "Walk your feet back until your body is straight from head to heels.",
+            "Lower your chest toward the edge by bending your elbows.",
+            "Push the table away to return."
+          ],
+          "b": "Inhale as you lower, exhale as you push.",
+          "m": "Letting the hips sag;Flaring elbows to 90 degrees;Using unstable furniture",
+          "e": "Use a higher support.",
+          "h": "Use a lower, sturdy support."
+        }
+      },
+      "description": {
+        "es": "Flexiones con las manos apoyadas en una mesa firme.",
+        "en": "Push-ups with your hands on a sturdy table."
+      },
+      "pool": "push",
+      "unlockWeek": 3
+    },
+    "floorpress": {
+      "definition": {
+        "id": "floorpress",
+        "n": "Press en el piso con mancuernas",
+        "cat": "Fuerza",
+        "imp": "bajo",
+        "min": 1,
+        "ic": "dumb",
+        "how": "Acostado, empuja las mancuernas desde el piso y baja lento."
+      },
+      "guide": {
+        "es": {
+          "n": "Press en el piso con mancuernas",
+          "s": [
+            "Acuéstate boca arriba con las rodillas dobladas y los pies apoyados.",
+            "Sostén las mancuernas sobre el pecho con los codos apoyados en el piso.",
+            "Empuja hacia arriba hasta casi estirar los brazos.",
+            "Baja lento hasta que los codos toquen el piso."
+          ],
+          "b": "Exhala al empujar, inhala al bajar.",
+          "m": "Golpear los codos contra el piso;Arquear la espalda;Juntar las mancuernas con impulso",
+          "e": "Usa botellas con agua o un brazo a la vez.",
+          "h": "Sube el peso un poco cuando completes todas las series."
+        },
+        "en": {
+          "n": "Dumbbell floor press",
+          "s": [
+            "Lie on your back with knees bent and feet flat.",
+            "Hold the dumbbells over your chest with elbows resting on the floor.",
+            "Press up until your arms are almost straight.",
+            "Lower slowly until your elbows touch the floor."
+          ],
+          "b": "Exhale as you press, inhale as you lower.",
+          "m": "Banging elbows on the floor;Arching the back;Swinging the dumbbells together",
+          "e": "Use water bottles or one arm at a time.",
+          "h": "Add a little weight once you complete every set."
+        }
+      },
+      "description": {
+        "es": "Press de pecho acostado en el piso.",
+        "en": "Chest press lying on the floor."
+      },
+      "pool": "push",
+      "unlockWeek": 6
+    },
+    "latraise": {
+      "definition": {
+        "id": "latraise",
+        "n": "Elevaciones laterales",
+        "cat": "Fuerza",
+        "imp": "bajo",
+        "min": 1,
+        "ic": "dumb",
+        "how": "Sube los brazos a los lados hasta los hombros y baja lento."
+      },
+      "guide": {
+        "es": {
+          "n": "Elevaciones laterales",
+          "s": [
+            "De pie o sentado, mancuernas a los lados y codos un poco doblados.",
+            "Sube los brazos hacia los lados hasta la altura de los hombros.",
+            "Haz una pausa corta.",
+            "Baja contando 3 segundos."
+          ],
+          "b": "Exhala al subir, inhala al bajar.",
+          "m": "Subir por encima de los hombros;Balancear el tronco;Encoger los hombros",
+          "e": "Usa menos peso o sube solo hasta media altura.",
+          "h": "Haz la bajada más lenta."
+        },
+        "en": {
+          "n": "Lateral raises",
+          "s": [
+            "Standing or seated, dumbbells at your sides and elbows slightly bent.",
+            "Raise your arms out to the sides up to shoulder height.",
+            "Pause briefly.",
+            "Lower while counting 3 seconds."
+          ],
+          "b": "Exhale as you raise, inhale as you lower.",
+          "m": "Raising above shoulder height;Swinging the torso;Shrugging",
+          "e": "Use less weight or raise only halfway.",
+          "h": "Make the lowering slower."
+        }
+      },
+      "description": {
+        "es": "Elevación de brazos hacia los lados.",
+        "en": "Raising your arms out to the sides."
+      },
+      "pool": "push",
+      "unlockWeek": 12
+    },
+    "pullapart": {
+      "definition": {
+        "id": "pullapart",
+        "n": "Apertura con banda",
+        "cat": "Fuerza",
+        "imp": "bajo",
+        "min": 1,
+        "ic": "dumb",
+        "how": "Separa la banda hacia el pecho juntando los omóplatos."
+      },
+      "guide": {
+        "es": {
+          "n": "Apertura con banda",
+          "s": [
+            "Sostén la banda al frente con los brazos estirados a la altura del pecho.",
+            "Separa las manos llevando la banda hacia el pecho.",
+            "Junta los omóplatos y haz una pausa.",
+            "Vuelve lento."
+          ],
+          "b": "Exhala al abrir, inhala al volver.",
+          "m": "Subir los hombros;Doblar las muñecas;Soltar la banda de golpe",
+          "e": "Usa una banda más suave o abre menos.",
+          "h": "Usa una banda más firme."
+        },
+        "en": {
+          "n": "Band pull-apart",
+          "s": [
+            "Hold the band in front with straight arms at chest height.",
+            "Pull your hands apart, bringing the band to your chest.",
+            "Squeeze your shoulder blades and pause.",
+            "Return slowly."
+          ],
+          "b": "Exhale as you open, inhale as you return.",
+          "m": "Shrugging;Bending the wrists;Letting the band snap back",
+          "e": "Use a lighter band or open less.",
+          "h": "Use a stronger band."
+        }
+      },
+      "description": {
+        "es": "Apertura de brazos con banda elástica.",
+        "en": "Opening your arms against an elastic band."
+      },
+      "pool": "pull",
+      "unlockWeek": 3
+    },
+    "facepull": {
+      "definition": {
+        "id": "facepull",
+        "n": "Jalón a la cara con banda",
+        "cat": "Fuerza",
+        "imp": "bajo",
+        "min": 1,
+        "ic": "dumb",
+        "how": "Jala la banda hacia la frente con los codos abiertos."
+      },
+      "guide": {
+        "es": {
+          "n": "Jalón a la cara con banda",
+          "s": [
+            "Ancla la banda a la altura de la cara en un punto firme.",
+            "Da un paso atrás con los brazos estirados.",
+            "Jala hacia la frente abriendo los codos hacia los lados.",
+            "Vuelve lento."
+          ],
+          "b": "Exhala al jalar, inhala al volver.",
+          "m": "Echar el cuerpo atrás;Anclar la banda en algo flojo;Subir los hombros",
+          "e": "Usa una banda más suave.",
+          "h": "Sostén un segundo al final."
+        },
+        "en": {
+          "n": "Band face pull",
+          "s": [
+            "Anchor the band at face height to a sturdy point.",
+            "Step back with your arms straight.",
+            "Pull toward your forehead, opening your elbows to the sides.",
+            "Return slowly."
+          ],
+          "b": "Exhale as you pull, inhale as you return.",
+          "m": "Leaning back;Anchoring to something loose;Shrugging",
+          "e": "Use a lighter band.",
+          "h": "Hold for one second at the end."
+        }
+      },
+      "description": {
+        "es": "Tracción de banda hacia la frente.",
+        "en": "Pulling a band toward your forehead."
+      },
+      "pool": "pull",
+      "unlockWeek": 8
+    },
+    "brow": {
+      "definition": {
+        "id": "brow",
+        "n": "Remo inclinado con dos mancuernas",
+        "cat": "Fuerza",
+        "imp": "medio",
+        "min": 2,
+        "ic": "dumb",
+        "how": "Inclínate con la espalda recta y lleva los codos atrás."
+      },
+      "guide": {
+        "es": {
+          "n": "Remo inclinado con dos mancuernas",
+          "s": [
+            "De pie, rodillas un poco dobladas, inclina el tronco con la espalda recta.",
+            "Deja las mancuernas colgando bajo los hombros.",
+            "Lleva los codos hacia atrás pegados al cuerpo.",
+            "Baja lento."
+          ],
+          "b": "Exhala al jalar, inhala al bajar.",
+          "m": "Redondear la espalda;Dar tirones;Subir los hombros",
+          "e": "Apoya el pecho en el respaldo de una silla firme.",
+          "h": "Sube el peso un poco cuando completes todas las series."
+        },
+        "en": {
+          "n": "Two-dumbbell bent-over row",
+          "s": [
+            "Standing with knees slightly bent, hinge forward with a flat back.",
+            "Let the dumbbells hang under your shoulders.",
+            "Drive your elbows back close to your body.",
+            "Lower slowly."
+          ],
+          "b": "Exhale as you pull, inhale as you lower.",
+          "m": "Rounding the back;Jerking the weights;Shrugging",
+          "e": "Rest your chest on the back of a sturdy chair.",
+          "h": "Add a little weight once you complete every set."
+        }
+      },
+      "description": {
+        "es": "Remo con el tronco inclinado.",
+        "en": "Row with your torso hinged forward."
+      },
+      "pool": "pull",
+      "unlockWeek": 15
+    },
+    "heeltap": {
+      "definition": {
+        "id": "heeltap",
+        "n": "Toques de talón",
+        "cat": "Fuerza",
+        "imp": "bajo",
+        "min": 1,
+        "ic": "dumb",
+        "how": "Con la espalda en el piso, toca el suelo con un talón y alterna."
+      },
+      "guide": {
+        "es": {
+          "n": "Toques de talón",
+          "s": [
+            "Acuéstate boca arriba con caderas y rodillas a 90 grados.",
+            "Pega la zona baja de la espalda al piso.",
+            "Baja un talón hasta rozar el piso.",
+            "Vuelve y cambia de pierna."
+          ],
+          "b": "Exhala al bajar el talón.",
+          "m": "Despegar la espalda;Aguantar el aire;Ir rápido",
+          "e": "Baja el talón solo hasta la mitad.",
+          "h": "Estira un poco más la pierna."
+        },
+        "en": {
+          "n": "Heel taps",
+          "s": [
+            "Lie on your back with hips and knees at 90 degrees.",
+            "Keep your lower back on the floor.",
+            "Lower one heel until it lightly touches the floor.",
+            "Return and switch legs."
+          ],
+          "b": "Exhale as you lower the heel.",
+          "m": "Lifting the lower back;Holding your breath;Rushing",
+          "e": "Lower the heel only halfway.",
+          "h": "Extend the leg a bit more."
+        }
+      },
+      "description": {
+        "es": "Toques alternos de talón acostado.",
+        "en": "Alternating heel taps lying down."
+      },
+      "pool": "core",
+      "unlockWeek": 3
+    },
+    "march": {
+      "definition": {
+        "id": "march",
+        "n": "Marcha con abdomen firme",
+        "cat": "Fuerza",
+        "imp": "bajo",
+        "min": 1,
+        "ic": "dumb",
+        "how": "Marcha lenta subiendo rodillas sin inclinar el tronco."
+      },
+      "guide": {
+        "es": {
+          "n": "Marcha con abdomen firme",
+          "s": [
+            "De pie, junto a una silla firme para apoyarte si lo necesitas.",
+            "Aprieta suavemente el abdomen.",
+            "Sube una rodilla hasta la altura de la cadera sin inclinarte.",
+            "Bájala y alterna."
+          ],
+          "b": "Respira de forma continua.",
+          "m": "Inclinar el tronco;Apurar el paso;Aguantar el aire",
+          "e": "Apóyate en la silla y sube menos la rodilla.",
+          "h": "Sostén un segundo arriba."
+        },
+        "en": {
+          "n": "Braced march",
+          "s": [
+            "Stand next to a sturdy chair to hold if needed.",
+            "Gently brace your abdomen.",
+            "Lift one knee to hip height without leaning.",
+            "Lower it and alternate."
+          ],
+          "b": "Keep breathing steadily.",
+          "m": "Leaning the torso;Rushing;Holding your breath",
+          "e": "Hold the chair and lift the knee less.",
+          "h": "Pause one second at the top."
+        }
+      },
+      "description": {
+        "es": "Marcha en el sitio manteniendo el tronco firme.",
+        "en": "Marching in place with a steady torso."
+      },
+      "pool": "core",
+      "unlockWeek": 7
+    },
+    "pallof": {
+      "definition": {
+        "id": "pallof",
+        "n": "Press Pallof con banda",
+        "cat": "Fuerza",
+        "imp": "bajo",
+        "min": 2,
+        "ic": "dumb",
+        "how": "De lado al anclaje, estira los brazos sin girar el tronco."
+      },
+      "guide": {
+        "es": {
+          "n": "Press Pallof con banda",
+          "s": [
+            "Ancla la banda a la altura del pecho y ponte de lado al anclaje.",
+            "Sostén la banda con las dos manos junto al pecho.",
+            "Estira los brazos al frente sin dejar que el tronco gire.",
+            "Vuelve al pecho y repite; cambia de lado."
+          ],
+          "b": "Exhala al estirar los brazos.",
+          "m": "Girar el tronco;Bloquear las rodillas;Anclar la banda en algo flojo",
+          "e": "Usa una banda más suave o acércate al anclaje.",
+          "h": "Aléjate un paso del anclaje."
+        },
+        "en": {
+          "n": "Band Pallof press",
+          "s": [
+            "Anchor the band at chest height and stand side-on to the anchor.",
+            "Hold the band with both hands at your chest.",
+            "Press your arms forward without letting your torso rotate.",
+            "Bring them back and repeat; switch sides."
+          ],
+          "b": "Exhale as you press out.",
+          "m": "Rotating the torso;Locking the knees;Anchoring to something loose",
+          "e": "Use a lighter band or stand closer.",
+          "h": "Step one pace further from the anchor."
+        }
+      },
+      "description": {
+        "es": "Press al frente resistiendo el giro.",
+        "en": "Pressing forward while resisting rotation."
+      },
+      "pool": "core",
+      "unlockWeek": 18
+    }
+  }
+}

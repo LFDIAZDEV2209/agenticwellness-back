@@ -162,15 +162,16 @@ public static class WellnessExercise
         for (var slot = 0; slot < selected.Length; slot++)
         {
             var tag = pattern.Slots[slot];
-            var pool = Pools[tag].Where(id => UnlockWeek(id) <= week).ToArray();
+            var pool = PoolFor(tag, catalog).Where(id => Unlock(id, catalog) <= week).ToArray();
             if (swapForPain)
             {
-                var lowImpact = pool.Where(id => Catalog[id].Impact == "bajo").ToArray();
+                var lowImpact = pool.Where(id => (Catalog.GetValueOrDefault(id) ?? catalog!.Exercises[id].Definition)
+                    .Impact == "bajo").ToArray();
                 if (lowImpact.Length > 0) pool = lowImpact;
                 else if (!reference) pool = tag.StartsWith("card", StringComparison.Ordinal) ? ["walk"] : ["mob"];
             }
 
-            var fresh = pool.FirstOrDefault(id => IsNew(id, week));
+            var fresh = pool.FirstOrDefault(id => IsNew(id, week, catalog));
             var unused = pool.Where(id => !used.Contains(id)).ToArray();
             var candidates = unused.Length > 0 ? unused : pool;
             var id = tag == "cardhi"
@@ -182,13 +183,25 @@ public static class WellnessExercise
             used.Add(id);
             // Los movimientos alternativos heredan la ranura y el desbloqueo de la referencia.
             var definition = catalog?.ForSlot(id).Definition ?? Catalog[id];
-            selected[slot] = new(definition.Id, tag, IsNew(id, week), definition, definition.Id == id ? null : id);
+            selected[slot] = new(definition.Id, tag, IsNew(id, week, catalog), definition,
+                definition.Id == id ? null : id);
         }
 
         return selected;
     }
 
-    private static bool IsNew(string id, int week) => UnlockWeek(id) > 1 && UnlockWeek(id) > week - 3;
+    private static bool IsNew(string id, int week, WellnessExerciseCatalog? catalog) =>
+        Unlock(id, catalog) > 1 && Unlock(id, catalog) > week - 3;
+
+    private static int Unlock(string id, WellnessExerciseCatalog? catalog) =>
+        Unlocks.TryGetValue(id, out var week) ? week : catalog!.Exercises[id].UnlockWeek!.Value;
+
+    // Los de referencia conservan su orden; los que añade el catálogo publicado van al final.
+    private static IEnumerable<string> PoolFor(string tag, WellnessExerciseCatalog? catalog) => catalog is null
+        ? Pools[tag]
+        : Pools[tag].Concat(catalog.Exercises.Values.Where(entry => entry.Pool == tag)
+            .OrderBy(entry => entry.UnlockWeek).ThenBy(entry => entry.Definition.Id, StringComparer.Ordinal)
+            .Select(entry => entry.Definition.Id));
 
     public static WellnessExerciseDay? ReduceDose(WellnessExerciseDay basis, WellnessGoal goal, int level, int minutes)
     {
