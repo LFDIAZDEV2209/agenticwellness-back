@@ -14,7 +14,8 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:17-alpine
+        # Copia de Docker Hub en Google: el acceso anónimo a Docker Hub falla en los runners.
+        image: mirror.gcr.io/library/postgres:17-alpine
         env:
           POSTGRES_USER: motor_qa
           POSTGRES_PASSWORD: motor_qa
