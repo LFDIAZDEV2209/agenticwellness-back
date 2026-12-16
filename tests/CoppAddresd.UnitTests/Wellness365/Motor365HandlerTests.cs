@@ -59,6 +59,31 @@ public sealed class Motor365HandlerTests
         Assert.All(result.Menu, meal => Assert.NotEmpty(meal.Items));
     }
 
+    // AWA-249: la semana o el mes que se comparten salen de los días siguientes a hoy.
+    [Fact]
+    public async Task Los_dias_siguientes_traen_fecha_menu_y_no_pasan_del_final_del_plan()
+    {
+        SetUp();
+        PlanRead<(Motor365Person, MotorData, MotorPersonDto, Motor365EngineParams?, MotorServingCatalogs?, IReadOnlyList<Motor365EngineEvent>?)>();
+        var data = Existing();
+        store.LoadAsync(id, true, Arg.Any<CancellationToken>()).Returns(data);
+        var motor = new MotorPeople(store, actor, scope, clock);
+
+        var week = await motor.ReadUpcomingDaysAsync(id, 6, default);
+
+        Assert.Equal(6, week.Days.Count);
+        Assert.Equal(Enumerable.Range(week.Today + 1, 6), week.Days.Select(day => day.Day));
+        Assert.Equal(week.TodayLocalDate.AddDays(1), week.Days[0].Date);
+        Assert.All(week.Days, day => Assert.Equal(4, day.MealPlan!.Meals.Count));
+
+        data.Person!.StartDate = data.Person.StartDate.AddDays(-(WellnessEngine.PlanLength - 3));
+        data.Person.CalendarAnchorDate = null; // la primera lectura fijó el ancla del calendario
+        data.Person.CalendarAnchorDay = null;
+        var end = await motor.ReadUpcomingDaysAsync(id, 30, default);
+        Assert.Equal(WellnessEngine.PlanLength, end.Days[^1].Day);
+        Assert.Equal(WellnessEngine.PlanLength - end.Today, end.Days.Count);
+    }
+
     [Fact]
     public async Task Solo_el_plan_actual_propio_incluye_el_objetivo_persistido()
     {

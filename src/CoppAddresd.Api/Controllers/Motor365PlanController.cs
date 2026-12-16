@@ -53,6 +53,23 @@ public sealed class Motor365PlanController(IPatientScopeGuard scope, IPatientSco
         catch (MotorException ex) { return MotorError(ex); }
     }
 
+    [HttpGet("plan/upcoming")]
+    [EndpointSummary("Consultar los días que siguen a hoy, como proyección, para compartir el plan")]
+    [ProducesResponseType<MotorUpcomingPlan>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> GetUpcoming(string personId, CancellationToken ct, [FromQuery, Range(1, 30)] int days = 6)
+    {
+        var (patientId, failure) = await ResolveAsync(personId, write: false, ct);
+        if (failure is not null) return failure;
+        var block = await gate.CheckAsync(patientId, ct);
+        if (block is not null) return Locked(block);
+        try { return Results.Ok(await people.ReadUpcomingDaysAsync(patientId, days, ct)); }
+        catch (MotorException ex) { return MotorError(ex); }
+    }
+
     [HttpGet("plan/overview")]
     [EndpointSummary("Consultar el panel del Motor 365 para una persona autorizada del ERP")]
     [ProducesResponseType<Motor365DayResponse>(StatusCodes.Status200OK)]
