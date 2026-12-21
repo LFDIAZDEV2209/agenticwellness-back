@@ -39,8 +39,9 @@ public sealed record WhopSettings
         var environment = section["Environment"]?.Trim().ToLowerInvariant();
         if (environment is not ("sandbox" or "production"))
             throw Invalid("Environment debe ser sandbox o production");
-        if (host.IsProduction() && environment == "sandbox")
-            throw Invalid("sandbox no se admite en Production");
+        // Sandbox en Production solo con autorización expresa (demostración sin cobros reales).
+        if (host.IsProduction() && environment == "sandbox" && !section.GetValue<bool>("AllowSandboxInProduction"))
+            throw Invalid("sandbox en Production requiere AllowSandboxInProduction=true");
 
         var settings = new WhopSettings
         {
