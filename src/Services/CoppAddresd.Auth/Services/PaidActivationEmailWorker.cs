@@ -76,7 +76,8 @@ internal sealed class PaidActivationEmailWorker(
                 deadline.CancelAfter(TimeSpan.FromSeconds(15));
                 var publicOrigin = settings.PublicLinkOrigin;
                 var message = TransactionalEmailTemplate.Build(new(
-                    publicOrigin is null ? TransactionalEmailTemplate.PaidActivationDemoCode
+                    job.Provider == WhopSettings.LiveProvider ? TransactionalEmailTemplate.PaidActivationAppCode
+                        : publicOrigin is null ? TransactionalEmailTemplate.PaidActivationDemoCode
                         : TransactionalEmailTemplate.PaidActivationAppDemoCode,
                     job.Email,
                     job.Language,
@@ -128,7 +129,7 @@ internal sealed class PaidActivationEmailWorker(
             """, ct);
         await tx.CommitAsync(ct);
         if (settings.IsProductionTest)
-            logger.LogInformation("Correo de bienvenida simulado {PaymentId}: resultado SMTP {Outcome}.",
+            logger.LogInformation("Correo de bienvenida {PaymentId}: resultado SMTP {Outcome}.",
                 paymentId, outcome);
     }
 

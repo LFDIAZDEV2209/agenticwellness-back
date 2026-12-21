@@ -57,6 +57,33 @@
       "closing": "If you didn’t request this activation, you can ignore this email."
     }
   },
+  "PAID-ACTIVATION-APP": {
+    "link": "enlace_activacion",
+    "es": {
+      "subject": "Te damos la bienvenida a {{marca}}",
+      "preheader": "Confirmamos tu pago. Abre la app para continuar.",
+      "title": "Te damos la bienvenida a {{marca}}",
+      "button": "Abrir la app",
+      "intro": "Confirmamos el pago de tu membresía. Abre la app para configurar tu cuenta y elegir tu objetivo.",
+      "items": [
+        "Referencia de soporte: {{referencia_soporte}}"
+      ],
+      "callout": "¿Aún no tienes la app? Instálala y vuelve a este correo para tocar «Abrir la app». El enlace es personal y solo se usa una vez.",
+      "closing": "Si el enlace vence, escríbenos con tu referencia de soporte y te enviaremos otro."
+    },
+    "en": {
+      "subject": "Welcome to {{marca}}",
+      "preheader": "We confirmed your payment. Open the app to continue.",
+      "title": "Welcome to {{marca}}",
+      "button": "Open the app",
+      "intro": "We confirmed your membership payment. Open the app to set up your account and choose your goal.",
+      "items": [
+        "Support reference: {{referencia_soporte}}"
+      ],
+      "callout": "Don't have the app yet? Install it, then come back to this email and tap “Open the app”. This link is for you and can only be used once.",
+      "closing": "If the link expires, contact us with your support reference and we'll send you a new one."
+    }
+  },
   "PAID-ACTIVATION-APP-DEMO": {
     "link": "enlace_activacion",
     "es": {

@@ -21,10 +21,11 @@ public static partial class TransactionalEmailTemplate
 {
     internal const string PaidActivationDemoCode = "PAID-ACTIVATION-DEMO";
     internal const string PaidActivationAppDemoCode = "PAID-ACTIVATION-APP-DEMO";
+    internal const string PaidActivationAppCode = "PAID-ACTIVATION-APP";
     private static readonly Lazy<Dictionary<string, Template>> Templates = new(LoadTemplates);
 
     internal static bool IsSensitive(string? code) =>
-        code is "PWD-01" or PaidActivationDemoCode or PaidActivationAppDemoCode;
+        code is "PWD-01" or PaidActivationDemoCode or PaidActivationAppDemoCode or PaidActivationAppCode;
 
     public static EmailMessage Build(TransactionalEmailContent content, EmailSettings settings) =>
         Build(content, settings, stagingActivationOrigin: null);
@@ -78,7 +79,7 @@ public static partial class TransactionalEmailTemplate
         var link = (content.Code switch
             {
                 PaidActivationDemoCode => ActionUrl(destination, loopbackOnly: true),
-                PaidActivationAppDemoCode => stagingActivationOrigin is { } origin
+                PaidActivationAppDemoCode or PaidActivationAppCode => stagingActivationOrigin is { } origin
                     ? StagingActivationUrl(destination, origin, english) : null,
                 _ => HttpsUrl(destination)
             })
