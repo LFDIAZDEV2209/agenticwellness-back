@@ -331,7 +331,7 @@ public sealed class VitaVoiceProxyHttpTests
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "CoppAddresd.slnx"))) root = root.Parent;
         Assert.NotNull(root);
         var workflow = File.ReadAllText(Path.Combine(root.FullName, ".github", "workflows", "deploy-backend.yml"));
-        Assert.Contains("branches: [dev]", workflow);
+        Assert.Contains("branches: [dev, main]", workflow);
         var api = workflow.Split("            api)", StringSplitOptions.None)[1].Split("              ;;", StringSplitOptions.None)[0];
         var envJson = api.Split("echo \"extra_env=", StringSplitOptions.None)[1].Split("\" >>", StringSplitOptions.None)[0].Replace("\\\"", "\"");
         using var env = JsonDocument.Parse(envJson);
