@@ -30,7 +30,7 @@ public sealed class PaidMembershipDemoService(AuthDbContext db)
 
     internal static PaidActivationReceipt Receipt(PaidActivation payment, DateTime now) =>
         new(payment.PaymentId, payment.Plan, payment.AmountCents, "USD", State(payment, now),
-            ExpiresAt(payment), payment.MembershipRevision, payment.MembershipPaid, payment.SupportReference);
+            payment.CurrentPeriodEnd ?? ExpiresAt(payment), payment.MembershipRevision, payment.MembershipPaid, payment.SupportReference);
 
     public async Task<PaidMembershipDemoResult> ApplyAsync(
         Guid paymentId, Guid eventId, Guid checkoutKey, int expectedRevision, string kind, CancellationToken ct)
@@ -39,7 +39,8 @@ public sealed class PaidMembershipDemoService(AuthDbContext db)
         var payment = await db.PaidActivations
             .FromSqlInterpolated($"""SELECT * FROM auth."PaidActivations" WHERE "PaymentId" = {paymentId} FOR UPDATE""")
             .SingleOrDefaultAsync(ct);
-        if (payment is null || payment.MembershipState == PaidActivation.DeletedState ||
+        // Un pago real solo cambia con datos del proveedor, nunca a petición del comprador.
+        if (payment is null || !payment.IsSimulated || payment.MembershipState == PaidActivation.DeletedState ||
             payment.CheckoutKeyHash is not { } hash ||
             !CryptographicOperations.FixedTimeEquals(hash, HashCheckoutKey(checkoutKey)))
             return new(null);

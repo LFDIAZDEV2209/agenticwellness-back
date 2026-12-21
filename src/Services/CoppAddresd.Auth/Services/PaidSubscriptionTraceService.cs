@@ -1,3 +1,4 @@
+using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Data;
 using CoppAddresd.Auth.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -86,14 +87,15 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
             x.PaymentId, x.Email, x.Plan, x.AmountCents, x.MembershipPaid, x.MembershipState,
             x.SupportReference,
             MemberName = x.MemberName ?? (x.LinkedUser == null ? null : (x.LinkedUser.FirstName + " " + x.LinkedUser.LastName).Trim()),
-            x.ConfirmedAt, x.MembershipExpiresAt, x.NextEmailAttemptAt,
+            x.ConfirmedAt, x.MembershipExpiresAt, x.CurrentPeriodEnd, x.Provider, x.NextEmailAttemptAt,
             LastOutcome = db.PaidActivationEmailAttempts
                 .Where(attempt => attempt.PaymentId == x.PaymentId && attempt.EmailRevision == x.EmailRevision)
                 .OrderByDescending(attempt => attempt.Attempt).Select(attempt => attempt.Outcome).FirstOrDefault(),
         }).ToListAsync(ct);
         var items = pageRows.Select(x => MakeItem(x.PaymentId, x.Email, x.Plan, x.AmountCents, x.MembershipState,
             x.ConfirmedAt, x.MembershipExpiresAt, now,
-            EmailStatus(x.MembershipPaid, x.NextEmailAttemptAt, x.LastOutcome), x.SupportReference, x.MemberName)).ToArray();
+            EmailStatus(x.MembershipPaid, x.NextEmailAttemptAt, x.LastOutcome), x.SupportReference, x.MemberName,
+            x.Provider, x.CurrentPeriodEnd)).ToArray();
         return new(items, total, page, pageSize);
     }
 
@@ -107,6 +109,7 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
                 x.SupportReference,
                 MemberName = x.MemberName ?? (x.LinkedUser == null ? null : (x.LinkedUser.FirstName + " " + x.LinkedUser.LastName).Trim()),
                 x.ConfirmedAt, x.MembershipExpiresAt, x.MembershipRevision, x.TrialStartedAt,
+                x.Provider, x.CurrentPeriodEnd,
                 x.LastEmailRequestedAt, x.NextEmailAttemptAt, x.EmailRevision, x.EmailAttempts,
                 x.RedeemedAt, AccountLinked = x.LinkedUserId != null
             }).SingleOrDefaultAsync(ct);
@@ -155,14 +158,14 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
 
         var subscription = MakeItem(payment.PaymentId, payment.Email, payment.Plan, payment.AmountCents,
             payment.MembershipState, payment.ConfirmedAt, payment.MembershipExpiresAt, DateTime.UtcNow, emailStatus,
-            payment.SupportReference, payment.MemberName);
+            payment.SupportReference, payment.MemberName, payment.Provider, payment.CurrentPeriodEnd);
         return new(subscription, payment.AccountLinked, payment.RedeemedAt, email,
-            events.OrderBy(x => x.OccurredAt).ToArray(), CanDelete(payment.AccountLinked, payment.RedeemedAt));
+            events.OrderBy(x => x.OccurredAt).ToArray(), CanDelete(payment.Provider, payment.AccountLinked, payment.RedeemedAt));
     }
 
     public async Task<PaidSubscriptionDeleteOutcome> DeleteSimulatedAsync(Guid paymentId, CancellationToken ct)
     {
-        // La tabla contiene solo simulaciones. El mismo bloqueo de fila se usa al
+        // Un cobro real nunca se elimina. El mismo bloqueo de fila se usa al
         // canjear, vincular o renovar, por lo que no se elimina una cuenta recién vinculada.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var payment = await db.PaidActivations
@@ -170,7 +173,7 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
             .SingleOrDefaultAsync(ct);
         if (payment is null || payment.MembershipState == PaidActivation.DeletedState)
             return PaidSubscriptionDeleteOutcome.NotFound;
-        if (!CanDelete(payment.LinkedUserId is not null, payment.RedeemedAt))
+        if (!CanDelete(payment.Provider, payment.LinkedUserId is not null, payment.RedeemedAt))
             return PaidSubscriptionDeleteOutcome.NotEligible;
 
         // Conserva la trazabilidad y el identificador del pago anterior para que
@@ -197,17 +200,19 @@ public sealed class PaidSubscriptionTraceService(AuthDbContext db)
         return PaidSubscriptionDeleteOutcome.Deleted;
     }
 
-    private static bool CanDelete(bool accountLinked, DateTime? redeemedAt) => !accountLinked && redeemedAt is null;
+    private static bool CanDelete(string provider, bool accountLinked, DateTime? redeemedAt) =>
+        provider != WhopSettings.LiveProvider && !accountLinked && redeemedAt is null;
 
     private static PaidSubscriptionTraceItem MakeItem(
         Guid paymentId, string email, string plan, int amountCents, string membershipState,
         DateTime confirmedAt, DateTime? membershipExpiresAt, DateTime now, string emailStatus,
-        string supportReference, string? memberName)
+        string supportReference, string? memberName, string provider, DateTime? currentPeriodEnd)
     {
         var expiresAt = membershipExpiresAt ?? PaidMembershipDemoService.AddPeriod(confirmedAt, plan);
         var status = membershipState == "canceled" ? "canceled" : expiresAt <= now ? "expired" : membershipState;
-        // La fuente actual solo contiene pagos de demostración, nunca cobros.
-        return new(paymentId, email, plan, amountCents, "USD", "simulated", status, confirmedAt, expiresAt,
+        // El sandbox de Whop tampoco mueve dinero, por eso se informa como simulado.
+        var mode = provider == WhopSettings.LiveProvider ? "live" : "simulated";
+        return new(paymentId, email, plan, amountCents, "USD", mode, status, confirmedAt, currentPeriodEnd ?? expiresAt,
             emailStatus, supportReference, memberName);
     }
 

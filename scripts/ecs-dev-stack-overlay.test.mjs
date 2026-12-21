@@ -21,6 +21,7 @@ const live = (svc) => ({
       { name: 'Vita__VoiceProxyEnabled', value: 'true' }, { name: 'Fcm__Enabled', value: 'true' }, { name: 'WHATSAPP_ENABLED', value: '1' },
       { name: 'Medications__DemoRemindersOnly', value: 'true' }, { name: 'Email__Provider', value: 'Smtp' },
       { name: 'Email__PasswordResetTransport', value: 'Ses' }, { name: 'PaidActivationDemo__Enabled', value: 'true' },
+      { name: 'Whop__Enabled', value: 'true' }, { name: 'Whop__AccountId', value: 'biz_live' },
       { name: 'VITA_ELEVENLABS_AGENT_ID', value: 'agent_5501m7dgvbpff26b1nk5s73qx4kf' }, { name: 'VITA_ELEVENLABS_VERSION_ID', value: 'agtvrsn_8101m9vey64tfsvt0f33smynnbsq' }, { name: 'VITA_VOICE_ENABLED', value: 'true' },
     ],
     secrets: [
@@ -28,6 +29,7 @@ const live = (svc) => ({
       { name: 'Vita__VoiceServiceKey', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/ai-vita-runtime-wO0tKF:voice_service_key::' },
       { name: 'WHATSAPP_ACCESS_TOKEN', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/whatsapp-1Y5Tbc:WHATSAPP_ACCESS_TOKEN::' },
       { name: 'PaidActivationDemo__ProductionKeyXml', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/auth-paid-welcome-live-test-20261201-crsckX:keyXml::' },
+      { name: 'Whop__ApiKey', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/auth-whop-AbC123:api_key::' },
     ],
     logConfiguration: { logDriver: 'awslogs', options: { 'awslogs-group': '/ecs/cooppadresd-auth-ordinary' } },
   }],
@@ -59,6 +61,8 @@ test('side effects are forced off; in-app voice stays on but only against the de
   assert.deepEqual(guard(overlay(live('api'), 'api', SECRETS)), []);
   assert.equal('Email__PasswordResetTransport' in env, false);
   assert.equal('PaidActivationDemo__Enabled' in env, false);
+  // Dev nunca cobra ni concilia contra la cuenta real de Whop.
+  assert.equal(Object.keys(env).some((k) => k.startsWith('Whop__')), false);
 });
 
 test('auth boots with a sink SMTP host instead of SES', () => {

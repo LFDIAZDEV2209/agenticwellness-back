@@ -443,6 +443,9 @@ namespace CoppAddresd.Auth.Migrations
                     b.Property<DateTime>("ConfirmedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("CurrentPeriodEnd")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(254)
@@ -463,6 +466,9 @@ namespace CoppAddresd.Auth.Migrations
                         .HasColumnType("character varying(2)");
 
                     b.Property<DateTime>("LastEmailRequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LastRenewedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("LinkedUserId")
@@ -500,6 +506,31 @@ namespace CoppAddresd.Auth.Migrations
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)");
 
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("simulated");
+
+                    b.Property<string>("ProviderMembershipId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ProviderPaymentId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ProviderRefundedPaymentId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("ProviderSyncedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ProviderUpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("RedeemedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -525,6 +556,12 @@ namespace CoppAddresd.Auth.Migrations
 
                     b.HasIndex("NextEmailAttemptAt")
                         .HasFilter("\"NextEmailAttemptAt\" IS NOT NULL");
+
+                    b.HasIndex("ProviderMembershipId")
+                        .IsUnique();
+
+                    b.HasIndex("ProviderPaymentId")
+                        .IsUnique();
 
                     b.HasIndex("SupportReference")
                         .IsUnique();
@@ -556,6 +593,77 @@ namespace CoppAddresd.Auth.Migrations
                     b.ToTable("PaidActivationEmailAttempts", "auth");
                 });
 
+            modelBuilder.Entity("CoppAddresd.Auth.Entities.PaidCheckoutOrder", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("ActivationCodeHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<int>("AmountCents")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CheckoutConfigurationId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<byte[]>("CheckoutKeyHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<string>("MemberName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Plan")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("ProviderPaymentId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ReviewReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.HasKey("OrderId");
+
+                    b.HasIndex("CreatedAt")
+                        .HasFilter("\"Status\" = 'pending'");
+
+                    b.ToTable("PaidCheckoutOrders", "auth");
+                });
+
             modelBuilder.Entity("CoppAddresd.Auth.Entities.PaidMembershipDemoEvent", b =>
                 {
                     b.Property<Guid>("PaymentId")
@@ -584,6 +692,46 @@ namespace CoppAddresd.Auth.Migrations
                         .IsUnique();
 
                     b.ToTable("PaidMembershipDemoEvents", "auth");
+                });
+
+            modelBuilder.Entity("CoppAddresd.Auth.Entities.PaymentWebhookEvent", b =>
+                {
+                    b.Property<string>("WebhookId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ResourceId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("WebhookId");
+
+                    b.HasIndex("NextAttemptAt")
+                        .HasFilter("\"NextAttemptAt\" IS NOT NULL");
+
+                    b.ToTable("PaymentWebhookEvents", "auth");
                 });
 
             modelBuilder.Entity("CoppAddresd.Auth.Entities.Permission", b =>
