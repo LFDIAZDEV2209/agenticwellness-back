@@ -95,7 +95,7 @@ public sealed class PaidCheckoutController(
             null, null, ct);
     }
 
-    private bool CheckoutAllowed() => settings.AllowsPublicCheckout(Request.Headers.Origin.ToString());
+    private bool CheckoutAllowed() => settings.AllowsCheckoutOrigin(Request.Headers.Origin.ToString());
     private PaidCheckoutIdentity? ReadIdentity(string token) => links.ReadCheckoutVerification(token) is { } identity
         && settings.AllowsRecipient(identity.Email) ? identity : null;
     private BadRequestObjectResult InvalidVerification() => BadRequest(new { code = "invalid_checkout_verification" });

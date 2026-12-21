@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using CoppAddresd.Auth.Authorization;
 using CoppAddresd.Auth.Configuration;
 using CoppAddresd.Auth.Data;
@@ -119,9 +120,27 @@ var productionPaidProtection = builder.Environment.IsProduction()
     && builder.Configuration.GetValue<bool>("PaidActivationDemo:ProductionTestEnabled")
     ? PaidActivationProductionKeyRing.TryOpen(builder.Configuration["PaidActivationDemo:ProductionKeyXml"])
     : null;
+var whop = WhopSettings.Read(builder.Configuration, builder.Environment);
 var paidActivationDemo = PaidActivationDemoSettings.Read(
     builder.Configuration, builder.Environment, emailProvider,
-    builder.Environment.IsProduction() ? productionPaidProtection is not null : hasPersistentKeyRing);
+    builder.Environment.IsProduction() ? productionPaidProtection is not null : hasPersistentKeyRing,
+    whop.IsConfigured);
+if (whop.IsConfigured && paidActivationDemo.WebOrigin is null)
+    throw new InvalidOperationException("Whop requiere la activación por correo: revisa PaidActivationDemo y Email.");
+builder.Services.AddSingleton(whop);
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddHttpClient<WhopClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.BaseAddress = whop.BaseAddress;
+    client.DefaultRequestHeaders.Authorization = new("Bearer", whop.ApiKey);
+    client.DefaultRequestHeaders.Add("Api-Version-Date", WhopSettings.ApiVersion);
+});
+builder.Services.AddScoped<PaidOrderService>();
+builder.Services.AddScoped<WhopWebhookInbox>();
+builder.Services.AddScoped<WhopSyncService>();
+if (whop.IsConfigured)
+    builder.Services.AddHostedService<WhopSyncWorker>();
 builder.Services.AddSingleton(paidActivationDemo);
 builder.Services.AddSingleton(sp => new PaidActivationLinks(
     productionPaidProtection ?? sp.GetRequiredService<IDataProtectionProvider>(), paidActivationDemo));
@@ -287,6 +306,15 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
+
+    options.AddPolicy("paid-orders", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0,
         }));

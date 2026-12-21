@@ -106,7 +106,7 @@ public sealed class PaidActivationDemoController(
     [HttpPost("membership-events")]
     public async Task<IActionResult> MembershipEvents(MembershipEvent request, CancellationToken ct)
     {
-        if (settings.WebOrigin is null)
+        if (settings.WebOrigin is null || settings.RealPayments)
             return NotFound();
         if (!IsWebRequest())
             return Forbid();

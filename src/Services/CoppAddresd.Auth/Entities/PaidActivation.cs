@@ -3,6 +3,21 @@ namespace CoppAddresd.Auth.Entities;
 public sealed class PaidActivation
 {
     public const string DeletedState = "deleted";
+    public const string SimulatedProvider = "simulated";
+
+    /// <summary>Origen del cobro: simulado, Whop o Whop en sandbox.</summary>
+    public string Provider { get; set; } = SimulatedProvider;
+    /// <summary>Último cobro que sostiene la vigencia.</summary>
+    public string? ProviderPaymentId { get; set; }
+    public string? ProviderMembershipId { get; set; }
+    public string? ProviderRefundedPaymentId { get; set; }
+    /// <summary>Marca de la membresía en el proveedor, para descartar lecturas antiguas.</summary>
+    public DateTime? ProviderUpdatedAt { get; set; }
+    public DateTime? ProviderSyncedAt { get; set; }
+    /// <summary>Fin del periodo pagado. <see cref="MembershipExpiresAt"/> puede incluir la gracia.</summary>
+    public DateTime? CurrentPeriodEnd { get; set; }
+    public DateTime? LastRenewedAt { get; set; }
+    public bool IsSimulated => Provider == SimulatedProvider;
 
     public string MembershipState { get; set; } = "active";
     public DateTime? MembershipExpiresAt { get; set; }

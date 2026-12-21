@@ -221,6 +221,10 @@ public sealed class PaidActivationService(
     PaidActivationLinks links,
     PaidActivationDemoSettings settings)
 {
+    internal static readonly TimeSpan ActivationCodeLifetime = TimeSpan.FromDays(2);
+
+    internal static int PriceCents(string plan) => plan == "annual" ? 11976 : 1996;
+
     private const string EmailVerificationProvider = "PaidActivationEmailVerification";
 
     public async Task<PaidActivationReceipt?> ConfirmPublicAsync(
@@ -231,10 +235,7 @@ public sealed class PaidActivationService(
         // mismo pago sigue siendo idempotente y no vuelve a encolar el correo.
         var normalizedEmail = users.NormalizeEmail(email)!;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({paymentId.ToString("D")}, 195))", ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({normalizedEmail}, 116))", ct);
+        await LockCheckoutAsync(paymentId, email, ct);
 
         var existing = await db.PaidActivations.AsNoTracking().SingleOrDefaultAsync(x => x.PaymentId == paymentId, ct);
         if (existing is not null)
@@ -254,6 +255,25 @@ public sealed class PaidActivationService(
         var created = await db.PaidActivations.AsNoTracking().SingleAsync(x => x.PaymentId == paymentId, ct);
         await transaction.CommitAsync(ct);
         return PublicReceipt(created, checkoutKey, requireUnusedEmail);
+    }
+
+    /// <summary>Serializa por compra y por destinatario entre réplicas. Requiere una transacción abierta.</summary>
+    internal async Task LockCheckoutAsync(Guid paymentId, string email, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({paymentId.ToString("D")}, 195))", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({users.NormalizeEmail(email)!}, 116))", ct);
+    }
+
+    /// <summary>Recibo con código de activación para quien conserva la clave de su compra.</summary>
+    internal async Task<PaidActivationReceipt?> CheckoutReceiptAsync(Guid paymentId, Guid checkoutKey, CancellationToken ct)
+    {
+        var payment = await db.PaidActivations.AsNoTracking().SingleOrDefaultAsync(
+            x => x.PaymentId == paymentId && x.MembershipState != PaidActivation.DeletedState, ct);
+        return payment?.CheckoutKeyHash is { } hash
+            && CryptographicOperations.FixedTimeEquals(hash, PaidMembershipDemoService.HashCheckoutKey(checkoutKey))
+            ? PublicReceipt(payment, checkoutKey, includeActivationCode: true) : null;
     }
 
     private PaidActivationReceipt PublicReceipt(PaidActivation payment, Guid checkoutKey, bool includeActivationCode)
@@ -329,11 +349,11 @@ public sealed class PaidActivationService(
         Guid? checkoutKey, CancellationToken ct, bool includeActivationCode = false)
     {
         var now = DateTime.UtcNow;
-        var amountCents = plan == "annual" ? 11976 : 1996;
+        var amountCents = PriceCents(plan);
         var hash = checkoutKey is { } key ? PaidMembershipDemoService.HashCheckoutKey(key) : null;
         var codeHash = includeActivationCode && !trial && checkoutKey is { } codeKey
             ? links.ProtectActivationCode(paymentId, PaidActivationLinks.CheckoutActivationCode(codeKey, paymentId)) : null;
-        DateTime? codeExpiresAt = codeHash is not null ? now.AddDays(2) : null;
+        DateTime? codeExpiresAt = codeHash is not null ? now.Add(ActivationCodeLifetime) : null;
         var state = trial ? "trial" : "active";
         var expiresAt = trial ? now.AddDays(PaidMembershipDemoService.TrialDays)
             : PaidMembershipDemoService.AddPeriod(now, plan);

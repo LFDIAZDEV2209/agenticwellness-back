@@ -15,6 +15,8 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
     private DateTimeOffset? ProductionWindowEnd { get; init; }
     private bool AllowAllProductionRecipients { get; init; }
     private bool AllowPublicCheckout { get; init; }
+    /// <summary>Hay una pasarela configurada: ninguna confirmación simulada puede conceder acceso.</summary>
+    public bool RealPayments { get; private init; }
     public bool IsProductionTest { get; private init; }
     public bool RequiresCheckoutKey => RestrictedRecipients is not null;
     public Uri? PublicLinkOrigin => RequiresCheckoutKey ? WebOrigin : null;
@@ -22,17 +24,21 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
         || LegalDocumentsFor("es") is not null || LegalDocumentsFor("en") is not null;
     private bool WindowOpen => ProductionWindowEnd is null || ProductionWindowEnd > DateTimeOffset.UtcNow;
     public bool AllowsRecipient(string email) =>
-        (AllowPublicCheckout || WindowOpen)
+        (AllowPublicCheckout || RealPayments || WindowOpen)
         && (AllowAllProductionRecipients || (RestrictedRecipients?.Contains(email) ?? true));
 
-    public bool AllowsCheckoutCode(string? code) => !IsProductionTest || WindowOpen
+    public bool AllowsCheckoutCode(string? code) => !RealPayments && (!IsProductionTest || WindowOpen
         && ProductionAccessHash is { } accessHash
         && code?.Length == 43 && CryptographicOperations.FixedTimeEquals(
-            accessHash, SHA256.HashData(Encoding.UTF8.GetBytes(code)));
+            accessHash, SHA256.HashData(Encoding.UTF8.GetBytes(code))));
 
-    public bool AllowsPublicCheckout(string? origin)
+    /// <summary>Confirmación pública simulada.</summary>
+    public bool AllowsPublicCheckout(string? origin) => !RealPayments && AllowsCheckoutOrigin(origin);
+
+    /// <summary>Pasos comunes del checkout web, con pago simulado o real.</summary>
+    public bool AllowsCheckoutOrigin(string? origin)
     {
-        if (!AllowPublicCheckout || WebOrigin is null)
+        if (!(AllowPublicCheckout || RealPayments) || WebOrigin is null)
             return false;
         return string.Equals(origin, WebOrigin.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)
             || WebOrigin is { Scheme: "https", Host: "agenticwellness.ai" }
@@ -61,7 +67,8 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
         IConfiguration configuration,
         IHostEnvironment environment,
         string emailProvider,
-        bool hasPersistentKeyRing = false)
+        bool hasPersistentKeyRing = false,
+        bool realPayments = false)
     {
         var lifetime = Math.Clamp(configuration.GetValue("PaidActivationDemo:LinkLifetimeMinutes", 30), 1, 60);
         var disabled = new PaidActivationDemoSettings(null, TimeSpan.FromMinutes(lifetime));
@@ -85,7 +92,7 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
                 accessHash = configuredHash;
                 windowEnd = configuredEnd;
             }
-            if (!publicCheckoutEnabled && (accessHash is null || windowEnd <= DateTimeOffset.UtcNow))
+            if (!publicCheckoutEnabled && !realPayments && (accessHash is null || windowEnd <= DateTimeOffset.UtcNow))
                 return disabled;
         }
 
@@ -121,6 +128,7 @@ public sealed record PaidActivationDemoSettings(Uri? WebOrigin, TimeSpan LinkLif
             ProductionWindowEnd = windowEnd,
             AllowAllProductionRecipients = allowAllProductionRecipients,
             AllowPublicCheckout = publicCheckoutEnabled,
+            RealPayments = realPayments,
             IsProductionTest = production,
         };
         var documents = configuration.GetSection("AccountLegalConsents:Documents");

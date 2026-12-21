@@ -183,6 +183,83 @@ de la cuenta vinculada y activa. No se cambia el destinatario ni se reabre
 el canje del pago. El reenvío público no habilita esta operación para cuentas
 vinculadas. El restablecimiento de contraseña requiere el correo confirmado.
 
+## Pagos reales con Whop
+
+Cambio OpenSpec `pasarela-whop`. La web monta el checkout embebido de Whop
+(`@whop/elements-react`). Auth crea la orden y el checkout, y solo activa la
+membresía cuando relee el pago en la API de Whop. El navegador, el retorno y
+`onComplete` nunca activan nada: solo indican cuándo consultar el estado.
+
+### Flujo
+
+1. `POST /api/auth/paid-activation/checkout/orders` crea una `PaidCheckoutOrder`
+   `pending` (idempotente por `orderId` y clave de compra) y un
+   `checkout_configuration` con `metadata.order_id` y, en https, una
+   `redirect_url` a `/membresia` o `/membership`.
+2. El comprador paga dentro del iframe. Si hay un paso externo (3DS, PayPal),
+   Whop vuelve a la `redirect_url` y la web retoma la orden desde
+   `sessionStorage`.
+3. Hay dos caminos que pueden activar, y ambos releen el pago:
+   - el webhook `POST /api/auth/webhooks/whop`, con firma HMAC verificada y
+     encolado en `PaymentWebhookEvents`;
+   - la conciliación de `WhopSyncWorker`: cada 30 s revisa las órdenes de
+     menos de 1 h y cada 30 min las de menos de 7 días.
+4. La activación compara variante, subtotal sin impuestos, moneda, reembolso y
+   membresía. Si no cuadran, la orden queda en `review` y no se activa.
+5. `GET .../orders/{id}/status` devuelve `pending`, `review` o `paid` (con la
+   referencia AW-… y el enlace de activación).
+
+Las renovaciones, cancelaciones, vencimientos y reembolsos totales llegan por
+webhook y por la conciliación diaria de membresías. La activación vence en
+`CurrentPeriodEnd` + 7 días de gracia, salvo que la cancelación se haya pedido
+para el final del periodo. Los impuestos los calcula Whop según la ubicación
+del comprador: `AmountCents` guarda el total cobrado.
+
+### Configuración
+
+| Dónde | Clave | Valor |
+| --- | --- | --- |
+| GitHub vars (backend) | `WHOP_SECRET_ARN` | ARN completo de `cooppadresd/whop-*` (JSON `api_key`, `webhook_secret`). Vacío = sin Whop. |
+| | `WHOP_ENABLED` | `true` vende; `false` para las compras nuevas (sigue conciliando). |
+| | `WHOP_ENVIRONMENT` | `sandbox` o `production`. |
+| | `WHOP_ACCOUNT_ID`, `WHOP_MONTHLY_VARIANT_ID`, `WHOP_ANNUAL_VARIANT_ID` | `biz_…` y dos `plan_…` distintos. |
+| GitHub vars (web) | `WHOP_ENVIRONMENT` | Igual que en el backend. Vacío = pago simulado. |
+
+`scripts/ecs-auth-whop.jq` (con pruebas en `tests/scripts/test_ecs_auth_whop.py`)
+aplica estas variables solo al stack `agenticwellness`. El stack de dev las
+descarta (`ecs-dev-stack-overlay.mjs`): dev nunca cobra ni concilia. El
+despliegue se niega a quitar Whop de una task que ya lo usa: dejarlo de
+configurar en silencio rompería las renovaciones vivas.
+
+Auth no arranca con Whop activo si falta `PaidActivationDemo:WebBaseUrl`
+o el envío de correo real.
+
+### Operación
+
+- **Encender:** crear el secret, el webhook en Whop
+  (`https://<dominio web>/api/auth/webhooks/whop`, eventos `payment.succeeded`,
+  `payment.failed`, `payment.requires_action`, `membership.activated` y
+  `membership.updated`) y las variables. Después, desplegar el backend y la web.
+- **Parar las ventas:** `WHOP_ENABLED=false` en el backend y
+  `WHOP_ENVIRONMENT` vacío en la web, y redesplegar. Las suscripciones vivas
+  siguen sincronizándose.
+- **Rotar claves:** actualizar el JSON del secret y forzar un nuevo despliegue
+  de Auth. Las tareas leen el secret al arrancar.
+- **Órdenes en `review`:** contrastar el pago en el panel de Whop con
+  `SELECT "OrderId","Email","Status","ProviderPaymentId" FROM auth."PaidCheckoutOrders" WHERE "Status" = 'review';`
+  y resolver con reembolso o activación manual. Ningún proceso las reintenta.
+- **Avisos fallidos:** `PaymentWebhookEvents` guarda los intentos y el último
+  error. Tras 12 intentos con backoff, el aviso se abandona y la conciliación
+  lo cubre.
+
+### Pruebas
+
+- Unitarias: `WhopPaymentsTests` (firma con el vector oficial, ajustes, retorno).
+- PostgreSQL: `WhopPaymentsPostgresTests` (activación, idempotencia,
+  discrepancias, renovación, reembolso, cancelación) contra un Whop falso.
+- Sandbox real: `e2e/whop-sandbox.mjs` en el repositorio web (rechazo y compra
+  aprobada, con un único correo de bienvenida en Mailpit).
+
 ## Verificación y pendientes de lanzamiento
 
 Para preparar Staging y el enlace móvil, consulta [la configuración del
@@ -206,8 +283,7 @@ vinculación, onboarding, generación y acceso tras vencer, renovar o cancelar.
 El script [seed de QA](../../../scripts/qa/seed-paid-customer-journey.sql)
 solo admite una base desechable `copp_review_*`.
 
-El proveedor en vivo y la política de renovación, cancelación y reembolsos
-aún requieren decisión de negocio. Sus webhooks autenticados, estados de
-pago y conciliación contra liquidaciones reales requieren ese contrato y su
-sandbox. Los textos de prueba y la duración de siete días no son una
-política aprobada para producción.
+El proveedor en vivo es Whop (ver arriba). La política comercial de
+reembolsos, la declaración de impuestos y los textos legales siguen siendo
+decisiones del negocio, que también tiene que configurar la cuenta de
+producción.

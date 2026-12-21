@@ -30,6 +30,8 @@ public class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole,
     public DbSet<AccountDeletionSession> AccountDeletionSessions => Set<AccountDeletionSession>();
     public DbSet<PaidActivation> PaidActivations => Set<PaidActivation>();
 
+    public DbSet<PaidCheckoutOrder> PaidCheckoutOrders => Set<PaidCheckoutOrder>();
+    public DbSet<PaymentWebhookEvent> PaymentWebhookEvents => Set<PaymentWebhookEvent>();
     public DbSet<PaidMembershipDemoEvent> PaidMembershipDemoEvents => Set<PaidMembershipDemoEvent>();
     public DbSet<PaidActivationEmailAttempt> PaidActivationEmailAttempts => Set<PaidActivationEmailAttempt>();
 
@@ -68,8 +70,43 @@ public class AuthDbContext : IdentityDbContext<ApplicationUser, ApplicationRole,
             b.Property(x => x.Plan).HasMaxLength(7).IsRequired();
             b.Property(x => x.Language).HasMaxLength(2).IsRequired();
             b.HasIndex(x => x.NextEmailAttemptAt).HasFilter("\"NextEmailAttemptAt\" IS NOT NULL");
+            b.Ignore(x => x.IsSimulated);
+            b.Property(x => x.Provider).HasMaxLength(16).HasDefaultValue(PaidActivation.SimulatedProvider);
+            b.Property(x => x.ProviderPaymentId).HasMaxLength(64);
+            b.Property(x => x.ProviderMembershipId).HasMaxLength(64);
+            b.Property(x => x.ProviderRefundedPaymentId).HasMaxLength(64);
+            b.HasIndex(x => x.ProviderPaymentId).IsUnique();
+            b.HasIndex(x => x.ProviderMembershipId).IsUnique();
             b.HasOne(x => x.LinkedUser).WithMany()
                 .HasForeignKey(x => x.LinkedUserId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<PaidCheckoutOrder>(b =>
+        {
+            b.ToTable("PaidCheckoutOrders", "auth");
+            b.HasKey(x => x.OrderId);
+            b.Property(x => x.OrderId).ValueGeneratedNever();
+            b.Property(x => x.Provider).HasMaxLength(16).IsRequired();
+            b.Property(x => x.Email).HasMaxLength(254).IsRequired();
+            b.Property(x => x.MemberName).HasMaxLength(120);
+            b.Property(x => x.Plan).HasMaxLength(7).IsRequired();
+            b.Property(x => x.Language).HasMaxLength(2).IsRequired();
+            b.Property(x => x.CheckoutConfigurationId).HasMaxLength(64);
+            b.Property(x => x.ProviderPaymentId).HasMaxLength(64);
+            b.Property(x => x.Status).HasMaxLength(8).IsRequired();
+            b.Property(x => x.ReviewReason).HasMaxLength(16);
+            b.HasIndex(x => x.CreatedAt).HasFilter("\"Status\" = 'pending'");
+        });
+
+        builder.Entity<PaymentWebhookEvent>(b =>
+        {
+            b.ToTable("PaymentWebhookEvents", "auth");
+            b.HasKey(x => x.WebhookId);
+            b.Property(x => x.WebhookId).HasMaxLength(128);
+            b.Property(x => x.Type).HasMaxLength(64).IsRequired();
+            b.Property(x => x.ResourceId).HasMaxLength(64).IsRequired();
+            b.Property(x => x.Outcome).HasMaxLength(16);
+            b.HasIndex(x => x.NextAttemptAt).HasFilter("\"NextAttemptAt\" IS NOT NULL");
         });
 
         builder.Entity<PaidMembershipDemoEvent>(b =>
