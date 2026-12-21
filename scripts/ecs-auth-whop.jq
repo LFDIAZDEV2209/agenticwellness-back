@@ -1,5 +1,5 @@
 # Configura la pasarela Whop en la task definition de Auth (stack agenticwellness).
-# Entradas (--arg): enabled, environment, account, monthly, annual, secret.
+# Entradas (--arg): enabled, environment, allowSandbox, account, monthly, annual, secret.
 # - Sin `secret`: no toca nada, salvo que la task ya tenga Whop (retirarlo en silencio
 #   dejaría sin conciliar suscripciones vivas). Para dejar de vender: enabled=false.
 # - Con `secret`: valida identificadores y ARN y deja exactamente una entrada por nombre.
@@ -19,6 +19,8 @@ elif ($enabled | IN("true", "false") | not) then
   error("WHOP_ENABLED must be true or false")
 elif ($environment | IN("sandbox", "production") | not) then
   error("WHOP_ENVIRONMENT must be sandbox or production")
+elif $environment == "sandbox" and $allowSandbox != "true" then
+  error("WHOP_ENVIRONMENT=sandbox in production requires WHOP_ALLOW_SANDBOX_IN_PRODUCTION=true")
 elif ($account | test("^biz_[A-Za-z0-9]+$") | not) then
   error("WHOP_ACCOUNT_ID must be a biz_ identifier")
 elif ([$monthly, $annual] | all(test("^plan_[A-Za-z0-9]+$")) | not) or $monthly == $annual then
@@ -30,6 +32,7 @@ else
     .environment = ((.environment // []) | upsert([
       {name: "Whop__Enabled", value: $enabled},
       {name: "Whop__Environment", value: $environment},
+      {name: "Whop__AllowSandboxInProduction", value: (if $environment == "sandbox" then "true" else "false" end)},
       {name: "Whop__AccountId", value: $account},
       {name: "Whop__MonthlyVariantId", value: $monthly},
       {name: "Whop__AnnualVariantId", value: $annual}

@@ -81,6 +81,17 @@ public sealed class WhopPaymentsTests
         Assert.Throws<InvalidOperationException>(() => Settings(Environments.Production, (key, value)));
 
     [Fact]
+    public void Sandbox_runs_in_production_only_with_explicit_authorization()
+    {
+        Assert.Throws<InvalidOperationException>(() => Settings(Environments.Production,
+            ("Environment", "sandbox"), ("AllowSandboxInProduction", "false")));
+        var demo = Settings(Environments.Production, ("Environment", "sandbox"), ("AllowSandboxInProduction", "true"));
+        Assert.False(demo.IsLive);
+        Assert.Equal(WhopSettings.SandboxProvider, demo.Provider);
+        Assert.Equal("https://sandbox-api.whop.com/api/v1/", demo.BaseAddress.AbsoluteUri);
+    }
+
+    [Fact]
     public void Real_payments_disable_every_simulated_confirmation()
     {
         PaidActivationDemoSettings Read(bool real)

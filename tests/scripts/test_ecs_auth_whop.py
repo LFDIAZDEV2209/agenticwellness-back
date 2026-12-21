@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ARN = "arn:aws:secretsmanager:us-east-2:123456789012:secret:cooppadresd/auth-whop-AbC123"
 VALID = {
     "enabled": "true",
+    "allowSandbox": "false",
     "environment": "production",
     "account": "biz_abc",
     "monthly": "plan_month",
@@ -92,6 +93,13 @@ class AuthWhopTests(unittest.TestCase):
         self.assertEqual(json.loads(untouched.stdout), task())
         configured = json.loads(apply(task()).stdout)
         self.assertNotEqual(apply(configured, secret="").returncode, 0)
+
+    def test_sandbox_needs_explicit_authorization(self):
+        self.assertNotEqual(apply(task(), environment="sandbox").returncode, 0)
+        values, _ = env(apply(task(), environment="sandbox", allowSandbox="true"))
+        self.assertEqual(values["Whop__AllowSandboxInProduction"], "true")
+        values, _ = env(apply(task(), allowSandbox="true"))
+        self.assertEqual(values["Whop__AllowSandboxInProduction"], "false")
 
     def test_rejects_invalid_values(self):
         for overrides in (
