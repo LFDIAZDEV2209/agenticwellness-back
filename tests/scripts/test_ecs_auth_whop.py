@@ -8,7 +8,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ARN = "arn:aws:secretsmanager:us-east-2:123456789012:secret:cooppadresd/whop-AbC123"
+ARN = "arn:aws:secretsmanager:us-east-2:123456789012:secret:cooppadresd/auth-whop-AbC123"
 VALID = {
     "enabled": "true",
     "environment": "production",
@@ -101,7 +101,7 @@ class AuthWhopTests(unittest.TestCase):
             {"monthly": "plan_year"},
             {"annual": "prod_1"},
             {
-                "secret": "arn:aws:secretsmanager:us-east-2:123456789012:secret:other/whop-AbC123"
+                "secret": "arn:aws:secretsmanager:us-east-2:123456789012:secret:cooppadresd/whop-AbC123"
             },
         ):
             with self.subTest(overrides=overrides):

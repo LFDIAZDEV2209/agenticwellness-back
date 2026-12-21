@@ -43,7 +43,7 @@ const VOICE_ENV = { VITA_ELEVENLABS_AGENT_ID: DEV.voiceAgentId, VITA_ELEVENLABS_
 const AUTH_FORCE_ENV = { Email__Provider: 'Smtp', Email__SmtpHost: 'localhost' };
 // Pagos (demo y Whop) solo existen en el stack vivo: dev nunca cobra ni concilia.
 const DROP_ENV = /^(PaidActivationDemo__|Whop__|Email__(Transport|ActivationTransport|PasswordResetTransport|PasswordResetSesRegion)$|Medications__DemoReminderUserIds$)/;
-const DROP_SECRET_FAMILY = /^(auth-paid-welcome|whop)/;
+const DROP_SECRET_FAMILY = /^(auth-paid-welcome|auth-whop)/;
 const DEV_CORS = [`https://${DEV.domain}`, 'capacitor://localhost', 'ionic://localhost', 'http://localhost', 'https://localhost'].join(',');
 
 const swap = (v) => String(v).split(LIVE_INTERNAL_ALB).join(DEV.albDns).split(LIVE_PUBLIC_ALB).join(DEV.albDns)

@@ -29,7 +29,7 @@ const live = (svc) => ({
       { name: 'Vita__VoiceServiceKey', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/ai-vita-runtime-wO0tKF:voice_service_key::' },
       { name: 'WHATSAPP_ACCESS_TOKEN', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/whatsapp-1Y5Tbc:WHATSAPP_ACCESS_TOKEN::' },
       { name: 'PaidActivationDemo__ProductionKeyXml', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/auth-paid-welcome-live-test-20261201-crsckX:keyXml::' },
-      { name: 'Whop__ApiKey', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/whop-AbC123:api_key::' },
+      { name: 'Whop__ApiKey', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/auth-whop-AbC123:api_key::' },
     ],
     logConfiguration: { logDriver: 'awslogs', options: { 'awslogs-group': '/ecs/cooppadresd-auth-ordinary' } },
   }],

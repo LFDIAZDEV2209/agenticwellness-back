@@ -219,7 +219,7 @@ del comprador: `AmountCents` guarda el total cobrado.
 
 | Dónde | Clave | Valor |
 | --- | --- | --- |
-| GitHub vars (backend) | `WHOP_SECRET_ARN` | ARN completo de `cooppadresd/whop-*` (JSON `api_key`, `webhook_secret`). Vacío = sin Whop. |
+| GitHub vars (backend) | `WHOP_SECRET_ARN` | ARN completo de `cooppadresd/auth-whop` (JSON `api_key`, `webhook_secret`). Vacío = sin Whop. |
 | | `WHOP_ENABLED` | `true` vende; `false` para las compras nuevas (sigue conciliando). |
 | | `WHOP_ENVIRONMENT` | `sandbox` o `production`. |
 | | `WHOP_ACCOUNT_ID`, `WHOP_MONTHLY_VARIANT_ID`, `WHOP_ANNUAL_VARIANT_ID` | `biz_…` y dos `plan_…` distintos. |

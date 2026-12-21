@@ -279,7 +279,8 @@ jobs:
           AUTH_EMAIL_TRANSPORT: ${{ vars.AUTH_EMAIL_TRANSPORT_DEV || 'Smtp' }}
           PAID_PUBLIC_DEMO_CHECKOUT: ${{ vars.PAID_PUBLIC_DEMO_CHECKOUT || 'false' }}
           # Pasarela Whop (solo stack agenticwellness). Sin WHOP_SECRET_ARN no se configura.
-          # El secret guarda JSON {"api_key","webhook_secret"}; aquí solo viaja su ARN.
+          # Secret cooppadresd/auth-whop (lo lee el rol de ECS vía cooppadresd/auth-*), JSON
+          # {"api_key","webhook_secret"}; aquí solo viaja su ARN.
           WHOP_SECRET_ARN: ${{ vars.WHOP_SECRET_ARN || '' }}
           WHOP_ENABLED: ${{ vars.WHOP_ENABLED || 'false' }}
           WHOP_ENVIRONMENT: ${{ vars.WHOP_ENVIRONMENT || 'production' }}

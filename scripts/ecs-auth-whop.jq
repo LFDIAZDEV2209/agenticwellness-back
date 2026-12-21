@@ -23,8 +23,8 @@ elif ($account | test("^biz_[A-Za-z0-9]+$") | not) then
   error("WHOP_ACCOUNT_ID must be a biz_ identifier")
 elif ([$monthly, $annual] | all(test("^plan_[A-Za-z0-9]+$")) | not) or $monthly == $annual then
   error("WHOP_MONTHLY_VARIANT_ID and WHOP_ANNUAL_VARIANT_ID must be two different plan_ identifiers")
-elif ($secret | test("^arn:aws:secretsmanager:us-east-2:[0-9]{12}:secret:cooppadresd/whop-[A-Za-z0-9-]+$") | not) then
-  error("WHOP_SECRET_ARN must be the full ARN of a cooppadresd/whop-* secret")
+elif ($secret | test("^arn:aws:secretsmanager:us-east-2:[0-9]{12}:secret:cooppadresd/auth-whop(-[A-Za-z0-9]+)+$") | not) then
+  error("WHOP_SECRET_ARN must be the full ARN of a cooppadresd/auth-whop* secret")
 else
   (.containerDefinitions[] | select(.name == "auth")) |= (
     .environment = ((.environment // []) | upsert([
