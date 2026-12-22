@@ -144,7 +144,7 @@ public static class Motor365Api
     {
         options.SwaggerDoc("motor365", new OpenApiInfo
         {
-            Title = "Agentic Wellness IA API",
+            Title = "Vita by Antares API",
             Version = "1.0.0",
             Description = "Contrato del Motor 365. El servidor calcula los planes de bienestar.",
         });

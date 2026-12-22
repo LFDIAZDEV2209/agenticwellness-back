@@ -1,4 +1,4 @@
-# Agentic Wellness · Piloto de Vita v1
+# Vita by Antares · Piloto de Vita v1
 
 La fuente única es docs/contracts/vita-pilot-v1.schema.json. Tras editar, ejecutar desde backend
 `node scripts/sync-vita-catalog.mjs --ai ../ai-service --app ../antares-paciente`.

@@ -34,12 +34,12 @@ internal static class AuthEmailLayout
         var safeFooter = HtmlEncoder.Default.Encode(footer);
         var expiry = isEn ? $"Expires in {minutes} minutes." : $"Vence en {minutes} minutos.";
         var security = isEn
-            ? "If you did not request this code, ignore this email. Nobody from Agentic Wellness IA will ask you for it."
-            : "Si no solicitaste este código, ignora este correo. Nadie de Agentic Wellness IA te lo va a pedir.";
+            ? "If you did not request this code, ignore this email. Nobody from Vita by Antares will ask you for it."
+            : "Si no solicitaste este código, ignora este correo. Nadie de Vita by Antares te lo va a pedir.";
         var label = isEn ? "YOUR VERIFICATION CODE" : "TU CÓDIGO DE VERIFICACIÓN";
         var preheader = isEn
-            ? $"Your Agentic Wellness IA code is {code}. It expires in {minutes} minutes."
-            : $"Tu código de Agentic Wellness IA es {code}. Vence en {minutes} minutos.";
+            ? $"Your Vita by Antares code is {code}. It expires in {minutes} minutes."
+            : $"Tu código de Vita by Antares es {code}. Vence en {minutes} minutos.";
         var tagline = isEn ? "Prevention · Wellbeing · Health" : "Prevención · Bienestar · Salud";
         const string brand = EmailSettings.DefaultBrandName;
 
@@ -65,7 +65,7 @@ internal static class AuthEmailLayout
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
               <tr>
                 <td style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;letter-spacing:3.5px;font-weight:700;color:#ffffff;">{brand}</td>
-                <td align="right" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:1.4px;color:#a9c6bf;">VITA</td>
+                <td align="right" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:1.4px;color:#a9c6bf;">AGENTIC WELLNESS IA</td>
               </tr>
             </table>
           </td>
@@ -111,7 +111,7 @@ internal static class AuthEmailLayout
         <tr>
           <td style="background:{NavyDeep};padding:18px 34px;">
             <p style="margin:0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;letter-spacing:1.8px;color:#a9c6bf;">{tagline}</p>
-            <p style="margin:4px 0 0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;color:#7f9bb4;">© {DateTime.UtcNow.Year} Agentic Wellness IA</p>
+            <p style="margin:4px 0 0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;color:#7f9bb4;">© {DateTime.UtcNow.Year} Vita by Antares · Agentic Wellness IA</p>
           </td>
         </tr>
       </table>

@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.1",
   "info": {
-    "title": "Agentic Wellness IA API",
+    "title": "Vita by Antares API",
     "description": "Contrato del Motor 365. El servidor calcula los planes de bienestar.",
     "version": "1.0.0"
   },

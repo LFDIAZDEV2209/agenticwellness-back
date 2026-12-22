@@ -570,7 +570,7 @@ feedback desde el snapshot canónico. AI lo obtiene del ExecutionTracker real de
 mensaje de texto; legado/voz sin correlación conservan null. BACK lo proyecta
 directamente, sin inferir por texto/orden ni consultar una ejecución por mensaje.
 
-### Verificar que un stream terminó en Agentic Wellness (KAN-185)
+### Verificar que un stream terminó en Vita by Antares (KAN-185)
 
 En ECS → `agenticwellness-api` → Logs, filtrar por `VitaVoiceProxyOutcome`.
 El proxy emite un evento por solicitud que llegó al controlador autenticado,

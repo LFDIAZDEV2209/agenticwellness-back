@@ -34,7 +34,7 @@ para cambiar el enlace se usa **Reenviar invitación**.
 
 - Asunto del alta de cuenta en español, «Bienvenido a Copp Adresd», y en inglés,
   «Welcome to Copp Adresd». La bienvenida al alta del perfil de paciente usa
-  la marca Agentic Wellness IA.
+  la marca Vita by Antares.
 - Solo app incluye los pasos de identificación y OTP y la sección de descarga.
 - Solo ERP incluye los roles asignados, las capacidades habilitadas y el acceso web.
 - Ambos incluye las dos secciones en el mismo mensaje.

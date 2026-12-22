@@ -33,7 +33,7 @@ public static class CommunityContentSeeder
         new("1000000003", "Carolina Mendoza", "Nutricionista y amante del bienestar. Fan del programa INFINITO."),
         new("1000000004", "Jorge Herrera", "Vivo con hipertensión desde 2023. Aprendiendo a bajar la sal, no el ánimo."),
         new("1000000005", "Luisa Fernández", "Madre, cardiópata y optimista. Aquí para compartir y aprender."),
-        new("1000000006", "Miguel Ángel Peña", "Ex-fumador desde marzo. Agentic Wellness IA me cambió la vida."),
+        new("1000000006", "Miguel Ángel Peña", "Ex-fumador desde marzo. Vita by Antares me cambió la vida."),
         new("1000000007", "Diana Ospina", "Enfermera jubilada. Vigilo mi presión a diario y ayudo a otros a hacerlo."),
         new("1000000008", "Camilo Restrepo", "Deportista amateur. La presión alta no me detuvo: me reinventó."),
     ];

@@ -27,15 +27,15 @@ public static class WelcomeEmailTemplate
     {
         var en = content.Language?.StartsWith("en", StringComparison.OrdinalIgnoreCase) == true;
         string T(string es, string english) => en ? english : es;
-        var brand = content.IsPatientOnboarding ? "Agentic Wellness IA" : "Copp Adresd";
+        var brand = content.IsPatientOnboarding ? "Vita by Antares" : "Copp Adresd";
         var subject = T($"Bienvenido a {brand}", $"Welcome to {brand}");
         var name = string.IsNullOrWhiteSpace(content.FirstName)
             ? ""
             : ", " + content.FirstName.Trim();
         var intro = content.IsPatientOnboarding
             ? T(
-                "Tu registro en Agentic Wellness IA está listo. Sigue estos pasos para entrar a la app.",
-                "Your Agentic Wellness IA registration is ready. Follow these steps to sign in to the app."
+                "Tu registro en Vita by Antares está listo. Sigue estos pasos para entrar a la app.",
+                "Your Vita by Antares registration is ready. Follow these steps to sign in to the app."
             )
             : T(
                 "Tu cuenta está lista. Aquí tienes tus accesos y los pasos para comenzar.",
@@ -134,15 +134,15 @@ public static class WelcomeEmailTemplate
                 );
             sections.Append(
                 Heading(content.ErpAccess
-                    ? T("Agentic Wellness IA, también en tu móvil", "Agentic Wellness IA on your phone")
-                    : T("Tu app Agentic Wellness IA", "Your Agentic Wellness IA app"))
+                    ? T("Vita by Antares, también en tu móvil", "Vita by Antares on your phone")
+                    : T("Tu app Vita by Antares", "Your Vita by Antares app"))
             );
             var instruction = T(
                 "En la app, ingresa tu número de identificación y confirma el código que recibirás en tu contacto registrado.",
                 "In the app, enter your identification number and confirm the code sent to your registered contact."
             );
             sections.Append(Paragraph(instruction));
-            plain.AppendLine($"\nApp Agentic Wellness IA\n{instruction}");
+            plain.AppendLine($"\nApp Vita by Antares\n{instruction}");
             foreach (
                 var (platform, configured, host) in new[]
                 {

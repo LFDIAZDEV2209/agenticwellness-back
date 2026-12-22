@@ -35,7 +35,7 @@ del proveedor de Identity. El número de soporte puede venir de la configuració
 
 ## Configuración
 
-El nombre público por defecto es **Agentic Wellness IA**. Al construir el remitente SMTP y el valor de `{{marca}}`, los valores históricos exactos se muestran como la marca vigente. Los nombres personalizados siguen siendo válidos. La dirección oficial de contacto y las direcciones de transporte conservan sus valores configurados.
+El nombre público por defecto es **Vita by Antares**. Al construir el remitente SMTP y el valor de `{{marca}}`, los valores históricos exactos (incluidos «Agentic Wellness IA» y «Agentic Wellness AI», la marca anterior) se muestran como la marca vigente. Los nombres personalizados siguen siendo válidos. La dirección oficial de contacto y las direcciones de transporte conservan sus valores configurados.
 
 - `Email:Transactional:Name`, `LogoUrl`, `AccentColor` y `SupportWhatsApp` definen la marca. El logo usa `Email:WelcomeLogoUrl` como respaldo.
 - `Email:Transactional:Templates:{código}:{Es|En}` admite `Subject`, `Preheader`, `Title`, `Button` y `Callout`. Cada texto admite las variables de su propia plantilla.
@@ -247,7 +247,7 @@ vigente, sin duplicar cuentas ni consentimientos. `GET /app/status` comprueba
 si la cuenta autenticada tiene un pago vinculado. La API de bienestar valida
 aparte la membresía activa, el perfil apto y los consentimientos vigentes.
 
-### Comprobación privada en Agentic Wellness de producción
+### Comprobación privada en Vita by Antares de producción
 
 El mismo sitio y el mismo servicio Auth admiten una comprobación de **correo
 de bienvenida con pago simulado**. No hace cargos, no habilita la compra
@@ -283,8 +283,8 @@ normal sigue sin enviar datos al servidor. No se cambia el entorno de ECS a
   comprobación de inmediato, devuelve Auth a su revisión anterior o quita
   sus variables de la definición de tarea.
 
-La apertura real en un teléfono también requiere un build firmado de Agentic
-Wellness y asociaciones nativas del mismo dominio. No apuntes al destino
+La apertura real en un teléfono también requiere un build firmado de Vita by
+Antares y asociaciones nativas del mismo dominio. No apuntes al destino
 legacy de Copp Adresd. Para habilitar el alta, publica el mapa de Términos y
 Privacidad aprobados en ambos servicios y verifica el cuestionario contra
 la integración real de producción. Esta comprobación de correo no habilita

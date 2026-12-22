@@ -12,21 +12,21 @@ namespace CoppAddresd.WhatsApp.Binding;
 public sealed class WhatsAppBindingFlow(WhatsAppDbContext db, ISender mediator, IPatientBindingQuery patients,
     IWhatsAppOtpClient auth, TimeProvider clock, WhatsAppLinkCodes codes, WhatsAppBindingOptions options)
 {
-    private const string AppCodeSteps = "Para vincular este número, abre la app Agentic Wellness IA, entra a Perfil > WhatsApp y envía aquí el código que aparece (por ejemplo AW-ABCD-2345).";
+    private const string AppCodeSteps = "Para vincular este número, abre la app Vita by Antares, entra a Perfil > WhatsApp y envía aquí el código que aparece (por ejemplo AW-ABCD-2345).";
     public const string Guide = AppCodeSteps + " También puedes enviar VINCULAR y después tu número de documento para recibir un código por SMS en el teléfono registrado. Nunca envíes contraseñas.";
     /// <summary>Guía cuando la vinculación por documento está retirada (AWA-110).</summary>
     public const string GuideAppOnly = AppCodeSteps + " El código vence a los 10 minutos. Nunca envíes contraseñas.";
     private string CurrentGuide => options.LegacyDocumentEnabled ? Guide : GuideAppOnly;
-    private const string InvalidAppCode = "Ese código no es válido o ya venció. Genera uno nuevo en la app Agentic Wellness IA (Perfil > WhatsApp) y envíalo aquí.";
+    private const string InvalidAppCode = "Ese código no es válido o ya venció. Genera uno nuevo en la app Vita by Antares (Perfil > WhatsApp) y envíalo aquí.";
     private const string AppCodeLimit = "Alcanzaste el límite de 5 códigos por hora. Intenta de nuevo cuando se libere la ventana de una hora.";
-    private const string AlreadyLinkedElsewhere = "Tu cuenta ya tiene otro número de WhatsApp vinculado. Escríbenos desde ese número o pide ayuda en la app Agentic Wellness IA.";
+    private const string AlreadyLinkedElsewhere = "Tu cuenta ya tiene otro número de WhatsApp vinculado. Escríbenos desde ese número o pide ayuda en la app Vita by Antares.";
     internal static string GuideInApp(string language) =>
         language == "en"
-            ? "This number isn't linked. Open the Agentic Wellness IA app to register or check the phone number on your account."
-            : "Este número no está vinculado. Abre la app Agentic Wellness IA para registrarte o verificar el teléfono asociado a tu cuenta.";
+            ? "This number isn't linked. Open the Vita by Antares app to register or check the phone number on your account."
+            : "Este número no está vinculado. Abre la app Vita by Antares para registrarte o verificar el teléfono asociado a tu cuenta.";
 
     private const string Limit = "Alcanzaste el límite de 2 envíos por hora. Intenta cuando se libere la ventana de una hora.";
-    private const string Unavailable = "No pudimos completar la vinculación. Inténtalo más tarde enviando VINCULAR o usa la app Agentic Wellness IA.";
+    private const string Unavailable = "No pudimos completar la vinculación. Inténtalo más tarde enviando VINCULAR o usa la app Vita by Antares.";
 
     public async Task HandleAsync(WhatsAppRawEvent input, CancellationToken ct)
     {
@@ -58,7 +58,7 @@ public sealed class WhatsAppBindingFlow(WhatsAppDbContext db, ISender mediator, 
         if (command is "cancelar" or "cancel")
         {
             session.State = BindingState.Ended;
-            await FinishAsync(session, input, "Vinculación cancelada. Puedes registrarte en la app Agentic Wellness IA o enviar VINCULAR cuando quieras.", ct);
+            await FinishAsync(session, input, "Vinculación cancelada. Puedes registrarte en la app Vita by Antares o enviar VINCULAR cuando quieras.", ct);
             return;
         }
         if (WhatsAppLinkCodes.TryParse(text, out var appCode))
@@ -100,7 +100,7 @@ public sealed class WhatsAppBindingFlow(WhatsAppDbContext db, ISender mediator, 
         }
         if (command.Contains("contrasena") || command.Contains("password"))
         {
-            await FinishAsync(session, input, "No envíes contraseñas. Para vincularte usa solo tu documento y el código SMS solicitado, o la app Agentic Wellness IA.", ct);
+            await FinishAsync(session, input, "No envíes contraseñas. Para vincularte usa solo tu documento y el código SMS solicitado, o la app Vita by Antares.", ct);
             return;
         }
         if (session.State == BindingState.AwaitingCode)

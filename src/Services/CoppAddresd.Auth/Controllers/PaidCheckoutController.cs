@@ -90,8 +90,8 @@ public sealed class PaidCheckoutController(
 
         var en = identity.Language == "en";
         return await SendAsync(identity.Email, en ? "Access your existing membership" : "Accede a tu membresía",
-            en ? "Your membership is already active. Open the Agentic Wellness app and sign in with this email. If you need a new password, choose Forgot your password? on the sign-in screen. You do not need to pay again."
-                : "Tu membresía ya está activa. Abre la app de Agentic Wellness e inicia sesión con este correo. Si necesitas una contraseña nueva, elige ¿Olvidaste tu contraseña? en la pantalla de inicio de sesión. No necesitas pagar de nuevo.",
+            en ? "Your membership is already active. Open the Vita by Antares app and sign in with this email. If you need a new password, choose Forgot your password? on the sign-in screen. You do not need to pay again."
+                : "Tu membresía ya está activa. Abre la app Vita by Antares e inicia sesión con este correo. Si necesitas una contraseña nueva, elige ¿Olvidaste tu contraseña? en la pantalla de inicio de sesión. No necesitas pagar de nuevo.",
             null, null, ct);
     }
 
