@@ -9,7 +9,7 @@ namespace CoppAddresd.Auth.Configuration;
 public class EmailSettings
 {
     public const string SectionName = "Email";
-    internal const string DefaultBrandName = "Agentic Wellness IA";
+    internal const string DefaultBrandName = "Vita by Antares";
 
     public string Provider { get; set; } = "Log";
 
@@ -18,7 +18,7 @@ public class EmailSettings
     public string FromName { get; set; } = DefaultBrandName;
 
     internal static string ResolveBrandName(string? name) =>
-        name?.Trim().ToUpperInvariant() is null or "" or "COPPADDRESD" or "COPPADRESD" or "COPP ADRESD" or "COPP-ADRESD" or "ANTARES"
+        name?.Trim().ToUpperInvariant() is null or "" or "COPPADDRESD" or "COPPADRESD" or "COPP ADRESD" or "COPP-ADRESD" or "ANTARES" or "AGENTIC WELLNESS IA" or "AGENTIC WELLNESS AI"
             ? DefaultBrandName
             : name!;
 

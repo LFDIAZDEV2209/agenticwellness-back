@@ -84,7 +84,7 @@ var profile = await db.Profiles
         {
             Id = Guid.NewGuid(),
             UserId = userId.Value,
-            DisplayName = DisplayNameFromClaims(http) ?? "Miembro Agentic Wellness IA",
+            DisplayName = DisplayNameFromClaims(http) ?? "Miembro Vita by Antares",
             Status = ProfileStatus.Active,
             CreatedAt = DateTime.UtcNow,
         };

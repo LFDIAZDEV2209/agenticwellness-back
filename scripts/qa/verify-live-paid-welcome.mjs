@@ -74,7 +74,7 @@ while (!mail && Date.now() < deadline) {
   if (!mail) await delay(200);
 }
 assert.ok(mail, "The welcome email must reach the local inbox over SMTP");
-assert.match(mail.Subject, /Agentic Wellness/);
+assert.match(mail.Subject, /Vita by Antares/);
 assert.match(mail.Text, /Abrir la app/i);
 const link = new URL(mail.Text.match(/https:\/\/\S+\/activar-membresia#paymentId=\S+/)?.[0]);
 assert.equal(link.origin, welcomeOrigin);

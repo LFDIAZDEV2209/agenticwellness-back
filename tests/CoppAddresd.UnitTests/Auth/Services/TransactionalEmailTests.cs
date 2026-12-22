@@ -24,10 +24,10 @@ public sealed class TransactionalEmailTests
     private static readonly string[] Codes = ["BIEN-01", "ACT-01", "ACT-02", "PWD-01", "NUT-01", "NUT-02", "INV-01", "PAID-ACTIVATION-DEMO"];
 
     [Theory]
-    [InlineData("BIEN-01", "Bienvenido a Agentic Wellness IA, Ana. Tu acceso ya está listo", "Welcome to Agentic Wellness IA, Ana. Your account is ready")]
-    [InlineData("ACT-01", "Tu cuenta de Agentic Wellness IA está activa", "Your Agentic Wellness IA account is active")]
+    [InlineData("BIEN-01", "Bienvenido a Vita by Antares, Ana. Tu acceso ya está listo", "Welcome to Vita by Antares, Ana. Your account is ready")]
+    [InlineData("ACT-01", "Tu cuenta de Vita by Antares está activa", "Your Vita by Antares account is active")]
     [InlineData("ACT-02", "Ana, te falta un paso para empezar", "Ana, you’re one step away from getting started")]
-    [InlineData("PWD-01", "Crea una contraseña para tu cuenta de Agentic Wellness IA", "Create a password for your Agentic Wellness IA account")]
+    [InlineData("PWD-01", "Crea una contraseña para tu cuenta de Vita by Antares", "Create a password for your Vita by Antares account")]
     [InlineData("NUT-01", "Ana, tu plan nutricional ya está listo", "Ana, your nutrition plan is ready")]
     [InlineData("NUT-02", "Tu plan nutricional fue actualizado", "Your nutrition plan was updated")]
     [InlineData("INV-01", "Inventario bajo: 6 días de A", "Low inventory: 6 days of A left")]
@@ -77,11 +77,22 @@ public sealed class TransactionalEmailTests
         var settings = new EmailSettings();
         settings.Transactional.Name = " CoppAddresd ";
 
-        Assert.Equal("Your Agentic Wellness IA account is active", TransactionalEmailTemplate.Build(content, settings).Subject);
+        Assert.Equal("Your Vita by Antares account is active", TransactionalEmailTemplate.Build(content, settings).Subject);
 
         settings.Transactional.Name = "Equipo de prueba";
 
         Assert.Equal("Your Equipo de prueba account is active", TransactionalEmailTemplate.Build(content, settings).Subject);
+    }
+
+    [Theory]
+    [InlineData("Agentic Wellness IA")]
+    [InlineData(" agentic wellness ai ")]
+    [InlineData("Antares")]
+    [InlineData(null)]
+    public void ResolveBrandName_NormalizesHistoricalNamesToVitaByAntares(string? historical)
+    {
+        Assert.Equal("Vita by Antares", EmailSettings.ResolveBrandName(historical));
+        Assert.Equal("Vita by Antares", CoppAddresd.Infrastructure.Services.Email.EmailOptions.ResolveBrandName(historical));
     }
 
     [Fact]
@@ -114,8 +125,8 @@ public sealed class TransactionalEmailTests
     }
 
     [Theory]
-    [InlineData("es-CO", "es", "Bienvenido a Agentic Wellness IA", "Activa tu membresía")]
-    [InlineData("en-US", "en", "Welcome to Agentic Wellness IA", "Activate your membership")]
+    [InlineData("es-CO", "es", "Bienvenido a Vita by Antares", "Activa tu membresía")]
+    [InlineData("en-US", "en", "Welcome to Vita by Antares", "Activate your membership")]
     public void PaidActivationDemo_StylesTheSameLinkInBothAlternatives(string locale, string lang, string subject, string cta)
     {
         const string link = "http://127.0.0.1:5196/activate#paymentId=fixture&token=test";
@@ -215,7 +226,7 @@ public sealed class TransactionalEmailTests
             await sender.SendAsync(TransactionalEmailTemplate.Build(new(code, Recipient, null, Values()), settings), timeout.Token);
             var mime = await inbox;
             var senderHeader = mime.Split('\n').Single(line => line.StartsWith("From: ", StringComparison.OrdinalIgnoreCase));
-            Assert.Contains("Agentic Wellness IA", senderHeader);
+            Assert.Contains("Vita by Antares", senderHeader);
             Assert.Contains("sender@example.invalid", senderHeader);
             Assert.Contains("Content-Type: multipart/alternative", mime, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Content-Type: text/plain", mime, StringComparison.OrdinalIgnoreCase);

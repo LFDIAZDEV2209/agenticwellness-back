@@ -27,8 +27,8 @@ public sealed class WhatsAppInboundProcessor(
 
     internal static string AlreadyLinked(string language) =>
         language == "en"
-            ? "This number is already linked to your Agentic Wellness IA account, so you don't need a code. Write to me whenever you like."
-            : "Este número ya está vinculado a tu cuenta de Agentic Wellness IA, así que no necesitas un código. Escríbeme cuando quieras.";
+            ? "This number is already linked to your Vita by Antares account, so you don't need a code. Write to me whenever you like."
+            : "Este número ya está vinculado a tu cuenta de Vita by Antares, así que no necesitas un código. Escríbeme cuando quieras.";
 
     public async Task<bool> ProcessNextAsync(CancellationToken ct)
     {
