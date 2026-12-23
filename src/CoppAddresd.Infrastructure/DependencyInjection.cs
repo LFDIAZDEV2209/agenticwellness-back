@@ -143,6 +143,7 @@ public static class DependencyInjection
         services.AddScoped<IWellnessRepository, WellnessRepository>();
         services.AddScoped<IYear365ReportStore, Year365ReportStore>();
         services.AddScoped<IDeviceTokenRepository, DeviceTokenRepository>();
+        services.AddScoped<IChatReportRepository, ChatReportRepository>();
         services.AddScoped<IEffectiveDayContentStore, EffectiveDayContentStore>();
         services.AddScoped<CoppAddresd.Application.Features.ProgramProgress.Queries.GetRoutineUsage.IProgramRoutineUsageStore, ProgramRoutineUsageStore>();
         services.AddScoped<IEffectiveDayContentResolver, EffectiveDayContentResolver>();

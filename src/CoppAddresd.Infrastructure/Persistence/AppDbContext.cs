@@ -42,6 +42,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PatientAiBrief> PatientAiBriefs => Set<PatientAiBrief>();
     public DbSet<PatientDailyMetric> PatientDailyMetrics => Set<PatientDailyMetric>();
     public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
+    public DbSet<ChatMessageReport> ChatMessageReports => Set<ChatMessageReport>();
     public DbSet<PatientProfessionalAssignment> PatientProfessionalAssignments =>
         Set<PatientProfessionalAssignment>();
     public DbSet<Insurer> Insurers => Set<Insurer>();
