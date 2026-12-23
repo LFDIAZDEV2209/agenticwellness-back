@@ -43,6 +43,31 @@ public sealed class VitaUpstreamContractsTests
     }
 
     [Fact]
+    public async Task SesionVoz_LlevaLosSegundosRestantesDelMes()
+    {
+        var client = Client(new((_, _) => Task.FromResult(Json("""{"signed_url":"wss://synthetic","agent_id":"agent","remaining_seconds":180}"""))));
+        var result = await client.CreateVoiceSessionAsync(new("user", null, null));
+        Assert.Equal(180, result.RemainingSeconds);
+        var wire = JsonSerializer.SerializeToElement(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(180, wire.GetProperty("remainingSeconds").GetInt32());
+    }
+
+    [Fact]
+    public async Task SesionVoz_SinLimiteNoInventaSegundosRestantes()
+    {
+        var client = Client(new((_, _) => Task.FromResult(Json("""{"signed_url":"wss://synthetic","agent_id":"agent"}"""))));
+        Assert.Null((await client.CreateVoiceSessionAsync(new("user", null, null))).RemainingSeconds);
+    }
+
+    [Fact]
+    public async Task SesionVoz_LimiteAgotadoLlegaComoAiServiceException429()
+    {
+        var client = Client(new((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)429))));
+        var error = await Assert.ThrowsAsync<AiServiceException>(() => client.CreateVoiceSessionAsync(new("user", null, null)));
+        Assert.Equal(429, error.StatusCode);
+    }
+
+    [Fact]
     public async Task SesionLegacy_CompatibleSinCamposNuevos()
     {
         var client = Client(new((_, _) => Task.FromResult(Json("""{"signed_url":"wss://synthetic","agent_id":"agent"}"""))));

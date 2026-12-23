@@ -160,6 +160,7 @@ public class ChatController : ControllerBase
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(VoiceSessionResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(StatusCodes.Status502BadGateway)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<VoiceSessionResponseDto>> CreateVoiceSession(
@@ -182,6 +183,13 @@ public class ChatController : ControllerBase
             );
             var result = await _mediator.Send(command, ct);
             return Ok(result);
+        }
+        catch (AiServiceException ex) when (ex.StatusCode == 429)
+        {
+            // Minutos de voz del mes agotados (límite del ai-service). No es un fallo: la app lo explica.
+            _logger.LogInformation("Sesión de voz rechazada: minutos del mes agotados");
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new { code = "VITA_VOICE_QUOTA_EXCEEDED", remainingSeconds = 0 });
         }
         catch (AiServiceException ex)
         {

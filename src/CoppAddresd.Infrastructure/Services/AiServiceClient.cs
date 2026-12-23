@@ -481,7 +481,7 @@ public class AiServiceClient : IAiServiceClient
             result.SignedUrl,
             result.AgentId ?? string.Empty,
             result.ConversationId, result.ThreadId, result.SessionId, result.SessionToken,
-            result.ExpiresAt, result.RuntimeMode ?? "legacy"
+            result.ExpiresAt, result.RuntimeMode ?? "legacy", RemainingSeconds: result.RemainingSeconds
         );
     }
 
@@ -875,6 +875,7 @@ public class AiServiceClient : IAiServiceClient
         [property: JsonPropertyName("session_id")] string? SessionId = null,
         [property: JsonPropertyName("session_token")] string? SessionToken = null,
         [property: JsonPropertyName("expires_at")] DateTimeOffset? ExpiresAt = null,
-        [property: JsonPropertyName("runtime_mode")] string? RuntimeMode = null
+        [property: JsonPropertyName("runtime_mode")] string? RuntimeMode = null,
+        [property: JsonPropertyName("remaining_seconds")] int? RemainingSeconds = null
     );
 }
