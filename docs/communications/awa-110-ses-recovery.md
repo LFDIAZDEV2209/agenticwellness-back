@@ -5,15 +5,24 @@ variable de repositorio `AUTH_PASSWORD_RESET_TRANSPORT_DEV` vale `Ses`.
 No se cambian los enlaces, la validación de tokens, las claves de protección
 de datos ni los demás correos de Auth, que conservan su configuración SMTP.
 
-El dominio `coppadresd.com` tiene verificación y DKIM en esa región. SES
+El remitente es `info@antaresbiohacking.com`. El dominio
+`antaresbiohacking.com` tiene verificación, DKIM y MAIL FROM propio
+(`mail.antaresbiohacking.com`) en esa región. SES
 debe tener acceso de producción para entregar a destinatarios no verificados.
 La supresión de rebotes y quejas sigue activa.
 
 El rol de tarea `cooppadresd-auth-password-reset-ses` tiene solo
-`ses:SendEmail` sobre la identidad del dominio y la condición
-`ses:FromAddress` igual a `info@coppadresd.com`. Solo las tareas de ECS
+`ses:SendEmail` sobre las identidades verificadas y la condición
+`ses:FromAddress` limitada a `info@antaresbiohacking.com` y al remitente
+anterior, `info@coppadresd.com`. El anterior se conserva mientras `main` lo
+use y para poder volver atrás; se retira después de publicar este cambio.
+`Email__From` (deploy-backend.yml) y `SesEmailSender.ApprovedSender` deben
+cambiar juntos: si difieren, Auth no arranca con SES. Solo las tareas de ECS
 de la cuenta en Ohio pueden asumirlo. El despliegue de backend puede pasar
 ese rol a ECS, no asumirlo. No se usan credenciales estáticas de SES.
+
+El stack de desarrollo no envía correo: el overlay retira SES y apunta SMTP a
+`localhost`. El envío real se comprueba al publicar en `main`.
 
 Después del despliegue, verifica el estado de Auth en ECS y solicita un
 enlace mediante el flujo normal con la cuenta QA autorizada. CloudWatch
@@ -44,7 +53,7 @@ La variable `AUTH_EMAIL_TRANSPORT_DEV` (`Smtp` por defecto) con `Ses` envía
 por SES todo el correo de Auth: recuperación, activación, verificación del
 checkout, invitaciones y bienvenidas del ERP, códigos OTP y aviso de
 eliminación de cuenta. Sustituye al remitente SMTP; no cambia plantillas,
-enlaces ni el remitente `info@coppadresd.com`. Los mensajes siguen limitados
+enlaces ni el remitente `info@antaresbiohacking.com`. Los mensajes siguen limitados
 a un solo destinatario y SES no registra direcciones ni enlaces.
 
 Los tres transportes (`AUTH_PASSWORD_RESET_TRANSPORT_DEV`,

@@ -49,12 +49,13 @@ public sealed class AuthPasswordResetStartupTests
     }
 
     [Theory]
-    [InlineData(null, ResetUrl, "us-east-2", "info@coppadresd.com", "DataProtection:Store=Database")]
-    [InlineData("Database", ResetUrl + "?extra=1", "us-east-2", "info@coppadresd.com", "Email:PasswordResetUrl")]
-    [InlineData("Database", ResetUrl, "us-east-1", "info@coppadresd.com", "Email:PasswordResetSesRegion")]
-    [InlineData("Database", ResetUrl, "", "info@coppadresd.com", "Email:PasswordResetSesRegion")]
-    [InlineData("Database", ResetUrl, "us-east-2", "other@coppadresd.com", "Email:From")]
-    [InlineData("Database", ResetUrl, "us-east-2", "Alias <info@coppadresd.com>", "Email:From")]
+    [InlineData(null, ResetUrl, "us-east-2", "info@antaresbiohacking.com", "DataProtection:Store=Database")]
+    [InlineData("Database", ResetUrl + "?extra=1", "us-east-2", "info@antaresbiohacking.com", "Email:PasswordResetUrl")]
+    [InlineData("Database", ResetUrl, "us-east-1", "info@antaresbiohacking.com", "Email:PasswordResetSesRegion")]
+    [InlineData("Database", ResetUrl, "", "info@antaresbiohacking.com", "Email:PasswordResetSesRegion")]
+    [InlineData("Database", ResetUrl, "us-east-2", "other@antaresbiohacking.com", "Email:From")]
+    [InlineData("Database", ResetUrl, "us-east-2", "info@coppadresd.com", "Email:From")]
+    [InlineData("Database", ResetUrl, "us-east-2", "Alias <info@antaresbiohacking.com>", "Email:From")]
     public async Task SesReset_RejectsMissingOrUnapprovedConfiguration(
         string? store, string url, string region, string from, string expected)
     {
@@ -70,7 +71,7 @@ public sealed class AuthPasswordResetStartupTests
         var directory = Directory.CreateTempSubdirectory("auth-ses-keyring-");
         try
         {
-            await using var host = CreateHost(null, directory.FullName, "Smtp", "", ResetUrl, "Ses", "us-east-2", "info@coppadresd.com")
+            await using var host = CreateHost(null, directory.FullName, "Smtp", "", ResetUrl, "Ses", "us-east-2", "info@antaresbiohacking.com")
                 .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
                     services.AddSingleton<IAmazonSimpleEmailServiceV2>(_ =>
                     {
@@ -100,7 +101,7 @@ public sealed class AuthPasswordResetStartupTests
         try
         {
             await using var host = CreateHost(null, directory.FullName, "Smtp", "smtp.example.test", ResetUrl,
-                "", "us-east-2", "info@coppadresd.com", activation: "Ses");
+                "", "us-east-2", "info@antaresbiohacking.com", activation: "Ses");
             using var client = host.CreateClient();
             using var scope = host.Services.CreateScope();
 
@@ -121,7 +122,7 @@ public sealed class AuthPasswordResetStartupTests
         try
         {
             await using var host = CreateHost(null, directory.FullName, "Smtp", "smtp.example.test", ResetUrl,
-                "", "us-east-2", "info@coppadresd.com", general: "Ses");
+                "", "us-east-2", "info@antaresbiohacking.com", general: "Ses");
             using var client = host.CreateClient();
             using var scope = host.Services.CreateScope();
 
@@ -146,7 +147,7 @@ public sealed class AuthPasswordResetStartupTests
     public async Task SesActivation_RejectsUnapprovedConfiguration()
     {
         await using var host = CreateHost("Database", null, "Smtp", "smtp.example.test", ResetUrl,
-            "", "us-east-1", "info@coppadresd.com", activation: "Ses");
+            "", "us-east-1", "info@antaresbiohacking.com", activation: "Ses");
         Assert.Contains("Email:PasswordResetSesRegion", Assert.Throws<InvalidOperationException>(() => host.CreateClient()).Message);
     }
 

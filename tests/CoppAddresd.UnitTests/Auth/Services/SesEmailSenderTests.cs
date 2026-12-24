@@ -11,7 +11,7 @@ namespace CoppAddresd.UnitTests.Auth.Services;
 
 public sealed class SesEmailSenderTests
 {
-    private const string Sender = "info@coppadresd.com";
+    private const string Sender = "info@antaresbiohacking.com";
     private const string To = "reset-test@example.test";
     private const string Link = "https://www.agenticwellness.ai/recuperar-cuenta#token=unit-test-secret";
     private readonly IAmazonSimpleEmailServiceV2 _client = Substitute.For<IAmazonSimpleEmailServiceV2>();
