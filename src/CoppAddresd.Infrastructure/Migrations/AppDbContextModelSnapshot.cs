@@ -563,6 +563,87 @@ namespace CoppAddresd.Infrastructure.Migrations
                     b.ToTable("blood_types", "app");
                 });
 
+            modelBuilder.Entity("CoppAddresd.Domain.Entities.ChatMessageReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("ExecutionId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("execution_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("ReplyText")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("reply_text");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("open")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("ix_chat_message_reports_status_created_at");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_chat_message_reports_user_id_created_at");
+
+                    b.HasIndex("UserId", "ExecutionId", "Reason")
+                        .IsUnique()
+                        .HasDatabaseName("ux_chat_message_reports_user_execution_reason")
+                        .HasFilter("execution_id IS NOT NULL");
+
+                    b.ToTable("chat_message_reports", "app", t =>
+                        {
+                            t.HasCheckConstraint("ck_chat_message_reports_comment", "comment IS NULL OR char_length(comment) BETWEEN 1 AND 1000");
+
+                            t.HasCheckConstraint("ck_chat_message_reports_reason", "reason IN ('offensive', 'unsafe', 'inaccurate', 'other')");
+
+                            t.HasCheckConstraint("ck_chat_message_reports_reply_text", "char_length(reply_text) BETWEEN 1 AND 4000");
+
+                            t.HasCheckConstraint("ck_chat_message_reports_source", "source IN ('text', 'voice')");
+
+                            t.HasCheckConstraint("ck_chat_message_reports_status", "status IN ('open', 'reviewed', 'dismissed')");
+                        });
+                });
+
             modelBuilder.Entity("CoppAddresd.Domain.Entities.City", b =>
                 {
                     b.Property<Guid>("Id")

@@ -302,6 +302,51 @@ public class ChatController : ControllerBase
             );
         }
     }
+
+    /// <summary>
+    /// Reporta una respuesta de Vita (contenido ofensivo, peligroso o incorrecto
+    /// generado por IA). La identidad sale solo del JWT; el body no define quién
+    /// reporta. No exige consentimiento de IA: quien lo retiró después sigue
+    /// pudiendo reportar lo que ya recibió. Máx. 20 reportes por persona y hora.
+    /// </summary>
+    [HttpPost("reports")]
+    [ProducesResponseType(typeof(ChatReportCreatedDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<ChatReportCreatedDto>> ReportReply(
+        [FromBody] ChatReportRequestDto request,
+        CancellationToken ct
+    )
+    {
+        if (!Guid.TryParse(AuthenticatedUserId, out var userId) || userId == Guid.Empty)
+            return Unauthorized(new { message = "Usuario no identificado." });
+
+        var result = await _mediator.Send(
+            new ReportChatReplyCommand(
+                userId,
+                request.ExecutionId,
+                request.Reason?.Trim().ToLowerInvariant() ?? string.Empty,
+                request.Comment,
+                request.ReplyText ?? string.Empty,
+                request.Source?.Trim().ToLowerInvariant() ?? string.Empty
+            ),
+            ct
+        );
+        if (result.RateLimited)
+            return StatusCode(
+                StatusCodes.Status429TooManyRequests,
+                new ProblemDetails
+                {
+                    Type = "https://httpstatuses.io/429",
+                    Title = "Too Many Requests",
+                    Status = StatusCodes.Status429TooManyRequests,
+                    Detail = "Has enviado muchos reportes. Inténtalo de nuevo más tarde.",
+                    Instance = HttpContext.Request.Path,
+                }
+            );
+        return Ok(new ChatReportCreatedDto(result.Id!.Value));
+    }
 }
 
 public record ChatRequestDto(
