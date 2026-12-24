@@ -15,7 +15,7 @@ internal sealed class SesEmailSender(
 ) : IEmailSender
 {
     private const string ResetTemplate = "PWD-01";
-    private const string ApprovedSender = "info@coppadresd.com";
+    private const string ApprovedSender = "info@antaresbiohacking.com";
     private const string ApprovedRegion = "us-east-2";
 
     internal sealed record Settings(
